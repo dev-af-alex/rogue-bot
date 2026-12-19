@@ -330,3 +330,51 @@ class PathDecisionTest(unittest.TestCase):
             "vision.read", side_effect=["Path A", "Path B", "?"]
         ):
             self.assertIsNone(shop_path(None))
+
+
+class RunBudgetTest(unittest.TestCase):
+    def make_run(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from bot import Run, Series
+
+        run = Run.__new__(Run)
+        run.series = Series(1, phase="playing", mode="elite")
+        run.owned = set()
+        run.folder = Path(self.enterContext(TemporaryDirectory()))
+        return run
+
+    def test_long_elite_chapter_can_finish_past_400_frames(self):
+        from unittest.mock import patch
+
+        run = self.make_run()
+        frames = iter(range(1, 406))
+
+        def step():
+            frame = next(frames)
+            if frame == 405:
+                run.apply({"screen": "home"}, "done")
+            elif frame == 404:
+                run.apply({"screen": "victory"}, "victory")
+            elif frame % 50 == 0:
+                run.apply({"screen": "camp"}, "camp")
+
+        run.step = step
+        with patch("bot.time.sleep"):
+            run.play()
+        self.assertEqual(run.series.completed, 1)
+        self.assertEqual(run.series.phase, "done")
+
+    def test_stalled_screen_has_a_separate_limit(self):
+        from unittest.mock import Mock, patch
+
+        from bot import MAX_FRAMES_WITHOUT_ACTION
+
+        run = self.make_run()
+        run.step = Mock()
+        with patch("bot.time.sleep"), self.assertRaisesRegex(
+            RuntimeError, "Нет действий"
+        ):
+            run.play()
+        self.assertEqual(run.step.call_count, MAX_FRAMES_WITHOUT_ACTION)

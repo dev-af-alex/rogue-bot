@@ -51,6 +51,9 @@ TAPS = {
     "stat": (178, 283),
 }
 FINISH = {"victory", "defeat"}
+# Long Elite fights generate many observations between decisions.
+FRAMES_PER_ATTEMPT = 800
+MAX_FRAMES_WITHOUT_ACTION = 120
 
 
 def settled_offer(view, previous):
@@ -340,6 +343,7 @@ class Run:
             raise RuntimeError("Series already finished. Use a new folder.")
 
     def apply(self, view, action):
+        self.frames_without_action = 0
         self.series.apply(action)
         if action == "home":
             self.owned.clear()
@@ -551,7 +555,8 @@ class Run:
         self.record(view, action)
 
     def play(self):
-        for _ in range(400 * self.series.limit):
+        self.frames_without_action = 0
+        for _ in range(FRAMES_PER_ATTEMPT * self.series.limit):
             while (self.folder / "pause").exists() and not (
                 self.folder / "stop"
             ).exists():
@@ -559,9 +564,14 @@ class Run:
                 time.sleep(0.5)
             if (self.folder / "stop").exists():
                 return
+            self.frames_without_action += 1
             self.step()
             if self.series.phase == "done":
                 return
+            if self.frames_without_action >= MAX_FRAMES_WITHOUT_ACTION:
+                raise RuntimeError(
+                    f"Нет действий {MAX_FRAMES_WITHOUT_ACTION} кадров подряд. Проверь экран игры."
+                )
             time.sleep(0.65)
         raise RuntimeError("Frame budget exceeded")
 
