@@ -12,7 +12,7 @@ jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,6 +21,16 @@ jobs:
         with:
           python-version: '3.14'
           architecture: x64
+      - name: Cache standalone OCR
+        uses: actions/cache@v6
+        id: ocr
+        with:
+          path: build/ocr
+          key: windows-x64-ocr-${{ hashFiles('build-ocr.ps1') }}
+      - name: Compile Tesseract with static dependencies
+        if: steps.ocr.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./build-ocr.ps1
       - name: Install dependencies and build
         shell: cmd
         run: |
