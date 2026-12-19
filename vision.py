@@ -1,0 +1,333 @@
+"""Fixed 318 x 693 logical coordinates for the portrait Rogue Legend UI."""
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+import miner
+from strategy import canonical
+
+LOCAL = Path(__file__).resolve().parent / ".ocr/usr"
+ENV = dict(os.environ, OMP_THREAD_LIMIT="1")
+OCR = "tesseract"
+if os.name != "nt" and LOCAL.exists():
+    OCR = str(LOCAL / "bin/tesseract")
+    ENV.update(
+        LD_LIBRARY_PATH=str(LOCAL / "lib/x86_64-linux-gnu"),
+        TESSDATA_PREFIX=str(LOCAL / "share/tesseract-ocr/5/tessdata"),
+    )
+
+
+def crop(frame, rect):
+    x, y, right, bottom = rect
+    return frame[y * 4 : bottom * 4, x * 4 : right * 4]
+
+
+def read(frame, rect, threshold=180, green=False):
+    region = crop(frame, rect)
+    mask = (
+        np.min(region, axis=2)
+        if threshold
+        else cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
+    )
+    if green:
+        mask = region[:, :, 1]
+    if threshold:
+        mask = np.where(mask > threshold, 0, 255).astype("uint8")
+    png = cv2.imencode(".png", mask)[1]
+    result = subprocess.run(
+        [OCR, "stdin", "stdout", "--psm", "7"],
+        input=png.tobytes(),
+        capture_output=True,
+        env=ENV,
+        timeout=5,
+        check=True,
+    )
+    return result.stdout.decode().strip()
+
+
+def enabled(frame, x, y):
+    # Shop price buttons are yellow when affordable, grey when disabled.
+    blue, green, red = frame[y * 4, x * 4]
+    return blue < 50 and green > 145 and red > 205
+
+
+def silver_shop_layout(frame):
+    # Both SHOP and BLACK MARKET have the same silver tokens and bottom controls.
+    for x, y in [(171, 283), (261, 360), (261, 445), (261, 535), (259, 284)]:
+        icon = crop(frame, (x - 3, y - 3, x + 3, y + 3))
+        b, g, r = cv2.split(icon)
+        if ((b > 210) & (g > 155) & (r < 200)).mean() > 0.3:
+            return (
+                read(frame, (40, 640, 123, 670)) == "Exit"
+                and read(frame, (150, 632, 238, 657)) == "Reroll"
+            )
+    return False
+
+
+def shop(frame):
+    names = []
+    for y in (307, 397, 487):
+        if not enabled(frame, 250, y + 45):
+            names.append("")
+            continue
+        label = read(frame, (85, y, 290, y + 21), 170)
+        name = canonical(label) or canonical(
+            read(frame, (85, y, 242, y + 18), 185, green=True)
+        )
+        if not name:
+            return None
+        names.append(name)
+    stat = ""
+    if enabled(frame, 156, 280):
+        label = read(frame, (143, 246, 213, 268))
+        stat = next((key for key in ("HP", "ATK", "DEF") if key in label), None)
+        if not stat:
+            return None
+    refresh = read(frame, (167, 654, 236, 678))
+    # Insufficient funds turn the price red. Require white digits or FREE.
+    price = read(frame, (190, 653, 225, 676))
+    can_refresh = "FREE" in refresh or price.isdecimal()
+    return {
+        "screen": "shop",
+        "skills": names,
+        "stat": stat,
+        "refresh": can_refresh,
+        "balance_label": read(frame, (24, 71, 69, 92)),
+    }
+
+
+def dice_battle(frame):
+    # The left control becomes CLAIM on the first win. Ignore the rematch offer.
+    button = read(frame, (46, 642, 140, 677)).upper()
+    if "CLAIM" in button:
+        return {"screen": "claim"}
+    if "STAND" not in button:
+        if read(frame, (108, 644, 205, 680)).lower() == "leave":
+            return {"screen": "dice_leave"}
+        # During the opponent's turn the controls disappear.
+        if crop(frame, (50, 645, 133, 673))[:, :, 2].mean() < 120:
+            return {"screen": "wait"}
+        return None
+    score = read(frame, (117, 540, 236, 573))
+    match = re.search(r"(?<!\d)(\d{1,2})\s*/\s*21(?!\d)", score)
+    if match and int(match[1]) > 21:
+        return {"screen": "wait"}
+    if match:
+        return {"screen": "dice", "points": int(match[1])}
+    return None
+
+
+def dice_state(frame):
+    # Both dice buttons have solid-colored top faces with light pips.
+    area = crop(frame, (127, 574, 184, 617))
+    b, g, r = cv2.split(area)
+    if ((r > 224) & (b > 150) & (g > 183)).mean() < 0.12:
+        return None
+    if ((r > 200) & (g < 110) & (b < 90)).mean() > 0.42:
+        return "roll"
+    if ((r > 125) & (g > 155) & (b < 50)).mean() > 0.42:
+        return "wait"
+    return None
+
+
+def automatic_play(frame):
+    # The speed control stays bright on the moving board and in combat.
+    # It disappears on paths and dims behind dialogs. Never mask a red die.
+    badge = cv2.resize(
+        crop(frame, (15, 646, 68, 672)), (53, 26), interpolation=cv2.INTER_AREA
+    )
+    b, g, r = cv2.split(badge)
+    chevrons = (b > 132) & (b < 190) & (g > 195) & (r > 205)
+    background = (r < 78) & (r > 42) & (g < 61) & (g > 30) & (b > 54) & (b < 97)
+    if chevrons.mean() <= 0.08 or background.mean() <= 0.25:
+        return False
+    b, g, r = cv2.split(crop(frame, (127, 574, 184, 617)))
+    return ((r > 190) & (g < 120) & (b < 100)).mean() <= 0.24
+
+
+def continue_point(frame):
+    # The optional x2 offer expires, moving the free button to the centre.
+    if read(frame, (26, 592, 154, 649)) == "Continue":
+        return (92, 616)
+    if read(frame, (99, 583, 219, 622)) == "Continue":
+        return (159, 602)
+    return None
+
+
+def reward(frame):
+    label = read(frame, (39, 252, 282, 296))
+    if label not in ("You Forgot", "You Received"):
+        return None
+    name = canonical(read(frame, (45, 293, 275, 316), 185, True))
+    if not name and label == "You Received":
+        name = canonical(read(frame, (89, 311, 288, 334), 185, True))
+    field = "lost" if label == "You Forgot" else "gained"
+    return {"screen": "dismiss", field: name}
+
+
+def home_title(frame):
+    if read(frame, (90, 551, 191, 583), 0).upper() != "START":
+        return None
+    title = read(frame, (74, 179, 247, 205))
+    if "-" in title and any(c.isdigit() for c in title):
+        return title
+    return None
+
+
+def resample(frame):
+    reduced = cv2.resize(frame, (636, 1386), interpolation=cv2.INTER_AREA)
+    return cv2.resize(reduced, (1272, 2772))
+
+
+def skill_names(frame):
+    return [
+        canonical(read(frame, (89, y, 285, y + 20), 185, green=True))
+        for y in (266, 349, 432)
+    ]
+
+
+def waiting_banner(text):
+    return bool(re.search(r"round\s*\d+|boss in.*rolls|wave \d+/\d+", text, re.I))
+
+
+def treasure_miner(frame):
+    board, picks = miner.scan(frame)
+    view = {"screen": "miner", "picks": picks}
+    footer = read(frame, (42, 630, 278, 660)).lower()
+    if picks == 0 and footer == "leave":
+        return {**view, "leave": True}
+    # Do not dig during reveals, reward overlays or counter animations.
+    if "tap tiles" not in footer or picks + len(board.revealed) != 9:
+        return view
+    cell = miner.choose_tile(board, picks)
+    if cell:
+        view["cell"] = list(cell)
+    return view
+
+
+def path_icon(frame, x):
+    b, g, r = cv2.split(crop(frame, (x - 26, 523, x + 26, 573)))
+    roof = ((r > 140) & (g > 65) & (g < 190) & (b < 70)).mean()
+    flame = ((g > 195) & (r < 80) & (b > 80)).mean()
+    if roof > 0.15 and flame < 0.03:
+        return "shop"
+    if flame > 0.10 and roof < 0.07:
+        return "camp"
+    return None
+
+
+def shop_camp_path(frame):
+    icons = [path_icon(frame, x) for x in (100, 219)]
+    if set(icons) != {"shop", "camp"}:
+        return None
+    if (
+        read(frame, (57, 606, 142, 631)) != "Path A"
+        or read(frame, (176, 606, 262, 631)) != "Path B"
+    ):
+        return None
+    tokens = read(frame, (24, 71, 69, 92))
+    if not tokens.isdecimal():
+        return None
+    return {
+        "screen": "path",
+        "shop_side": "left" if icons[0] == "shop" else "right",
+        "tokens": int(tokens),
+    }
+
+
+def local(frame):
+    if automatic_play(frame):
+        return {"screen": "wait"}
+    if (
+        enabled(frame, 99, 568)
+        or crop(frame, (95, 556, 188, 590))[:, :, 2].mean() > 180
+    ):
+        title = home_title(frame)
+        if title:
+            return {"screen": "home", "chapter": title}
+    if frame[0:500:20, ::20].mean() < 12 and frame[-500::20, ::20].mean() < 12:
+        return {"screen": "wait"}
+    dice = dice_state(frame)
+    if dice and "30" in read(frame, (0, 378, 46, 403)):
+        return {"screen": dice}
+    path = shop_camp_path(frame)
+    if path:
+        return path
+    banner = read(frame, (76, 73, 242, 93))
+    if waiting_banner(banner):
+        return {"screen": "wait"}
+    if (
+        miner.looks_like_board(frame)
+        and "miner" in read(frame, (70, 67, 246, 97)).lower()
+    ):
+        return treasure_miner(frame)
+    if waiting_banner(read(frame, (80, 489, 235, 515))):
+        return {"screen": "wait"}
+    if "you found a chest" in read(frame, (52, 91, 266, 126)).lower():
+        return {"screen": "dismiss"}
+    if "Dice Battle" in read(frame, (70, 43, 245, 80)):
+        return dice_battle(frame)
+    if silver_shop_layout(frame) or read(frame, (80, 88, 235, 146), 0) == "SHOP":
+        return shop(frame) or shop(resample(frame))
+
+    if (
+        "Anvil" in read(frame, (40, 56, 279, 90))
+        and read(frame, (49, 611, 149, 652)) == "Take"
+    ):
+        return {"screen": "anvil"}
+    result = reward(frame)
+    if result:
+        return result
+    if read(frame, (80, 245, 239, 288)) == "30 Rolls" and continue_point(frame):
+        # The outlined C is sometimes read as a G on a half-scale screenshot.
+        title = read(frame, (74, 158, 245, 199), 0).upper().replace("G", "C")
+        if title.rstrip("!;.") == "VICTORY":
+            return {"screen": "victory"}
+    header = read(frame, (70, 197, 245, 232)).upper()
+    if (
+        "LUCKY TREASURE" in read(frame, (32, 204, 290, 245))
+        and read(frame, (91, 580, 228, 619)) == "SPIN!"
+    ):
+        return {"screen": "spin"}
+    if "LEVEL" in header or "POWER" in header:
+        names = skill_names(frame)
+        if not all(names):
+            names = skill_names(resample(frame))
+        if all(names):
+            return {
+                "screen": "skills",
+                "skills": names,
+                "reroll": read(frame, (113, 588, 206, 614)).lower().replace(" ", "")
+                == "reroll(1)",
+            }
+        # Rows animate in one at a time. Defer vision until they settle.
+        if not all(names) and not names[-1]:
+            visible = [
+                crop(frame, (100, y, 260, y + 26)).mean() > 135 for y in (303, 386, 469)
+            ]
+            count = sum(visible)
+            if (
+                "POWER" in header
+                and 0 < count < 3
+                and all(visible[:count])
+                and all(names[:count])
+            ):
+                return {"screen": "settling", "cards": names[:count]}
+            return {"screen": "settling"}
+    title = read(frame, (4, 360, 315, 395)).lower()
+    if "minigame taxi" in title and "No Thanks" in read(frame, (40, 470, 161, 500), 0):
+        return {"screen": "event", "side": "left", "reason": "Free heal"}
+    if "moment" in title:
+        if "train" in read(frame, (175, 470, 252, 502), 0).lower():
+            return {"screen": "camp"}
+    if (
+        "tap anywhere" in read(frame, (60, 575, 255, 608)).lower()
+        or "tap to continue" in read(frame, (77, 650, 245, 684), 0).lower()
+    ):
+        return {"screen": "dismiss"}
+    return None

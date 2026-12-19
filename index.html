@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rogue Legend · Журнал забега</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11141a;color:#ecf0f8;font:16px system-ui}
+main{width:min(920px,94%);margin:4vh auto;display:grid;grid-template-columns: minmax(240px,36%) 1fr;gap:5%}
+img{width:100%;border-radius:16px}header{display:flex;align-items:center;justify-content:space-between}
+button{color:#102a24;background:#64e3bb;border:none;border-radius:9px;padding:12px 20px;font:bold 15px system-ui;cursor:pointer}
+h1{font-size:clamp(22px,3vw,34px);letter-spacing:-1px;margin:12px 0}
+h2{font-size:17px;margin-top:30px}small,time{color:#a7afc1}time{font:13px monospace}
+p{color:#64e3bb}article{display:flex;align-items:baseline;gap:18px;border-top:1px solid #303642;padding:12px 0}
+#history{max-height:58vh;overflow:auto}article small{display:block;margin-top:4px}
+@media(max-width:620px){main{display:flex;flex-direction:column;gap:12px}img{width:auto;height:42vh;align-self:center}}
+</style>
+<main>
+<img id="phone" alt="Последний кадр игры">
+<section>
+<small id="run">Rogue Legend</small>
+<header><h1>Журнал забега</h1><button id="toggle" hidden></button></header>
+<p id="status">Ожидание данных</p>
+<h2>Решения</h2><div id="history"></div>
+</section>
+</main>
+<script>
+const byId=id=>document.getElementById(id);
+const labels={done:'Серия завершена',close:'Закрыть окно',spin:'Вращение',anvil:'Забрать у кузнеца',popup:'Всплывающее окно',minigame:'Мини-игра',home:'Старт',camp:'Тренировка',roll:'Автоброски',wait:'Бой или анимация',victory:'Победа',defeat:'Поражение',stat:'Улучшение',refresh:'Обновление магазина',exit:'Выход из магазина',reroll:'Обновление навыков',dismiss:'Продолжить',claim:'Забрать награду',left:'Левый вариант',right:'Правый вариант',skills:'Выбор навыка',shop:'Магазин',path:'Развилка',event:'Событие',throw:'Бросок',stand:'Остановиться'};
+Object.assign(labels,{miner:'Treasure Miner',dig:'Копать',leave:'Выйти из шахты',dice:'Dice Battle',dice_leave:'Выйти из Dice Battle'});
+let frame, paused;
+async function update(){
+ const response=await fetch('/state');
+ if(!response.ok){byId('status').textContent='Нет забегов';return}
+ const data=await response.json();
+ byId('run').textContent='Rogue Legend / '+data.run;
+ paused=data.paused;
+ const lastAction=data.history[0]?.[2];
+ const finished=data.stats?lastAction==='done':['victory','defeat'].includes(lastAction);
+ if(data.stats){
+   const {starts,limit,calls}=data.stats;
+   byId('run').textContent+=' · Забеги '+starts+' / '+limit+' · Вызовы Codex '+calls;
+ }
+ byId('toggle').hidden=finished;
+ byId('toggle').textContent=paused?'Продолжить':'Пауза';
+ const last=data.history[0];
+ byId('status').textContent=finished?labels[lastAction]:paused?'Пауза':last?last[0]+' · '+(labels[last[1].screen]||'Проверка экрана'):'Ожидание решения';
+ if(frame!==data.frame){frame=data.frame;byId('phone').src='/frame?v='+frame}
+ byId('history').replaceChildren(...data.history.filter(row=>row[2]).map(([ts,view,action])=>{
+   const row=document.createElement('article'),time=document.createElement('time'),body=document.createElement('div'),detail=document.createElement('small');
+   time.textContent=ts;
+   body.textContent=(labels[action]||action)+(action==='stat'?' '+view.stat:'');
+   detail.textContent=view.skills?.filter(Boolean).join(' · ')||view.reason||'';
+   if(action==='dig') detail.textContent='Столбец '+(view.cell[0]+1)+' · строка '+(view.cell[1]+1)+' · кирок до хода '+view.picks;
+   if(view.screen==='dice') detail.textContent='Очки '+view.points+' / 21';
+   body.append(detail);row.append(time,body);return row;
+ }));
+}
+byId('toggle').onclick=async()=>{await fetch('/pause/'+!paused,{method:'POST'});await update()};
+update();setInterval(update,2500);
+</script>
+</html>

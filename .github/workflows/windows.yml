@@ -1,0 +1,37 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - name: Install dependencies and build
+        shell: cmd
+        run: |
+          python -m venv .venv || exit /b 1
+          .venv\Scripts\python.exe -m pip install -r requirements.txt || exit /b 1
+          call Build.cmd --ci || exit /b 1
+      - name: Open launcher and exit without a phone
+        shell: cmd
+        run: echo. | dist\RogueBot\RogueBot.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RogueBot-windows-x64
+          path: dist/RogueBot/
+          if-no-files-found: error

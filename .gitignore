@@ -1,0 +1,41 @@
+# Environments, IDE and build output
+.venv/
+.ocr/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.idea/
+.vscode/
+build/
+dist/
+*.spec
+*.exe
+*.zip
+platform-tools/
+Tesseract-OCR/
+
+# Local device data and temporary files
+work/
+runs/
+*.db
+*.db-*
+*.sqlite*
+*.png
+*.jpg
+*.log
+
+# Credentials and machine-specific settings
+.env
+.env.*
+.codex/
+.aws/
+.agents/
+.ssh/
+auth.json
+credentials*.json
+*.pem
+*.key
+*.p12
+*.pfx
+adbkey*

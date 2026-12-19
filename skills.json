@@ -1,0 +1,1548 @@
+{
+  "source": "https://rogue.desoware.nl/assets/js/skills_catalog.js",
+  "version": "0550",
+  "skills": {
+    "A Warm Welcome": {
+      "category": "Fire",
+      "rarity": "Common",
+      "code": "00",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Absolute Zero": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "01",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Adrenaline Rush": {
+      "category": "Wound",
+      "rarity": "Legendary",
+      "code": "02",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Affliction Affection": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "03",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Antidote": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "04",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Basic Attack Damage Up": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "05",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Beefcake": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "06",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Berserk": {
+      "category": "Wound",
+      "rarity": "Mythic",
+      "code": "07",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Better With Friends": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "08",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Blazing Frenzy": {
+      "category": "Fire",
+      "rarity": "Legendary",
+      "code": "09",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Bloodlust": {
+      "category": "Wound",
+      "rarity": "Legendary",
+      "code": "0a",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Burning Rage": {
+      "category": "Wound",
+      "rarity": "Mythic",
+      "code": "0b",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Burnout": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "0c",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Charged Battery": {
+      "category": "Lightning",
+      "rarity": "Legendary",
+      "code": "0d",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Cleave": {
+      "category": "Wound",
+      "rarity": "Common",
+      "code": "0e",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Cleave Mastery": {
+      "category": "Wound",
+      "rarity": "Legendary",
+      "code": "0f",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Combo Bolt": {
+      "category": "Lightning",
+      "rarity": "Common",
+      "code": "0g",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Combo Mastery": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "0h",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Combo Rate Up": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "0i",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Contagion": {
+      "category": "Poison",
+      "rarity": "Legendary",
+      "code": "0j",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Corrosion": {
+      "category": "Poison",
+      "rarity": "Common",
+      "code": "0k",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Counter Icicle": {
+      "category": "Ice",
+      "rarity": "Common",
+      "code": "0l",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Counter Mastery": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "0m",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Counter Rate Up": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "0n",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Crippling Cloud": {
+      "category": "Poison",
+      "rarity": "Mythic",
+      "code": "0o",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Critical Energy": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "0p",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Critical Hit Damage Up": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "0q",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Critical Hit Rate Up": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "0r",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Critical Mastery": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "0s",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Critical Throw": {
+      "category": "Shuriken",
+      "rarity": "Common",
+      "code": "0t",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Darkside": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "0u",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Darksoul": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "0v",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Deadly Fireball": {
+      "category": "Fire",
+      "rarity": "Common",
+      "code": "0w",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Deadly Flames": {
+      "category": "Fire",
+      "rarity": "Legendary",
+      "code": "0x",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Deadly Ice": {
+      "category": "Ice",
+      "rarity": "Common",
+      "code": "0y",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Deadly Stars": {
+      "category": "Shuriken",
+      "rarity": "Legendary",
+      "code": "0z",
+      "levels": [
+        "lv1",
+        "lv2"
+      ]
+    },
+    "Death Lotus": {
+      "category": "Shuriken",
+      "rarity": "Mythic",
+      "code": "10",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Deep Cuts": {
+      "category": "Wound",
+      "rarity": "Common",
+      "code": "11",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Deep Venom": {
+      "category": "Poison",
+      "rarity": "Mythic",
+      "code": "12",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Desperate Cleave": {
+      "category": "Wound",
+      "rarity": "Common",
+      "code": "13",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Dispel": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "14",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Dodge Rate Up": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "15",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Dualcast": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "16",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Electroparalysis": {
+      "category": "Lightning",
+      "rarity": "Common",
+      "code": "17",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Elemental Focus": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "18",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Elemental Stars": {
+      "category": "Shuriken",
+      "rarity": "Legendary",
+      "code": "19",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Energetic": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "1a",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Energizing Current": {
+      "category": "Lightning",
+      "rarity": "Legendary",
+      "code": "1b",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Energizing Shuriken": {
+      "category": "Shuriken",
+      "rarity": "Common",
+      "code": "1c",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Enervating Cold": {
+      "category": "Ice",
+      "rarity": "Legendary",
+      "code": "1d",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Enhanced Combo": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "1e",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Enhanced Counter": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "1f",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Enraged Dodge": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "1g",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Enraged Durability": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "1h",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Enraged Recovery": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "1i",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Enraged Shield": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "1j",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Enraged Strength": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "1k",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Envenom": {
+      "category": "Poison",
+      "rarity": "Legendary",
+      "code": "1l",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Evercold": {
+      "category": "Ice",
+      "rarity": "Mythic",
+      "code": "1m",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Executioner": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "1n",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Exoplating": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "1o",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Feast": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "1p",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Fester": {
+      "category": "Poison",
+      "rarity": "Legendary",
+      "code": "1q",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Fire Lord": {
+      "category": "Fire",
+      "rarity": "Mythic",
+      "code": "1r",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Fire Mastery": {
+      "category": "Fire",
+      "rarity": "Legendary",
+      "code": "1s",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Fire Wave": {
+      "category": "Fire",
+      "rarity": "Common",
+      "code": "1t",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Fire Weapon": {
+      "category": "Fire",
+      "rarity": "Common",
+      "code": "1u",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Firestarter": {
+      "category": "Fire",
+      "rarity": "Legendary",
+      "code": "1v",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Flame Strike": {
+      "category": "Fire",
+      "rarity": "Legendary",
+      "code": "1w",
+      "levels": [
+        "lv1",
+        "lv2"
+      ]
+    },
+    "Flash Frost": {
+      "category": "Ice",
+      "rarity": "Common",
+      "code": "1x",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Flash Storm": {
+      "category": "Lightning",
+      "rarity": "Common",
+      "code": "1y",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Follow-up Strike": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "1z",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Fragile Cold": {
+      "category": "Ice",
+      "rarity": "Common",
+      "code": "20",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Freezing Cold": {
+      "category": "Ice",
+      "rarity": "Legendary",
+      "code": "21",
+      "levels": [
+        "lv1",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Frost Nova": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "22",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Frost Strike": {
+      "category": "Ice",
+      "rarity": "Legendary",
+      "code": "23",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Frostbite": {
+      "category": "Ice",
+      "rarity": "Legendary",
+      "code": "24",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Fuma Shuriken": {
+      "category": "Shuriken",
+      "rarity": "Legendary",
+      "code": "25",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Gigantify": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "26",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Glass Cannon": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "27",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Hardened": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "28",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Heal Shuriken": {
+      "category": "Shuriken",
+      "rarity": "Common",
+      "code": "29",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Heroism": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "2a",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "High Voltage": {
+      "category": "Lightning",
+      "rarity": "Legendary",
+      "code": "2b",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Holy Blessing": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "2c",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ice Mastery": {
+      "category": "Ice",
+      "rarity": "Legendary",
+      "code": "2d",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ice Spikes": {
+      "category": "Ice",
+      "rarity": "Legendary",
+      "code": "2e",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Ice Wall": {
+      "category": "Ice",
+      "rarity": "Common",
+      "code": "2f",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ice Weapon": {
+      "category": "Ice",
+      "rarity": "Common",
+      "code": "2g",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Inferno": {
+      "category": "Fire",
+      "rarity": "Legendary",
+      "code": "2h",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Lash Out": {
+      "category": "Wound",
+      "rarity": "Common",
+      "code": "2i",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Licking Wounds": {
+      "category": "Wound",
+      "rarity": "Legendary",
+      "code": "2j",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Lifesteal": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "2k",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Lightning Mastery": {
+      "category": "Lightning",
+      "rarity": "Legendary",
+      "code": "2l",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Lightning Weapon": {
+      "category": "Lightning",
+      "rarity": "Common",
+      "code": "2m",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Live Wire": {
+      "category": "Lightning",
+      "rarity": "Common",
+      "code": "2n",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Master of War": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "2o",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Meltdown": {
+      "category": "Fire",
+      "rarity": "Mythic",
+      "code": "2p",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Meteor": {
+      "category": "Fire",
+      "rarity": "Mythic",
+      "code": "2q",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Ninja Dodge": {
+      "category": "Shuriken",
+      "rarity": "Common",
+      "code": "2r",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Opening Strike": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "2s",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Opportunist": {
+      "category": "Wound",
+      "rarity": "Common",
+      "code": "2t",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Outbreak": {
+      "category": "Poison",
+      "rarity": "Legendary",
+      "code": "2u",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Overload": {
+      "category": "Lightning",
+      "rarity": "Legendary",
+      "code": "2v",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Panic Shield": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "2w",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Pet Trainer": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "2x",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Poison Cloud": {
+      "category": "Poison",
+      "rarity": "Common",
+      "code": "2y",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Poison Mastery": {
+      "category": "Poison",
+      "rarity": "Legendary",
+      "code": "2z",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Poison Shuriken": {
+      "category": "Shuriken",
+      "rarity": "Common",
+      "code": "30",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Poison Strike": {
+      "category": "Poison",
+      "rarity": "Common",
+      "code": "31",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Purity": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "32",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Pyromania": {
+      "category": "Fire",
+      "rarity": "Common",
+      "code": "33",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Quick Throw": {
+      "category": "Shuriken",
+      "rarity": "Legendary",
+      "code": "34",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Ramping Defense": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "35",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Ramping Power": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "36",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Recovery": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "37",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Repeated Bolt": {
+      "category": "Lightning",
+      "rarity": "Legendary",
+      "code": "38",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Resurrection": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "39",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Riposte": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "3a",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Round Bolt": {
+      "category": "Lightning",
+      "rarity": "Common",
+      "code": "3b",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Serpent Stance": {
+      "category": "Poison",
+      "rarity": "Mythic",
+      "code": "3c",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Shadow Partner": {
+      "category": "Shuriken",
+      "rarity": "Mythic",
+      "code": "3d",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Shield Bash": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "3e",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Shields Up!": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "3f",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Shuricoins": {
+      "category": "Shuriken",
+      "rarity": "Legendary",
+      "code": "3g",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Shuriken Mastery": {
+      "category": "Shuriken",
+      "rarity": "Legendary",
+      "code": "3h",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Shuriken Throw": {
+      "category": "Shuriken",
+      "rarity": "Common",
+      "code": "3i",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Skilled Fighter": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "3j",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Slow And Steady": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "3k",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Sneaky Poison": {
+      "category": "Poison",
+      "rarity": "Common",
+      "code": "3l",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Special Concoction": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "3m",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Special Experiment": {
+      "category": "Poison",
+      "rarity": "Common",
+      "code": "3n",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Spirit Dodge": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "3o",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Static Discharge": {
+      "category": "Lightning",
+      "rarity": "Mythic",
+      "code": "3p",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Steady Growth": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "3q",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Steel Cyclone": {
+      "category": "Wound",
+      "rarity": "Legendary",
+      "code": "3r",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Strike Shield": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "3s",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Super Flash": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "3t",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Thousand Cuts": {
+      "category": "Shuriken",
+      "rarity": "Mythic",
+      "code": "3u",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Thrill of Battle": {
+      "category": "Wound",
+      "rarity": "Mythic",
+      "code": "3v",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Thunder God": {
+      "category": "Lightning",
+      "rarity": "Mythic",
+      "code": "3w",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Thunderstorm": {
+      "category": "Lightning",
+      "rarity": "Mythic",
+      "code": "3x",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Toxic Retaliation": {
+      "category": "Poison",
+      "rarity": "Common",
+      "code": "3y",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Transfusion": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "3z",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Bolt": {
+      "category": "Lightning",
+      "rarity": "Common",
+      "code": "40",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Cleave": {
+      "category": "Wound",
+      "rarity": "Common",
+      "code": "41",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Damage Up": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "42",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Fireball": {
+      "category": "Fire",
+      "rarity": "Common",
+      "code": "43",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Flame Strike": {
+      "category": "Fire",
+      "rarity": "Common",
+      "code": "44",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Icicle": {
+      "category": "Ice",
+      "rarity": "Common",
+      "code": "45",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Mastery": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "46",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Poison": {
+      "category": "Poison",
+      "rarity": "Common",
+      "code": "47",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Resistance": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "48",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Ultimate Shield": {
+      "category": "None",
+      "rarity": "Common",
+      "code": "49",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Undying": {
+      "category": "None",
+      "rarity": "Mythic",
+      "code": "4a",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Vampiric": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "4b",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Venom Burst": {
+      "category": "Poison",
+      "rarity": "Legendary",
+      "code": "4c",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Warrior": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "4d",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Weapon Mastery": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "4e",
+      "levels": [
+        "lv1"
+      ]
+    },
+    "Wizard": {
+      "category": "None",
+      "rarity": "Legendary",
+      "code": "4f",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    },
+    "Wound Mastery": {
+      "category": "Wound",
+      "rarity": "Legendary",
+      "code": "4g",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Wound Shuriken": {
+      "category": "Shuriken",
+      "rarity": "Common",
+      "code": "4h",
+      "levels": [
+        "lv1",
+        "lv1_plus"
+      ]
+    },
+    "Wound Strike": {
+      "category": "Wound",
+      "rarity": "Common",
+      "code": "4i",
+      "levels": [
+        "lv1",
+        "lv1_plus",
+        "lv2",
+        "lv2_plus"
+      ]
+    }
+  },
+  "status_source": "https://rogue.desoware.nl/guides/status_effects.html",
+  "sources": {
+    "burn": [
+      "A Warm Welcome",
+      "Deadly Fireball",
+      "Deadly Flames",
+      "Elemental Stars",
+      "Fire Wave",
+      "Fire Weapon",
+      "Firestarter",
+      "Flame Strike",
+      "Meteor",
+      "Ultimate Fireball",
+      "Ultimate Flame Strike"
+    ],
+    "chill": [
+      "Counter Icicle",
+      "Elemental Stars",
+      "Flash Frost",
+      "Ice Spikes",
+      "Ice Wall",
+      "Ice Weapon",
+      "Ultimate Icicle"
+    ],
+    "poison": [
+      "Crippling Cloud",
+      "Envenom",
+      "Outbreak",
+      "Poison Cloud",
+      "Poison Shuriken",
+      "Poison Strike",
+      "Serpent Stance",
+      "Sneaky Poison",
+      "Special Experiment",
+      "Toxic Retaliation",
+      "Ultimate Poison"
+    ],
+    "wound": [
+      "Burning Rage",
+      "Cleave",
+      "Deep Cuts",
+      "Desperate Cleave",
+      "Lash Out",
+      "Steel Cyclone",
+      "Ultimate Cleave",
+      "Wound Shuriken",
+      "Wound Strike"
+    ]
+  }
+}

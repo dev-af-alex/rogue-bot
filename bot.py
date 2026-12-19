@@ -1,0 +1,486 @@
+import argparse
+import json
+import os
+import sqlite3
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+import miner
+from codex_bridge import inspect_game
+from phone import Phone
+from strategy import SKILLS, canonical, choose, score, shop_action, shop_or_camp
+from vision import (
+    continue_point,
+    dice_battle,
+    home_title,
+    local,
+    reward,
+    treasure_miner,
+)
+
+TAPS = {
+    "leave": (159, 641),
+    "dice_leave": (159, 660),
+    "spin": (158, 599),
+    "anvil": (100, 630),
+    "home": (141, 573),
+    "camp": (215, 555),
+    "dismiss": (157, 406),
+    "roll": (157, 589),
+    "claim": (91, 655),
+    "stand": (91, 655),
+    "throw": (224, 655),
+    "reroll": (158, 601),
+    "refresh": (195, 656),
+    "exit": (79, 654),
+    "stat": (178, 283),
+}
+FINISH = {"victory", "defeat"}
+
+
+def settled_offer(view, previous):
+    cards = view.get("cards")
+    if cards and cards == previous:
+        return {"screen": "skills", "skills": cards, "settled": True}
+    return None
+
+
+def decide(view, owned):
+    screen = view["screen"]
+    if screen == "miner":
+        if view.get("leave") and view.get("picks") == 0:
+            return "leave"
+        if view.get("picks", 0) > 0 and tuple(view.get("cell", ())) in miner.GRID:
+            return "dig"
+        return None
+    if screen in {
+        "home",
+        "camp",
+        "dismiss",
+        "roll",
+        "claim",
+        "anvil",
+        "spin",
+        "dice_leave",
+    }:
+        return screen
+    if screen == "dice" and 0 <= view["points"] <= 21:
+        return "stand" if view["points"] >= 16 else "throw"
+    if (
+        screen == "path"
+        and view.get("shop_side") in ("left", "right")
+        and isinstance(view.get("tokens"), int)
+    ):
+        return shop_or_camp(view["shop_side"], view["tokens"])
+    if screen == "event" and view.get("learn_side") in ("left", "right"):
+        skill = canonical(view.get("learn", ""))
+        if skill and score(skill, owned) >= 70:
+            return view["learn_side"]
+    if screen in ("path", "event"):
+        return view["side"] if view.get("side") in ("left", "right") else None
+    if screen not in ("skills", "shop"):
+        return None
+    names = [canonical(name) if name else None for name in view["skills"]]
+    short_offer = screen == "skills" and view.get("settled") and len(names) in (1, 2)
+    if (len(names) != 3 and not short_offer) or any(
+        raw and not name for raw, name in zip(view["skills"], names, strict=True)
+    ):
+        return None
+    if screen == "shop":
+        return shop_action(
+            list(filter(None, names)),
+            owned,
+            view.get("stat"),
+            view.get("refresh") is True,
+        )
+    if not all(names):
+        return None
+    best = choose(names, owned)
+    if score(best, owned) < 70 and view.get("reroll") is True:
+        return "reroll"
+    return best if score(best, owned) >= 0 else None
+
+
+def target(view, action):
+    if action == "dig":
+        return miner.center(view["cell"])
+    if action in TAPS:
+        return TAPS[action]
+    if action in ("left", "right"):
+        return (103 if action == "left" else 215, 553)
+    index = [canonical(name) for name in view["skills"]].index(action)
+    if view["screen"] == "shop":
+        return 270, 355 + 89 * index
+    return 156, 305 + 83 * index
+
+
+def preview(frame):
+    return cv2.resize(frame, (636, 1386), interpolation=cv2.INTER_AREA)
+
+
+def changed(a, b):
+    diff = cv2.absdiff(a, b)
+    return (np.max(diff, axis=2) > 55).mean() > 0.09
+
+
+def shop_progress(before, after, action):
+    # The balance is rounded above 1000. Compare the stock digit or product names.
+    if action == "stat":
+        region = np.s_[420:450, 364:386]
+    elif action == "refresh":
+        region = np.s_[606:1140, 32:186]
+    else:
+        return False
+    diff = cv2.absdiff(before[region], after[region])
+    return (diff.max(axis=2) > 55).mean() > 0.035
+
+
+def button_changed(before, after, point):
+    x, y = [n * 2 for n in point]
+    area = np.s_[y - 20 : y + 20, x - 36 : x + 36]
+    return changed(before[area], after[area])
+
+
+def update_skills(owned, view, action):
+    if action in SKILLS:
+        owned.add(action)
+    if view.get("gained") in SKILLS:
+        owned.add(view["gained"])
+    owned.discard(view.get("lost"))
+
+
+@dataclass
+class Series:
+    limit: int
+    completed: int = 0
+    phase: str = "initial"
+
+    def next_home(self):
+        if self.phase == "playing":
+            return None
+        return "done" if self.completed >= self.limit else "home"
+
+    def apply(self, action):
+        if action == "home":
+            self.phase = "playing"
+        elif action in FINISH:
+            if self.phase == "playing":
+                self.completed += 1
+            self.phase = "returning"
+        elif action == "done":
+            self.phase = "done"
+
+
+def popup_point(view):
+    x, y = view.get("x"), view.get("y")
+    if (
+        not isinstance(x, int)
+        or not isinstance(y, int)
+        or not (8 < x < 310 and 40 < y < 677)
+    ):
+        return None
+    button = view.get("button")
+    if button == "X" and (x > 195 and y < 425):
+        return x, y
+    if button in ("Close", "No Thanks", "Later", "OK", "Continue", "Skip") and y > 260:
+        return x, y
+    return None
+
+
+def plan(view, series, owned, frame):
+    screen = view["screen"]
+    if screen == "home":
+        return series.next_home(), TAPS["home"]
+    if screen in FINISH:
+        # Prefer the locally verified free button over the adjacent x2 offer.
+        point = continue_point(frame)
+        if point:
+            return screen, point
+        if view.get("button") == "Continue" and popup_point(view):
+            return screen, popup_point(view)
+        return None, None
+    if series.phase != "playing":
+        if screen == "popup" and popup_point(view):
+            return "close", popup_point(view)
+        if screen == "dismiss":
+            return "dismiss", (159, 402)
+        return None, None
+    if screen == "minigame":
+        x, y = view.get("x"), view.get("y")
+        if isinstance(x, int) and isinstance(y, int) and 12 < x < 306 and 120 < y < 678:
+            return "minigame", (x, y)
+        return None, None
+    action = decide(view, owned)
+    return action, target(view, action) if action else None
+
+
+def open_journal(path):
+    db = sqlite3.connect(path, timeout=30)
+    # Dashboard and replay readers must never hold up a post-tap commit.
+    if db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
+        db.close()
+        raise RuntimeError("SQLite WAL mode unavailable")
+    return db
+
+
+def lock_phone(path):
+    lock = open(path, "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        lock.close()
+        raise RuntimeError("Cannot lock phone. Check for another running bot.") from exc
+    return lock
+
+
+class Run:
+    def __init__(self, folder, allow_codex, count=1, *, phone=None):
+        if count < 1:
+            raise ValueError("Expected a positive --runs count")
+        Path("runs").mkdir(exist_ok=True)
+        self.lock = lock_phone("runs/phone.lock")
+        self.folder = folder
+        folder.mkdir(parents=True, exist_ok=True)
+        self.db = open_journal(folder / "run.db")
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS log (ts,frame,view,action);
+            CREATE TABLE IF NOT EXISTS timing (frame TEXT PRIMARY KEY, attempt, phase, capture, local, codex, verify, total);
+            CREATE TABLE IF NOT EXISTS calls (frame TEXT PRIMARY KEY, started, duration, screen);
+            CREATE TABLE IF NOT EXISTS launches (ts,pid,requested);
+        """)
+        self.series = Series(count)
+        self.owned = set()
+        self.previous = None
+        self.uncertain = 0
+        self.settling = False
+        self.partial_cards = None
+        self.home_seen = None
+        self.allow_codex = allow_codex
+        self.restore()
+        self.phone = phone if phone is not None else Phone()
+        self.db.execute(
+            "INSERT INTO launches VALUES (?,?,?)", (time.time(), os.getpid(), count)
+        )
+        self.db.commit()
+
+    def restore(self):
+        for filename, raw, action in self.db.execute(
+            "SELECT frame,view,action FROM log WHERE action IS NOT NULL ORDER BY ts"
+        ):
+            view = json.loads(raw)
+            if (
+                action == "dismiss"
+                and len(view) == 1
+                and (self.folder / filename).is_file()
+            ):
+                image = cv2.imread(str(self.folder / filename))
+                view = reward(cv2.resize(image, (1272, 2772))) or view
+            self.apply(view, action)
+        if self.series.phase == "done":
+            raise RuntimeError("Series already finished. Use a new folder.")
+
+    def apply(self, view, action):
+        self.series.apply(action)
+        if action == "home":
+            self.owned.clear()
+        update_skills(self.owned, view, action)
+
+    def recognize(self, frame):
+        start = time.monotonic()
+        view = local(frame)
+        partial = view and view["screen"] == "settling"
+        if partial:
+            offer = settled_offer(view, self.partial_cards)
+            self.partial_cards = view.get("cards")
+            view = offer or (
+                None
+                if self.settling and not self.partial_cards
+                else {"screen": "wait", "reason": "dealing"}
+            )
+        else:
+            self.partial_cards = None
+        self.settling = bool(partial)
+        self.local_time = time.monotonic() - start
+        if view or not self.allow_codex:
+            return view or {"screen": "unknown"}
+        self.db.execute(
+            "INSERT INTO calls VALUES (?,?,NULL,NULL)", (self.path.name, time.time())
+        )
+        self.db.commit()
+        start = time.monotonic()
+        try:
+            view = inspect_game(self.path, self.owned, self.series.phase)
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            view = {"screen": "unknown", "error": type(exc).__name__}
+        self.codex_time = time.monotonic() - start
+        self.db.execute(
+            "UPDATE calls SET duration=?,screen=? WHERE frame=?",
+            (self.codex_time, view["screen"], self.path.name),
+        )
+        self.db.commit()
+        if view["screen"] == "miner":
+            return treasure_miner(frame)
+        return view
+
+    def record(self, view, action=None):
+        print(time.strftime("%H:%M:%S"), self.path.name, view, action, flush=True)
+        attempt = (
+            self.series.completed + 1
+            if self.series.phase == "playing" or action == "home"
+            else self.series.completed
+        )
+        with self.db:
+            self.db.execute(
+                "INSERT INTO log VALUES (?,?,?,?)",
+                (time.time(), self.path.name, json.dumps(view), action),
+            )
+            self.db.execute(
+                "INSERT INTO timing VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    self.path.name,
+                    attempt,
+                    self.series.phase,
+                    self.capture_time,
+                    self.local_time,
+                    self.codex_time,
+                    self.verify_time,
+                    time.monotonic() - self.start,
+                ),
+            )
+        if action:
+            self.apply(view, action)
+
+    def stale(self, frame, view, point):
+        latest = self.phone.frame()
+        screen = view["screen"]
+        if screen == "home":
+            title = home_title(latest)
+            return not title or title != (view.get("chapter") or home_title(frame))
+        if screen == "miner":
+            return treasure_miner(latest) != view
+        if screen in {"dice", "claim", "dice_leave"}:
+            now = dice_battle(latest)
+            return (
+                not now
+                or now["screen"] != screen
+                or now.get("points") != view.get("points")
+            )
+        current = preview(latest)
+        if screen in {
+            "popup",
+            "event",
+            "camp",
+            "path",
+            "shop",
+            "anvil",
+            "skills",
+            "victory",
+            "defeat",
+            "minigame",
+        }:
+            if button_changed(self.snap, current, point):
+                return True
+            if screen in {"event", "camp", "path"}:
+                return changed(self.snap[740:], current[740:])
+        return changed(self.snap, current)
+
+    def step(self):
+        self.start = time.monotonic()
+        self.codex_time = self.verify_time = 0
+        frame = self.phone.frame()
+        self.capture_time = time.monotonic() - self.start
+        self.snap = preview(frame)
+        self.path = self.folder / f"{time.time_ns()}.png"
+        if not cv2.imwrite(str(self.path), self.snap):
+            raise OSError("Unable to save frame")
+        view = self.recognize(frame)
+        screen = view["screen"]
+        if screen != "home":
+            self.home_seen = None
+        if screen == "wait":
+            self.record(view)
+            return
+        action, point = plan(view, self.series, self.owned, frame)
+        if not action:
+            self.record(view)
+            self.uncertain += 1
+            if self.uncertain >= 4:
+                raise RuntimeError("Unrecognized decision after four frames")
+            return
+        self.uncertain = 0
+        if screen == "dice" and self.previous:
+            last, _, prior = self.previous
+            if last in {"throw", "stand"} and prior.get("points") == view["points"]:
+                self.record({"screen": "wait", "reason": "dice animation"})
+                return
+        if screen == "home":
+            # Let delayed post-run overlays appear before starting or stopping.
+            if self.home_seen is None:
+                self.home_seen = time.monotonic()
+            if time.monotonic() - self.home_seen < 2:
+                self.record(view)
+                return
+        start = time.monotonic()
+        stale = self.stale(frame, view, point)
+        self.verify_time = time.monotonic() - start
+        if stale:
+            self.record({"stale": view})
+            return
+        if (self.folder / "pause").exists():
+            return
+        if action == "done":
+            self.record(view, action)
+            return
+        if self.previous:
+            old_action, old_snap, old_view = self.previous
+            if (
+                action == old_action
+                and old_view == view
+                and not shop_progress(old_snap, self.snap, action)
+                and not changed(self.snap, old_snap)
+                and not button_changed(self.snap, old_snap, point)
+            ):
+                if action in {"stat", "refresh"}:
+                    # No inventory transition: leave this shop rather than spend again.
+                    action = "exit"
+                    point = TAPS["exit"]
+                elif action not in {"dismiss", "minigame"}:
+                    self.record(view)
+                    raise RuntimeError(f"No transition after {action}")
+        self.previous = action, self.snap, view
+        self.phone.tap(point, action == "roll")
+        self.record(view, action)
+
+    def play(self):
+        for _ in range(400 * self.series.limit):
+            while (self.folder / "pause").exists():
+                time.sleep(1)
+            self.step()
+            if self.series.phase == "done":
+                return
+            time.sleep(0.65)
+        raise RuntimeError("Frame budget exceeded")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--run", type=Path, default=Path("runs") / time.strftime("%Y%m%d-%H%M%S")
+    )
+    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--codex", action="store_true")
+    args = parser.parse_args()
+    Run(args.run, args.codex, args.runs).play()
