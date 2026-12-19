@@ -117,6 +117,23 @@ class LocalRecognitionTest(unittest.TestCase):
                 read.assert_called_with(None, (137, 540, 208, 573))
                 self.assertEqual(view and view["points"], expected)
 
+    def test_kidnapped_receipt_requires_both_confirmation_and_continue(self):
+        frame = np.full((2772, 1272, 3), 130, dtype=np.uint8)
+        labels = {(4, 360, 315, 395): "Kidnapped!"}
+        message = (49, 470, 270, 500)
+        footer = (77, 650, 245, 684)
+
+        def read(frame, rect, *args, **kwargs):
+            return labels.get(rect, "")
+
+        with patch("vision.read", side_effect=read):
+            labels[footer] = "Tap to Continue"
+            self.assertEqual(vision.local(frame)["screen"], "unknown")
+            labels[message] = "You lost 100 Shop Tokens"
+            self.assertEqual(vision.local(frame)["screen"], "dismiss")
+            del labels[footer]
+            self.assertEqual(vision.local(frame)["screen"], "unknown")
+
     def test_kidnapped_only_pays_confirmed_affordable_token_cost(self):
         labels = ["Escape", "Pay Them", "-25% Max\nHP", "Lose 100\nShop\nTokens", "100"]
         with patch("vision.read", side_effect=labels):

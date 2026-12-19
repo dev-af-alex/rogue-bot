@@ -611,6 +611,12 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     if event:
         return event
     if title == "kidnapped!":
+        # The receipt keeps the same header after Pay Them.
+        if (
+            read(frame, (77, 650, 245, 684), 0).lower() == "tap to continue"
+            and read(frame, (49, 470, 270, 500), 0) == "You lost 100 Shop Tokens"
+        ):
+            return {"screen": "dismiss", "reason": "Kidnapped! payment confirmed"}
         # Never delegate an unverified payment to the generic event policy.
         return {"screen": "unknown", "reason": "Kidnapped! payment not confirmed"}
     if title == "a deal you cannot refuse":
