@@ -394,6 +394,38 @@ class RunBudgetTest(unittest.TestCase):
         self.assertEqual(run.step.call_count, MAX_FRAMES_WITHOUT_ACTION)
 
 
+class LocalAnimationTest(unittest.TestCase):
+    def test_intro_over_bright_board_waits_locally(self):
+        from unittest.mock import patch
+
+        from vision import local
+
+        frame = np.full((2772, 1272, 3), 130, np.uint8)
+
+        def banner(frame, rect, *args, **kwargs):
+            return "Survive 30 Rolls" if rect == (76, 145, 242, 174) else ""
+
+        with patch("vision.read", side_effect=banner):
+            self.assertEqual(local(frame), {"screen": "wait", "reason": "intro"})
+
+    def test_lucky_treasure_waits_only_on_empty_red_panel(self):
+        from unittest.mock import patch
+
+        from vision import lucky_treasure
+
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        button = frame[580 * 4 : 619 * 4, 91 * 4 : 228 * 4]
+        button[:] = (70, 218, 180)
+        with patch("vision.read", side_effect=["LUCKY TREASURE", "SPIN!"]):
+            self.assertEqual(lucky_treasure(frame), {"screen": "spin"})
+        with patch("vision.read", side_effect=["LUCKY TREASURE", "?"]):
+            self.assertIsNone(lucky_treasure(frame))
+        button[:] = (33, 25, 148)
+        with patch("vision.read", side_effect=["LUCKY TREASURE", "SHOP"]):
+            self.assertEqual(lucky_treasure(frame)["screen"], "wait")
+            self.assertIsNone(lucky_treasure(frame))
+
+
 class ReviveTest(unittest.TestCase):
     def setUp(self):
         self.frame = np.zeros((2772, 1272, 3), np.uint8)
@@ -425,6 +457,42 @@ class ReviveTest(unittest.TestCase):
             self.assertEqual((series.completed, series.phase), (0, "playing"))
             self.assertEqual(plan(view, Series(1), set(), self.frame), (None, None))
 
+    def test_video_free_requires_title_icon_color_and_label_on_both_frames(self):
+        from unittest.mock import Mock, patch
+
+        from bot import Run, Series, plan
+        from vision import local
+
+        self.frame[390 * 4 : 430 * 4, 165 * 4 : 269 * 4] = (0, 184, 242)
+        self.frame[399 * 4 : 421 * 4, 179 * 4 : 201 * 4] = (222, 68, 155)
+        run = Run.__new__(Run)
+        run.phone = Mock()
+        run.phone.frame.return_value = self.frame
+        with patch("vision.read", side_effect=["Revive Now!", "Free"]):
+            view = local(self.frame)
+        self.assertEqual(view, {"screen": "revive", "video_free": True})
+        for mode in ("adventure", "elite"):
+            series = Series(1, phase="playing", mode=mode)
+            self.assertEqual(
+                plan(view, series, set(), self.frame), ("revive_video", (226, 413))
+            )
+        self.assertEqual(plan(view, Series(1), set(), self.frame), (None, None))
+        for title, label, stale in [
+            ("Revive Now!", "Free", False),
+            ("Revive Now!", "300", True),
+            ("Revive Now!", "Free 300", True),
+            ("Revive Now!", "", True),
+            ("Other", "Free", True),
+        ]:
+            with patch("vision.read", side_effect=[title, label, ""]):
+                self.assertEqual(run.stale(self.frame, view, (226, 413)), stale)
+        for start, end in [(179, 201), (201, 263)]:
+            changed_frame = self.frame.copy()
+            changed_frame[:, start * 4 : end * 4] = 0
+            run.phone.frame.return_value = changed_frame
+            with patch("vision.read", side_effect=["Revive Now!", "Free"]):
+                self.assertTrue(run.stale(self.frame, view, (226, 413)))
+
     def test_paid_expired_or_unclear_offers_are_ignored(self):
         from unittest.mock import patch
 
@@ -439,8 +507,9 @@ class ReviveTest(unittest.TestCase):
             ("Free Revives left today: 1/2", "Revive 50"),
             ("Free Revives left today: 1/2", "Watch ad"),
         ]:
-            with self.subTest(balance=balance, button=button), patch(
-                "vision.read", side_effect=["Revive Now!", balance, button]
+            with (
+                self.subTest(balance=balance, button=button),
+                patch("vision.read", side_effect=["Revive Now!", balance, button]),
             ):
                 self.assertEqual(local(self.frame)["screen"], "wait")
         for value in (0, -1, None, True, "1"):

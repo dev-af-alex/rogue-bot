@@ -47,6 +47,7 @@ from vision import (
 
 TAPS = {
     "revive": (159, 413),
+    "revive_video": (226, 413),
     "modifiers": (159, 542),
     "leave": (159, 641),
     "dice_leave": (159, 660),
@@ -91,6 +92,8 @@ def settled_offer(view, previous):
 def decide(view, owned, *, prefer_shop=False):
     screen = view["screen"]
     if screen == "revive":
+        if view.get("video_free") is True:
+            return "revive_video"
         left = view.get("free_left")
         return "revive" if type(left) is int and left > 0 else None
     if screen == "vendor":

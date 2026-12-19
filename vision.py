@@ -298,8 +298,20 @@ def level_modifiers(frame):
     )
 
 
+def video_revive_button(frame):
+    # Two-button layout: crystals on the left, orange Free button on the right.
+    b, g, r = cv2.split(crop(frame, (201, 396, 263, 426)))
+    if ((b < 80) & (g > 140) & (r > 210)).mean() < 0.5:
+        return False
+    b, g, r = cv2.split(crop(frame, (179, 399, 201, 421)))
+    purple = (b > 130) & (g < 145) & (r > 90) & (r < 220)
+    if purple.mean() < 0.45:
+        return False
+    return read(frame, (209, 394, 262, 427)) == "Free"
+
+
 def revive_offer(frame):
-    # The countdown changes every second. Only the free balance must stay stable.
+    # The countdown changes every second. Recheck the offer, not the timer.
     b, g, r = frame[226 * 4, 45 * 4]
     if not (b > 100 and g < 95 and r < 120):
         return None
@@ -307,6 +319,8 @@ def revive_offer(frame):
         return None
     # Keep paid, unavailable and unreadable variants out of the model fallback.
     unavailable = {"screen": "wait", "reason": "unconfirmed free revive"}
+    if video_revive_button(frame):
+        return {"screen": "revive", "video_free": True}
     b, g, r = frame[393 * 4, 119 * 4]
     if not (b < 90 and g > 185 and r > 150):
         return unavailable
@@ -503,6 +517,18 @@ def moving_on_board(frame):
     )
 
 
+def lucky_treasure(frame):
+    if "LUCKY TREASURE" not in read(frame, (32, 204, 290, 245)):
+        return None
+    button = (91, 580, 228, 619)
+    # The green button disappears completely while the reels are spinning.
+    b, g, r = cv2.split(crop(frame, button))
+    if ((r > 110) & (g < 80) & (b < 100)).mean() > 0.9:
+        return {"screen": "wait", "reason": "lucky treasure animation"}
+    if read(frame, button) == "SPIN!":
+        return {"screen": "spin"}
+
+
 def local(frame, *, prefer_shop=False, retry_owned=None):
     revive = revive_offer(frame)
     if revive:
@@ -521,11 +547,8 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         title = home_title(frame)
         if title:
             return {"screen": "home", "chapter": title}
-    if frame[-500::20, ::20].mean() < 12:
-        if frame[0:500:20, ::20].mean() < 12:
-            return {"screen": "wait"}
-        if "Survive 30 Rolls" in read(frame, (76, 145, 242, 174), 0):
-            return {"screen": "retry", "reason": "intro"}
+    if frame[-500::20, ::20].mean() < 12 and frame[0:500:20, ::20].mean() < 12:
+        return {"screen": "wait"}
     dice = dice_state(frame)
     if dice and "30" in read(frame, (0, 378, 46, 403)):
         return {"screen": dice}
@@ -537,6 +560,9 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     banner = read(frame, (76, 73, 242, 93))
     if waiting_banner(banner):
         return {"screen": "wait"}
+    # The intro fades over the fully lit board, sometimes for several frames.
+    if "Survive 30 Rolls" in read(frame, (76, 145, 242, 174), 0):
+        return {"screen": "wait", "reason": "intro"}
     if (
         miner.looks_like_board(frame)
         and "miner" in read(frame, (70, 67, 246, 97)).lower()
@@ -562,12 +588,10 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     outcome = battle_result(frame)
     if outcome:
         return outcome
+    treasure = lucky_treasure(frame)
+    if treasure:
+        return treasure
     header = read(frame, (70, 197, 245, 232)).upper()
-    if (
-        "LUCKY TREASURE" in read(frame, (32, 204, 290, 245))
-        and read(frame, (91, 580, 228, 619)) == "SPIN!"
-    ):
-        return {"screen": "spin"}
     if "LEVEL" in header or "POWER" in header:
         return skill_offer(frame, header, retry_owned)
     title = read(frame, (4, 360, 315, 395)).lower()
