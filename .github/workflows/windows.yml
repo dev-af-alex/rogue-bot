@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ["v*"]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -37,11 +38,55 @@ jobs:
           python -m venv .venv || exit /b 1
           .venv\Scripts\python.exe -m pip install -r requirements.txt || exit /b 1
           call Build.cmd --ci || exit /b 1
-      - name: Open launcher and exit without a phone
-        shell: cmd
-        run: dist\RogueBot\RogueBot.exe --self-test
+      - name: Verify the shipped ZIP on a fresh Windows profile
+        shell: pwsh
+        run: |
+          $zip = Get-Item dist/RogueBot-v*-windows-x64.zip
+          $expected = (Get-Content "$($zip.FullName).sha256").Split(' ')[0]
+          if ((Get-FileHash $zip.FullName).Hash -ne $expected) { throw "ZIP mismatch" }
+          $dir = Join-Path $env:RUNNER_TEMP 'Игра Rogue Bot'
+          Expand-Archive -Path $zip.FullName -DestinationPath $dir
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Новый профиль'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & "$dir/RogueBot.exe" --self-test
+          if ($LASTEXITCODE) { throw "First launch failed" }
+          $model = Get-Item "$env:LOCALAPPDATA/RogueBot/tools/*/ocr/tessdata/eng.traineddata"
+          Set-Content $model.FullName -Value 'damaged test file'
+          & "$dir/RogueBot.exe" --self-test
+          if ($LASTEXITCODE) { throw "Self-repair failed" }
       - uses: actions/upload-artifact@v7
         with:
           name: RogueBot-windows-x64
-          path: dist/RogueBot/
+          path: |
+            dist/RogueBot-v*-windows-x64.zip
+            dist/RogueBot-v*-windows-x64.zip.sha256
+          compression-level: 0
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish the tested main artifact for this exact commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          run=$(gh run list --workflow windows.yml --branch main --event push \
+            --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run" && test "$run" != null || { echo "No verified main build"; exit 1; }
+          gh run download "$run" --name RogueBot-windows-x64
+          zip="RogueBot-${GITHUB_REF_NAME}-windows-x64.zip"
+          test -f "$zip"
+          sha256sum --check "$zip.sha256"
+          gh release create "$GITHUB_REF_NAME" --verify-tag "$zip" "$zip.sha256" \
+            --title "Rogue Bot ${GITHUB_REF_NAME} · Windows Portable" \
+            --notes "Скачай **$zip**, распакуй целиком и запусти **RogueBot.exe**. Встроены Codex CLI, Tesseract OCR и английская модель. При необходимости мастер скачает ADB с сайта Google после принятия условий. Войди через ChatGPT, подключи телефон с USB-отладкой и подтверди доверие к ПК.
+
+          Windows x64 · английский интерфейс Rogue Legend · экран 1272×2772. [Инструкция](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/WINDOWS.md) · [Проверенная сборка](https://github.com/$GH_REPO/actions/runs/$run)"

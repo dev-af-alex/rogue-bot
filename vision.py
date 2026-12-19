@@ -14,6 +14,7 @@ from strategy import canonical
 LOCAL = Path(__file__).resolve().parent / ".ocr/usr"
 ENV = dict(os.environ, OMP_THREAD_LIMIT="1")
 OCR = "tesseract"
+OCR_CWD = None
 if os.name != "nt" and LOCAL.exists():
     OCR = str(LOCAL / "bin/tesseract")
     ENV.update(
@@ -44,6 +45,7 @@ def read(frame, rect, threshold=180, green=False, *, multiline=False):
         input=png.tobytes(),
         capture_output=True,
         env=ENV,
+        cwd=OCR_CWD,
         timeout=5,
         check=True,
     )

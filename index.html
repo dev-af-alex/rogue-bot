@@ -59,6 +59,24 @@ article small{display:block;margin-top:4px}
 time{font:12px monospace;white-space:nowrap}
 @media(max-width:980px){.layout{grid-template-columns:1fr minmax(220px,32%)}aside{grid-column:1/-1}.phone{max-width:275px;margin:auto}}
 @media(max-width:630px){.layout{grid-template-columns:1fr}.panel{padding:18px}header{height:70px;margin-bottom:18px}.choice{padding:12px}.phone{max-width:240px}aside{grid-row:2}.brand{font-size:20px}#status{font-size:12px}}
+a{color:var(--mint);text-underline-offset:3px}
+#settings,.compact{padding:9px 14px;font-size:14px}
+#wizard{max-width:760px;margin:36px auto 0}
+#progress{height:5px;border-radius:5px;background:#303846;overflow:hidden;margin:20px 0}
+#progress div{height:100%;background:var(--mint);transition:width .25s}
+.step{display:grid;grid-template-columns:34px 1fr auto;align-items:center;gap:14px;border-bottom:1px solid var(--line);padding:17px 0}
+.step:first-child{padding-top:0}
+.step small{display:block;margin-top:3px}
+.step span{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#29313f;font-weight:650;font-size:14px}
+.step[data-ready=true] span{background:#1b3d38;color:var(--mint)}
+.step[data-ready=true] b:after{content:" · Готово";font-size:13px;font-weight:500;color:var(--mint)}
+#setupError{color:#ffb6a8;margin-top:16px}
+#setupInfo{margin:18px 0;color:#c7cfda;font-size:14px}
+#setupCount{white-space:nowrap;color:var(--mint)}
+#setupFoot{margin:18px 0;flex-wrap:wrap}
+#setupFoot button{color:var(--soft);border:none;background:none;padding:0}
+#finish{width:auto;padding:12px 22px}
+@media(max-width:630px){.step{grid-template-columns:30px 1fr;gap:10px}.step button{grid-column:2;justify-self:start}#wizard{margin-top:0}#finish{padding:12px}.row{flex-wrap:wrap}.step span{width:30px;height:30px}#status{max-width:130px}#settings{padding:7px}.brand{gap:6px}header{gap:5px}}
 </style>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true">
 <symbol id="star" viewBox="0 0 48 48"><path d="M24 3 31 16 46 19 35 30 37 45 24 38 11 45 13 30 2 19 17 16Z" fill="currentColor"/><path d="M24 3V25L2 19 17 16ZM24 25 37 45 35 30 46 19Z" fill="#fff" opacity=".42"/><path d="M24 25 11 45 24 38 37 45Z" fill="#9d5406" opacity=".35"/></symbol>
@@ -66,8 +84,25 @@ time{font:12px monospace;white-space:nowrap}
 <symbol id="blade" viewBox="0 0 50 50"><path fill="currentColor" fill-rule="evenodd" d="M25 1 32 17 49 25 33 32 25 49 18 33 1 25 17 18ZM25 19a6 6 0 1 0 .01 0"/></symbol>
 </svg>
 <main>
-<header><div class="brand"><svg><use href="#blade"/></svg>Rogue Bot</div><div id="status" role="status">Подключение…</div></header>
-<div class="layout">
+<header><div class="brand"><svg><use href="#blade"/></svg>Rogue Bot</div><div class="inline"><div id="status" role="status">Подключение…</div><button id="settings" hidden>Настройка</button></div></header>
+<section id="wizard" hidden>
+<div class="panel">
+<div class="row"><h1>Настройка Rogue Bot</h1><b id="setupCount"></b></div>
+<p class="hint">Проверь компоненты, войди через ChatGPT и подключи телефон.</p>
+<div id="progress"><div id="bar"></div></div>
+<div>
+<div class="step" id="toolsStep"><span>1</span><div><b>Компоненты</b><small id="toolsNote">Распаковка и проверка файлов…</small></div></div>
+<div class="step" id="loginStep"><span>2</span><div><b>Вход в Codex</b><small>Авторизация через браузер. Нужен аккаунт ChatGPT с доступом к Codex.</small></div><button class="compact" id="login" hidden>Войти</button></div>
+<div class="step" id="adbStep"><span>3</span><div><b>Android Debug Bridge</b><small id="terms" hidden>Нажимая «Принять и скачать», ты принимаешь <a href="https://developer.android.com/studio/terms" rel="noopener noreferrer" target="_blank">условия Google</a>. Platform-Tools займут около 8 МБ трафика.</small><small id="adbNote">Проверяем наличие ADB на компьютере.</small></div><button class="compact" id="adb" hidden>Принять и скачать</button></div>
+<div class="step" id="deviceStep"><span>4</span><div><b>Телефон</b><small>Включи отладку по USB и подтверди доверие к этому ПК на телефоне. <a href="https://developer.android.com/studio/run/oem-usb" rel="noopener noreferrer" target="_blank">USB-драйверы</a></small></div></div>
+</div>
+<p id="setupError" role="alert" hidden></p>
+<p id="setupInfo" role="status"></p>
+<div class="row"><button id="check">Проверить снова</button><button id="finish" class="primary" disabled>Перейти к игре →</button></div>
+</div>
+<div id="setupFoot" class="row"><small id="version"></small><button id="update">Проверить обновления</button><a href="https://github.com/dev-af-alex/rogue-bot/releases/latest" rel="noopener noreferrer" target="_blank" id="release" hidden>Открыть релиз ↗</a></div>
+</section>
+<div class="layout" id="game" hidden>
 <form class="panel" id="setup">
 <h1>Запуск серии</h1><p class="hint">Выбери режим и количество забегов</p>
 <div id="choices" role="group" aria-label="Режим"></div>
@@ -115,7 +150,7 @@ function drawOptions(){
 }
 function displayError(message){$('error').hidden=!message;$('error').textContent=message||''}
 function render(s){
- active=s.active;paused=s.paused;
+ active=s.active;paused=s.paused;$('settings').disabled=active;
  if(active&&s.options){$('runs').value=s.options.runs;$('level').value=s.options.level;selectMode(s.options.mode)}
  $('start').hidden=active;$('controls').hidden=!active;$('start').disabled=busy;
  $('pause').disabled=s.status!=='running'||busy;$('pause').textContent=paused?'Продолжить':'Пауза';$('stop').disabled=s.status==='stopping'||busy;
@@ -154,6 +189,50 @@ $('setup').onsubmit=e=>{e.preventDefault();if(!active)command('/start',{mode:cho
 $('pause').onclick=()=>command('/pause/'+!paused);
 $('stop').onclick=()=>command('/stop');
 $('level').oninput=$('runs').oninput=renderPrice;
-fetch('/modes').then(r=>r.json()).then(data=>{modes=data;drawOptions();refresh();setInterval(refresh,1800)}).catch(()=>displayError('Перезапусти Rogue Bot.'));
+let manualSetup=false,setupTimer,gameTimer,currentTask='';
+function openGame(portable){
+ clearTimeout(setupTimer);
+ $('wizard').hidden=true;$('game').hidden=false;$('settings').hidden=!portable;$('status').hidden=false;
+ if(!gameTimer){refresh();gameTimer=setInterval(refresh,1800)}
+}
+function drawSetup(s){
+ if(!s.enabled||(!manualSetup&&!s.busy&&s.completed&&s.ready))return openGame(s.enabled);
+ clearInterval(gameTimer);gameTimer=null;
+ $('wizard').hidden=false;$('game').hidden=true;$('settings').hidden=true;$('status').hidden=true;
+ const steps={tools:s.ocr&&s.cli,login:s.login,adb:s.adb,device:s.device};
+ const count=Object.values(steps).filter(Boolean).length;
+ $('setupCount').textContent=count+' из 4';$('bar').style.width=(25*count)+'%';
+ Object.entries(steps).forEach(([name,ok],i)=>{
+  const row=$(name+'Step');row.dataset.ready=!!ok;row.querySelector('span').textContent=ok?'✓':i+1
+ });
+ $('toolsNote').textContent=steps.tools?'Tesseract OCR · English · Codex CLI':s.busy?'Проверяем файлы и восстанавливаем компоненты…':'Распакуй архив целиком и повтори проверку.';
+ $('login').hidden=!s.cli||!!s.login;
+ $('adb').hidden=$('terms').hidden=s.adb!==false;
+ $('adbNote').hidden=s.adb===false;$('adbNote').textContent=s.adb?'ADB доступен.':'Проверяем наличие ADB на компьютере.';
+ $('setupError').hidden=!s.error;$('setupError').textContent=s.error||'';
+ $('setupInfo').textContent=s.busy?({login:'Заверши вход в браузере. Если окно не открылось, проверь консоль Rogue Bot.',adb:'Загружаем ADB с сайта Google…',update:'Проверяем GitHub Releases…'}[currentTask]||'Проверяем настройки…'):s.ready?'Всё готово. Открой Rogue Legend на телефоне.':'После подключения телефона нажми «Проверить снова».';
+ for(const id of ['login','adb','check','update'])$(id).disabled=s.busy;
+ $('finish').disabled=s.busy||!s.ready;
+ $('version').textContent='Rogue Bot '+s.version+(s.latest?(s.latest==='v'+s.version?' · Установлена последняя версия':' · На GitHub '+s.latest):'');
+ $('release').hidden=!s.latest||s.latest==='v'+s.version;
+ if(s.busy)setupTimer=setTimeout(()=>setupRequest(),800);
+}
+async function setupRequest(action){
+ clearTimeout(setupTimer);
+ if(action){currentTask=action;for(const b of $('wizard').querySelectorAll('button'))b.disabled=true}
+ try{
+  const res=await fetch(action?'/setup/'+action:'/setup',{method:action?'POST':'GET',cache:'no-store'});
+  if(!res.ok)throw Error();
+  if(action==='finish')manualSetup=false;
+  drawSetup(await res.json())
+ }catch{
+  $('status').textContent='Нет связи с программой';
+  $('setupError').textContent='Не удалось выполнить проверку. Перезапусти Rogue Bot или обнови страницу.';$('setupError').hidden=false;
+  $('check').disabled=false
+ }
+}
+for(const id of ['check','login','adb','finish','update'])$(id).onclick=()=>setupRequest(id);
+$('settings').onclick=()=>{manualSetup=true;setupRequest('check')};
+fetch('/modes').then(r=>r.json()).then(data=>{modes=data;drawOptions();setupRequest()}).catch(()=>{$('status').textContent='Перезапусти Rogue Bot.'});
 </script>
 </html>

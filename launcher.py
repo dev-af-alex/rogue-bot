@@ -47,6 +47,23 @@ def main():
     if args.self_test:
         if not Path(index().path).is_file():
             raise FileNotFoundError("index.html")
+        from portable import is_portable, prepare_tools
+        from preflight import check_ocr
+        from wizard import check_cli
+
+        if is_portable():
+            prepare_tools()
+            check_ocr()
+            check_cli()
+            import cv2
+            import numpy as np
+
+            sample = np.full((120, 600, 3), 255, np.uint8)
+            cv2.putText(
+                sample, "START", (20, 90), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (0, 0, 0), 5
+            )
+            if vision.read(sample, (0, 0, 150, 30), 0).strip() != "START":
+                raise RuntimeError("English OCR failed")
         print("Rogue Bot OK")
         return
     url = "http://127.0.0.1:8765"

@@ -4,6 +4,8 @@
 
 ## Windows
 
+[Скачать Portable ZIP](https://github.com/dev-af-alex/rogue-bot/releases/latest). Распакуй архив **RogueBot-v…-windows-x64.zip** целиком и запусти **RogueBot.exe**. Мастер проверит комплектный Codex CLI и Tesseract, поможет войти через ChatGPT, скачать ADB с сайта Google и подключить телефон. Для готовой сборки Python и Node.js устанавливать не нужно.
+
 [Установка, запуск и сборка для Windows x64](WINDOWS.md). В исходниках точка входа — `Start.cmd`. Локальная сборка — `Build.cmd`.
 
 ## Запуск серии

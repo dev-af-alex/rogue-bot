@@ -48,7 +48,12 @@ SSL_CERT_FILE SSL_CERT_DIR
 """.split())
 
 
+PORTABLE_CLI = None
+
+
 def codex_executable():
+    if PORTABLE_CLI:
+        return PORTABLE_CLI
     if os.name == "nt":
         return shutil.which("codex.exe") or shutil.which("codex.cmd") or "codex.exe"
     return shutil.which("codex") or "codex"

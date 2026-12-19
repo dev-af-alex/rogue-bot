@@ -15,7 +15,10 @@ def check_login():
         timeout=20,
         env=codex_environment(),
     )
-    if result.returncode or "chatgpt" not in (result.stdout + result.stderr).lower():
+    lines = (result.stdout + "\n" + result.stderr).splitlines()
+    if result.returncode or not any(
+        line.strip() == "Logged in using ChatGPT" for line in lines
+    ):
         raise RuntimeError("Выполни codex login и выбери вход через ChatGPT.")
 
 
@@ -23,6 +26,7 @@ def check_ocr():
     result = subprocess.run(
         [vision.OCR, "--list-langs"],
         env=vision.ENV,
+        cwd=vision.OCR_CWD,
         capture_output=True,
         timeout=10,
         check=True,

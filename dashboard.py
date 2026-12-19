@@ -17,6 +17,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from bot import Run
 from modes import MODES, entry_screen
 from phone import Phone
+from portable import is_portable
+from wizard import Wizard
 from preflight import check_login, check_ocr
 
 
@@ -51,6 +53,7 @@ def validate_origin(request):
 class Controller:
     def __init__(self, root):
         self.root = root
+        self.wizard = Wizard(root.parent) if is_portable() else None
         self.lock = Lock()
         self.folder = None
         self.status = "idle"
@@ -65,6 +68,10 @@ class Controller:
         with self.lock:
             if self.active:
                 raise HTTPException(409, "Серия уже запущена.")
+            if self.wizard:
+                status = self.wizard.snapshot()
+                if status["busy"] or not status["ready"] or not status["completed"]:
+                    raise HTTPException(409, "Заверши настройку программы.")
             folder = self.root / (
                 time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns() % 1000000)
             )
@@ -150,6 +157,8 @@ control = Controller(Path("runs"))
 
 @asynccontextmanager
 async def lifespan(app):
+    if control.wizard:
+        control.wizard.begin("check")
     yield
     control.stop()
 
@@ -240,3 +249,32 @@ def stop(request: Request):
     validate_origin(request)
     control.stop()
     return {"ok": True}
+
+
+@app.get("/setup")
+def setup_state():
+    return control.wizard.snapshot() if control.wizard else {"enabled": False}
+
+
+@app.post("/setup/{action}")
+def setup_action(action: str, request: Request):
+    validate_origin(request)
+    with control.lock:
+        if not control.wizard or action not in {
+            "check",
+            "login",
+            "adb",
+            "finish",
+            "update",
+        }:
+            raise HTTPException(404)
+        if control.active:
+            raise HTTPException(409, "Дождись завершения забега.")
+        try:
+            if action == "finish":
+                control.wizard.finish()
+            else:
+                control.wizard.begin(action)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    return setup_state()

@@ -9,9 +9,16 @@ import numpy as np
 GAME = "com.pockethaven.roguelegend/"
 
 
+PORTABLE_ADB = None
+
+
+def adb_executable():
+    return PORTABLE_ADB or shutil.which("adb")
+
+
 class Phone:
     def __init__(self):
-        self.executable = shutil.which("adb")
+        self.executable = adb_executable()
         if not self.executable:
             raise RuntimeError("ADB not found. Install Android SDK Platform-Tools.")
         self.serial = subprocess.check_output(
