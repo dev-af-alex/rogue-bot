@@ -99,8 +99,11 @@ def choose(options, owned):
     return max(options, key=lambda name: score(name, owned), default=None)
 
 
-def always_take_shop(mode, level):
-    return mode == "elite" and level == 82
+SHOP_MAPS = {"elysium", "elisium", "ancient waterway", "ansient waterway"}
+
+
+def always_take_shop(map_name):
+    return " ".join((map_name or "").casefold().split()) in SHOP_MAPS
 
 
 def shop_or_camp(shop_side, tokens):

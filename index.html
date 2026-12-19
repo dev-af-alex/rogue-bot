@@ -131,7 +131,7 @@ function render(s){
    const row=document.createElement('article'),time=document.createElement('time'),body=document.createElement('div'),detail=document.createElement('small');
    time.textContent=ts;body.textContent=(labels[action]||action)+(action==='stat'?' '+v.stat:'');
    detail.textContent=v.skills?.filter(Boolean).join(' · ')||v.reason||'';
-   if(action==='ready')detail.textContent='Elite · глава '+v.level;
+   if(action==='ready')detail.textContent=['Elite','глава '+v.level,v.map_name].filter(Boolean).join(' · ');
    if(action==='home')detail.textContent=v.cost?'Elite · '+v.cost+' энергии':v.chapter;
    if(action==='dig')detail.textContent='Столбец '+(v.cell[0]+1)+' · строка '+(v.cell[1]+1);
    if(v.screen==='dice')detail.textContent='Очки '+v.points+' / 21';

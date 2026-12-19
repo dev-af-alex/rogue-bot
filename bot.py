@@ -12,7 +12,15 @@ import numpy as np
 
 import miner
 from codex_bridge import inspect_game
-from modes import ENTRY_SCREENS, MODES, SCROLL, entry_action, entry_screen
+from modes import (
+    ENTRY_SCREENS,
+    MODES,
+    SCROLL,
+    challenge_screen,
+    entry_action,
+    entry_screen,
+    map_name_from_title,
+)
 from phone import Phone
 from strategy import (
     SKILLS,
@@ -181,17 +189,20 @@ class Series:
     level: int = 82
     selected: bool = False
     scrolls: int = 0
+    map_name: str | None = None
 
     @property
     def prefer_shop(self):
-        return always_take_shop(self.mode, self.level)
+        return always_take_shop(self.map_name)
 
     def next_home(self):
         if self.phase == "playing":
             return None
         return "done" if self.completed >= self.limit else "home"
 
-    def apply(self, action):
+    def apply(self, action, map_name=None):
+        if action == "ready" or (action == "home" and not self.selected):
+            self.map_name = map_name
         # The confirmation dialog omits the chapter. Bind it to our last READY.
         if action != "increase":
             self.selected = action == "ready"
@@ -202,8 +213,23 @@ class Series:
             if self.phase == "playing":
                 self.completed += 1
             self.phase = "returning"
+            self.map_name = None
         elif action == "done":
             self.phase = "done"
+
+
+def restore_map_name(view, action, path):
+    """Read the selected title from older journals that lack a map_name field."""
+    if "map_name" in view:
+        return view["map_name"]
+    if action == "home" and view.get("chapter"):
+        return map_name_from_title(view["chapter"])
+    if action == "ready" and view.get("level") and path.is_file():
+        image = cv2.imread(str(path))
+        if image is not None:
+            selection = challenge_screen(cv2.resize(image, (1272, 2772)), view["level"])
+            return selection.get("map_name")
+    return None
 
 
 def popup_point(view):
@@ -343,13 +369,17 @@ class Run:
             ):
                 image = cv2.imread(str(self.folder / filename))
                 view = reward(cv2.resize(image, (1272, 2772))) or view
+            if action in {"ready", "home"}:
+                view["map_name"] = restore_map_name(
+                    view, action, self.folder / filename
+                )
             self.apply(view, action)
         if self.series.phase == "done":
             raise RuntimeError("Series already finished. Use a new folder.")
 
     def apply(self, view, action):
         self.frames_without_action = 0
-        self.series.apply(action)
+        self.series.apply(action, view.get("map_name"))
         if action == "home":
             self.owned.clear()
         update_skills(self.owned, view, action)

@@ -8,31 +8,22 @@ from pathlib import Path
 
 import cv2
 
-from bot import FINISH, decide, update_skills
-from strategy import always_take_shop
+from bot import FINISH, Series, decide, restore_map_name, update_skills
 from vision import local
 
 
 def replay(folder):
     counts = Counter()
     owned = set()
+    series = Series(1)
     with sqlite3.connect(f"file:{folder}/run.db?mode=ro", uri=True) as db:
-        prefer_shop = False
-        if db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'"
-        ).fetchone():
-            settings = db.execute(
-                "SELECT mode,level FROM settings WHERE id=1"
-            ).fetchone()
-            if settings:
-                prefer_shop = always_take_shop(*settings)
         rows = db.execute("SELECT frame,view,action FROM log ORDER BY ts").fetchall()
     for filename, raw, action in rows:
         logged = json.loads(raw)
         if "stale" in logged:
             continue
         frame = cv2.imread(str(folder / filename))
-        result = local(cv2.resize(frame, (1272, 2772)), prefer_shop=prefer_shop)
+        result = local(cv2.resize(frame, (1272, 2772)), prefer_shop=series.prefer_shop)
         if action == "home":
             owned.clear()
         if result and result["screen"] in FINISH:
@@ -41,7 +32,9 @@ def replay(folder):
             predicted = action
         else:
             predicted = (
-                decide(result, owned, prefer_shop=prefer_shop) if result else None
+                decide(result, owned, prefer_shop=series.prefer_shop)
+                if result
+                else None
             )
         if not result or result["screen"] == "settling":
             counts["requires vision"] += 1
@@ -59,6 +52,7 @@ def replay(folder):
         else:
             counts["matched"] += 1
         if action:
+            series.apply(action, restore_map_name(logged, action, folder / filename))
             update_skills(owned, result or logged, action)
     print(dict(counts))
 

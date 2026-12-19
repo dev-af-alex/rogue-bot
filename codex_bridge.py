@@ -130,7 +130,7 @@ def inspect_game(path, owned, phase="playing", *, prefer_shop=False):
     )
     if prefer_shop:
         prompt += (
-            "\nElite 82 path override: whenever one Path A/B card contains the SHOP cart, "
+            "\nFor this chapter, whenever one Path A/B card contains the SHOP cart, "
             "always take it over a chest, camp or any other route, regardless of silver. "
             "Include shop_side and side (left for Path A, right for Path B). "
             "Only consider the two path cards, never shops on the map behind them."

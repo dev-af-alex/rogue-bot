@@ -74,6 +74,13 @@ def challenge_move(levels, target):
     return None
 
 
+def map_name_from_title(title):
+    # Adventure: "2-100. Atlantis XXV". Elite: "81. Elysium (Elite) XXI".
+    name = re.sub(r"^\d+(?:\s*-\s*\d+)?[.)]?\s*", "", title.strip())
+    name = re.split(r"\s*\(Elite\)", name, maxsplit=1, flags=re.I)[0]
+    return re.sub(r"\s+(?:[IVXLCDM]+|\d+)$", "", name.strip(), flags=re.I)
+
+
 def challenge_screen(frame, level):
     view = {"screen": "challenge"}
     levels = []
@@ -93,7 +100,11 @@ def challenge_screen(frame, level):
             and button_color(frame, 126, y + 116) == "yellow"
         ):
             return dict(
-                view, level=number, ready_y=y + 120, energy=energy_balance(frame)
+                view,
+                level=number,
+                map_name=map_name_from_title(label),
+                ready_y=y + 120,
+                energy=energy_balance(frame),
             )
         return view
     return dict(view, levels=levels, move=challenge_move(levels, level))
@@ -130,7 +141,12 @@ def entry_screen(frame, level):
         return {"screen": "home", "mode": "elite"}
     chapter = home_title(frame)
     if chapter and is_off and label(frame, (143, 578, 165, 594), 180) == "X5":
-        return {"screen": "home", "mode": "adventure", "chapter": chapter}
+        return {
+            "screen": "home",
+            "mode": "adventure",
+            "chapter": chapter,
+            "map_name": map_name_from_title(chapter),
+        }
     return None
 
 

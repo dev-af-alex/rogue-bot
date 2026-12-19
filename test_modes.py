@@ -2,7 +2,13 @@ import unittest
 from unittest.mock import Mock, patch
 
 from bot import Run, Series, plan
-from modes import MODES, challenge_move, elite_dialog
+from modes import (
+    MODES,
+    challenge_move,
+    challenge_screen,
+    elite_dialog,
+    map_name_from_title,
+)
 
 
 class EliteFlowTest(unittest.TestCase):
@@ -138,11 +144,13 @@ class LevelModifiersTest(unittest.TestCase):
             self.assertTrue(run.stale(self.frame, view, (159, 542)))
 
 
-class EliteShopTest(unittest.TestCase):
+class ShopMapTest(unittest.TestCase):
     def test_takes_shop_on_either_side_without_reading_balance(self):
         from vision import shop_path
 
-        series = Series(1, mode="elite", level=82, phase="playing")
+        series = Series(
+            1, mode="elite", level=82, phase="playing", map_name="Ancient Waterway"
+        )
         for other in (None, "camp"):
             for icons, expected in [
                 (["shop", other], ("left", (103, 553))),
@@ -154,19 +162,82 @@ class EliteShopTest(unittest.TestCase):
                     view = shop_path(None, prefer_shop=series.prefer_shop)
                 self.assertEqual(plan(view, series, set(), None), expected)
 
-    def test_only_elite_82_overrides_budget_or_model_choice(self):
+    def test_shop_priority_follows_name_not_chapter_or_mode(self):
         view = {"screen": "path", "shop_side": "right", "side": "left", "tokens": 0}
-        for mode, level, expected in [
-            ("elite", 82, "right"),
-            ("elite", 83, "left"),
-            ("adventure", 82, "left"),
+        for mode, level, name, expected in [
+            ("elite", 18, "Elysium", "right"),
+            ("elite", 99, "Ancient Waterway", "right"),
+            ("elite", 81, "Atlantis", "left"),
+            ("elite", 82, None, "left"),
+            ("adventure", 3, "Elisium", "right"),
+            ("adventure", 4, "ANSIENT   WATERWAY", "right"),
+            ("adventure", 81, "New Elysium", "left"),
         ]:
-            series = Series(1, mode=mode, level=level, phase="playing")
-            self.assertEqual(plan(view, series, set(), None)[0], expected)
-        series = Series(1, mode="elite", level=82, phase="playing")
-        self.assertEqual(
-            plan({"screen": "path", "side": "left"}, series, set(), None)[0], "left"
-        )
+            with self.subTest(mode=mode, level=level, name=name):
+                series = Series(
+                    1, mode=mode, level=level, phase="playing", map_name=name
+                )
+                self.assertEqual(plan(view, series, set(), None)[0], expected)
+                self.assertEqual(
+                    plan({"screen": "path", "side": "left"}, series, set(), None)[0],
+                    "left",
+                )
+
+    def test_selected_map_survives_energy_selection_and_resets_after_finish(self):
+        with patch("modes.header_rows", return_value=[133, 302]), patch(
+            "modes.read",
+            side_effect=[
+                "81. Elysium (Elite) XXI",
+                "82. Ancient Waterway (Elite) XXI",
+                "READY",
+                "5793/44",
+            ],
+        ), patch("modes.button_color", return_value="yellow"):
+            view = challenge_screen(None, 82)
+        self.assertEqual(view["map_name"], "Ancient Waterway")
+        run = Run.__new__(Run)
+        run.series = Series(2, mode="elite")
+        run.owned = set()
+        run.apply(view, "ready")
+        run.apply({"screen": "elite", "cost": 5}, "increase")
+        run.apply({"screen": "elite", "cost": 10}, "increase")
+        run.apply({"screen": "elite", "cost": 15}, "home")
+        self.assertTrue(run.series.prefer_shop)
+        run.apply({"screen": "victory"}, "victory")
+        self.assertIsNone(run.series.map_name)
+        run.apply({"screen": "challenge", "map_name": "Atlantis"}, "ready")
+        run.apply({"screen": "elite", "cost": 15}, "home")
+        self.assertFalse(run.series.prefer_shop)
+
+    def test_map_titles_are_cleaned_before_matching(self):
+        for label, name in [
+            ("81. Elysium (Elite) XXI", "Elysium"),
+            ("82. Ancient Waterway (Elite) XXI", "Ancient Waterway"),
+            ("2-81. Elysium XXV", "Elysium"),
+            ("2-34. Ancient Waterway VII", "Ancient Waterway"),
+            ("2-100. Atlantis XXV", "Atlantis"),
+        ]:
+            self.assertEqual(map_name_from_title(label), name)
+
+    def test_adventure_takes_title_of_each_new_chapter(self):
+        series = Series(2)
+        series.apply("home", "Elysium")
+        self.assertTrue(series.prefer_shop)
+        series.apply("victory")
+        series.apply("home", "Atlantis")
+        self.assertFalse(series.prefer_shop)
+
+    def test_elisium_prefers_either_shop_card_even_without_silver(self):
+        series = Series(1, mode="elite", level=81, phase="playing", map_name="Elysium")
+        for shop, other in [("left", "right"), ("right", "left")]:
+            for tokens in (None, 0, 189, 190, 700):
+                view = {
+                    "screen": "path",
+                    "shop_side": shop,
+                    "side": other,
+                    "tokens": tokens,
+                }
+                self.assertEqual(plan(view, series, set(), None)[0], shop)
 
     def test_shop_on_board_without_path_cards_is_not_a_fork(self):
         from vision import shop_path
@@ -178,7 +249,9 @@ class EliteShopTest(unittest.TestCase):
 
     def test_path_must_still_show_the_same_shop_before_tapping(self):
         run = Run.__new__(Run)
-        run.series = Series(1, mode="elite", level=82, phase="playing")
+        run.series = Series(
+            1, mode="elite", level=82, phase="playing", map_name="Ancient Waterway"
+        )
         run.phone = Mock()
         view = {"screen": "path", "shop_side": "right"}
         with patch(

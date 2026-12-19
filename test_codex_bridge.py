@@ -84,6 +84,6 @@ class CodexBoundaryTest(unittest.TestCase):
         )
         view = inspect_game(Path("1.png"), set(), prefer_shop=True)
         self.assertEqual(view["shop_side"], "right")
-        self.assertIn("Elite 82", run.call_args.kwargs["input"])
+        self.assertIn("always take it over a chest", run.call_args.kwargs["input"])
         inspect_game(Path("1.png"), set())
-        self.assertNotIn("Elite 82", run.call_args.kwargs["input"])
+        self.assertNotIn("always take it over a chest", run.call_args.kwargs["input"])
