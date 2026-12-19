@@ -182,12 +182,12 @@ class ReturnFlowTest(unittest.TestCase):
         series = Series(2)
         with patch("bot.continue_point", return_value=(92, 616)):
             for view, expected in [
-                ({"screen": "home"}, "home"),
+                ({"screen": "home", "mode": "adventure"}, "home"),
                 ({"screen": "victory"}, "victory"),
                 ({"screen": "popup", "button": "X", "x": 260, "y": 110}, "close"),
                 ({"screen": "popup", "button": "Later", "x": 94, "y": 510}, "close"),
                 ({"screen": "popup", "button": "Buy", "x": 100, "y": 510}, None),
-                ({"screen": "home"}, "home"),
+                ({"screen": "home", "mode": "adventure"}, "home"),
                 ({"screen": "defeat"}, "defeat"),
                 ({"screen": "home"}, "done"),
             ]:

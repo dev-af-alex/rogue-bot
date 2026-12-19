@@ -1,44 +1,197 @@
-"""Loopback-only monitor for the most recent bot session."""
+"""Loopback launcher and monitor. Only a local, same-origin POST can start a series."""
 
 import json
 import sqlite3
-from contextlib import closing
+import subprocess
+import time
+from contextlib import asynccontextmanager, closing
+from dataclasses import asdict
 from pathlib import Path
+from threading import Lock, Thread
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-app = FastAPI(docs_url=None, redoc_url=None)
+from bot import Run
+from modes import MODES, entry_screen
+from phone import Phone
+from preflight import check_login, check_ocr
+
+
+class Options(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    mode: str
+    runs: int = Field(default=1, ge=1, le=999)
+    level: int = Field(default=82, ge=1, le=999)
+
+    @field_validator("mode")
+    @classmethod
+    def known_mode(cls, value):
+        if value not in MODES:
+            raise ValueError("Invalid mode")
+        return value
+
+
+def check_phone(phone, level):
+    view = entry_screen(phone.frame(), level)
+    if not view:
+        raise RuntimeError(
+            "Открой Adventure или Star Challenge в английской версии игры."
+        )
+    return view
+
+
+def validate_origin(request):
+    if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+        raise HTTPException(403)
+
+
+class Controller:
+    def __init__(self, root):
+        self.root = root
+        self.lock = Lock()
+        self.folder = None
+        self.status = "idle"
+        self.error = None
+        self.options = None
+
+    @property
+    def active(self):
+        return self.status in {"checking", "running", "stopping"}
+
+    def start(self, options):
+        with self.lock:
+            if self.active:
+                raise HTTPException(409, "Серия уже запущена.")
+            folder = self.root / (
+                time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns() % 1000000)
+            )
+            folder.mkdir(parents=True)
+            self.folder = folder
+            self.status = "checking"
+            self.error = None
+            self.options = options
+            Thread(target=self._worker, args=(folder, options), daemon=True).start()
+
+    def _worker(self, folder, options):
+        run = None
+        error = None
+        try:
+            check_login()
+            check_ocr()
+            phone = Phone()
+            check_phone(phone, options.level)
+            with self.lock:
+                if self.status == "stopping":
+                    return
+                self.status = "running"
+            run = Run(
+                folder,
+                True,
+                options.runs,
+                mode=options.mode,
+                level=options.level,
+                phone=phone,
+            )
+            run.play()
+        except subprocess.SubprocessError:
+            error = "Проверь подключение ADB, разрешение на телефоне и вход в Codex."
+        except FileNotFoundError:
+            error = "Не найдены Codex CLI, Tesseract или ADB. Проверь установку."
+        except (RuntimeError, ValueError) as exc:
+            error = str(exc)
+        except Exception as exc:
+            error = f"Серия прервана ({type(exc).__name__}). Проверь журнал."
+        finally:
+            if run:
+                run.close()
+            with self.lock:
+                self.error = error
+                self.status = (
+                    "error"
+                    if error
+                    else ("stopped" if self.status == "stopping" else "done")
+                )
+
+    def stop(self):
+        with self.lock:
+            if self.active:
+                (self.folder / "stop").touch()
+                self.status = "stopping"
+
+    def pause(self, paused):
+        with self.lock:
+            if self.status != "running":
+                raise HTTPException(409, "Нет активного забега.")
+            flag = self.folder / "pause"
+            if paused:
+                flag.touch()
+            else:
+                flag.unlink(missing_ok=True)
+
+    def snapshot(self):
+        with self.lock:
+            return (
+                dict(
+                    status=self.status,
+                    error=self.error,
+                    active=self.active,
+                    options=self.options,
+                    paused=bool(self.folder and (self.folder / "pause").exists()),
+                ),
+                self.folder,
+            )
+
+
+control = Controller(Path("runs"))
+
+
+@asynccontextmanager
+async def lifespan(app):
+    yield
+    control.stop()
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 
-def current():
-    db = max(
-        Path("runs").glob("*/run.db"),
-        key=lambda path: max(
-            file.stat().st_mtime_ns
-            for file in path.parent.glob("run.db*")
-            if file.is_file()
-        ),
-        default=None,
+def latest_folder():
+    latest = max(
+        Path("runs").glob("*/run.db"), key=lambda p: p.stat().st_mtime_ns, default=None
     )
-    if db is None:
-        raise HTTPException(404, "Нет забегов")
-    return db.parent
+    return latest.parent if latest else None
 
 
 @app.get("/")
 def index():
-    return FileResponse(Path(__file__).with_name("index.html"))
+    return FileResponse(
+        Path(__file__).with_name("index.html"),
+        headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
+    )
+
+
+@app.get("/modes")
+def modes():
+    return {name: asdict(mode) for name, mode in MODES.items()}
 
 
 @app.get("/state")
 def state():
-    folder = current()
-    with closing(sqlite3.connect(f"file:{folder}/run.db?mode=ro", uri=True)) as db:
-        stats = None
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='launches'").fetchone():
+    data, folder = control.snapshot()
+    folder = folder or latest_folder()
+    data.update(history=[], frame=None, stats=None, run=folder.name if folder else None)
+    if not folder or not (folder / "run.db").exists():
+        return data
+    uri = (folder / "run.db").resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        tables = {
+            name
+            for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        if {"launches", "calls", "log"} <= tables:
             launch = db.execute(
                 "SELECT requested FROM launches ORDER BY ts DESC LIMIT 1"
             ).fetchone()
@@ -47,34 +200,43 @@ def state():
             ).fetchone()[0]
             calls = db.execute("SELECT count(*) FROM calls").fetchone()[0]
             if launch:
-                stats = dict(starts=starts, limit=launch[0], calls=calls)
-        rows = db.execute(
-            "SELECT time(ts,'unixepoch','localtime'),view,action FROM log ORDER BY ts DESC LIMIT 200"
-        ).fetchall()
-    return dict(
-        run=folder.name,
-        stats=stats,
-        paused=(folder / "pause").exists(),
-        frame=max(folder.glob("*.png"), default=Path("empty")).name,
-        history=[(ts, json.loads(view), action) for ts, view, action in rows],
-    )
+                data["stats"] = dict(starts=starts, limit=launch[0], calls=calls)
+        if "log" in tables:
+            rows = db.execute(
+                "SELECT time(ts,'unixepoch','localtime'),view,action,frame FROM log ORDER BY ts DESC LIMIT 200"
+            ).fetchall()
+            data["history"] = [
+                (ts, json.loads(view), action) for ts, view, action, _ in rows
+            ]
+            data["frame"] = rows[0][3] if rows else None
+    return data
 
 
 @app.get("/frame")
 def frame():
-    latest = max(current().glob("*.png"), default=None)
+    folder = control.folder or latest_folder()
+    latest = max(folder.glob("*.png"), default=None) if folder else None
     if not latest:
         raise HTTPException(404)
-    return FileResponse(latest)
+    return FileResponse(latest, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/start")
+def start(options: Options, request: Request):
+    validate_origin(request)
+    control.start(options)
+    return {"ok": True}
 
 
 @app.post("/pause/{paused}")
 def pause(paused: bool, request: Request):
-    if request.headers.get("origin") != str(request.base_url).rstrip("/"):
-        raise HTTPException(403)
-    flag = current() / "pause"
-    if paused:
-        flag.touch()
-    else:
-        flag.unlink(missing_ok=True)
+    validate_origin(request)
+    control.pause(paused)
     return {"paused": paused}
+
+
+@app.post("/stop")
+def stop(request: Request):
+    validate_origin(request)
+    control.stop()
+    return {"ok": True}

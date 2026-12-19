@@ -2,60 +2,158 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rogue Legend · Журнал забега</title>
+<title>Rogue Bot · Запуск серии</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#11141a;color:#ecf0f8;font:16px system-ui}
-main{width:min(920px,94%);margin:4vh auto;display:grid;grid-template-columns: minmax(240px,36%) 1fr;gap:5%}
-img{width:100%;border-radius:16px}header{display:flex;align-items:center;justify-content:space-between}
-button{color:#102a24;background:#64e3bb;border:none;border-radius:9px;padding:12px 20px;font:bold 15px system-ui;cursor:pointer}
-h1{font-size:clamp(22px,3vw,34px);letter-spacing:-1px;margin:12px 0}
-h2{font-size:17px;margin-top:30px}small,time{color:#a7afc1}time{font:13px monospace}
-p{color:#64e3bb}article{display:flex;align-items:baseline;gap:18px;border-top:1px solid #303642;padding:12px 0}
-#history{max-height:58vh;overflow:auto}article small{display:block;margin-top:4px}
-@media(max-width:620px){main{display:flex;flex-direction:column;gap:12px}img{width:auto;height:42vh;align-self:center}}
+:root{color-scheme:dark;--line:#303640;--soft:#a8b2c1;--mint:#78e7c1;--card:#1c212b;--gold:#ffcb6b}
+*{box-sizing:border-box}
+body{margin:0;color:#f7f8ff;background:#101319;font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:min(1150px,94%);margin:0 auto 38px}
+header,.row,.inline,.sectionHead{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{height:86px;border-bottom:1px solid var(--line);margin-bottom:28px}
+.brand{font-size:23px;letter-spacing:-.7px;font-weight:760;display:flex;align-items:center;gap:12px}
+.brand svg{height:37px;width:37px;color:var(--mint)}
+#status{font-size:14px;color:var(--soft);display:flex;align-items:center;gap:9px}
+#status:before{content:"";width:8px;height:8px;border-radius:100%;background:currentColor}
+#status[data-status=running], #status[data-status=done]{color:var(--mint)}
+#status[data-status=error],#error{color:#ffa798}
+.layout{display:grid;grid-template-columns: minmax(330px,1.35fr) minmax(210px,.82fr) minmax(240px,1fr);gap:24px;align-items:start}
+h1,h2,p{margin:0}h1{font-size:27px;line-height:1.2;letter-spacing:-.7px;margin-bottom:8px}h2{font-size:17px}
+.panel{padding:24px;border:1px solid var(--line);background:#181d25;border-radius:20px}
+small,.hint,time{font-size:13px;color:var(--soft)}
+#choices{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:24px 0}
+button,input{font:inherit;color:inherit}
+button{border:1px solid #424953;background:#282f3a;cursor:pointer;border-radius:11px;padding:12px;font-weight:650;transition:background .15s,border-color .15s}
+button:hover:enabled{background:#37404c}
+button:disabled,input:disabled{cursor:default;opacity:.65}
+button:focus-visible,input:focus-visible{outline:2px solid #f9f9ff;outline-offset:3px}
+.choice{--accent:var(--mint);position:relative;text-align:left;background:#202632;padding:16px;border-radius:14px;min-height:145px}
+.choice[data-mode=elite]{--accent:var(--gold)}
+.choice[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--accent) 8%,#181d25)}
+.choice:after{content:"";position:absolute;top:15px;right:15px;border:1px solid #67707e;border-radius:100%;width:14px;height:14px}
+.choice[aria-pressed=true]:after{background:var(--accent);box-shadow:inset 0 0 0 3px #1c232b;border-color:var(--accent)}
+.choice svg{width:39px;height:39px;color:var(--accent);display:block;margin-bottom:13px}
+.choice b,.choice small{display:block}.choice b{font-size:18px}.choice small{font-weight:450;margin-top:3px}
+.fields{display:flex;gap:14px;margin:20px 0}
+label{flex:1;font-size:14px;font-weight:550}
+input{display:block;width:100%;margin-top:7px;min-height:48px;border-radius:10px;border:1px solid #404854;padding:10px 12px;color:#fff;background:#12161e;font-size:18px;font-weight:600}
+#route{min-height:45px;color:#c7cfda;font-size:14px}
+.total{border-top:1px solid var(--line);padding:17px 0}
+#total{font-weight:700;color:var(--gold)}
+.primary{background:var(--mint);border:none;color:#10271f;width:100%;font-size:16px;padding:15px}
+.primary:hover:enabled{background:#a4f3d9}
+#controls button{flex:1}#stop{color:#ffb6a8}
+#help{margin-top:16px;font-size:13px;color:var(--soft)}
+#error{margin:14px 0 0;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+.phone{overflow:hidden;position:relative;display:grid;place-items:center;aspect-ratio:318/693;border-radius:22px;border:1px solid #3c4656;box-shadow:0 12px 30px #0003;background:radial-gradient(ellipse at 50% 45%,#212f39,#141922 70%);text-align:center}
+.phone img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+#placeholder{padding:18px;color:var(--soft);font-size:14px}
+#placeholder svg{width:55px;display:block;margin:0 auto 18px;color:#69838b}
+#caption{display:block;text-align:center;margin-top:9px}
+.metrics{display:flex;gap:16px;margin:15px 0 25px}
+.metrics div{flex:1;border:1px solid var(--line);background:#1b2029;border-radius:12px;padding:12px}
+.metrics strong{display:block;font-size:22px;font-variant-numeric:tabular-nums;margin-top:4px}
+#history{max-height:430px;overflow:auto;margin-top:10px;scrollbar-width:thin}
+article{display:flex;gap:14px;align-items:baseline;border-top:1px solid var(--line);padding:12px 0}
+article small{display:block;margin-top:4px}
+time{font:12px monospace;white-space:nowrap}
+@media(max-width:980px){.layout{grid-template-columns:1fr minmax(220px,32%)}aside{grid-column:1/-1}.phone{max-width:275px;margin:auto}}
+@media(max-width:630px){.layout{grid-template-columns:1fr}.panel{padding:18px}header{height:70px;margin-bottom:18px}.choice{padding:12px}.phone{max-width:240px}aside{grid-row:2}.brand{font-size:20px}#status{font-size:12px}}
 </style>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+<symbol id="star" viewBox="0 0 48 48"><path d="M24 3 31 16 46 19 35 30 37 45 24 38 11 45 13 30 2 19 17 16Z" fill="currentColor"/><path d="M24 3V25L2 19 17 16ZM24 25 37 45 35 30 46 19Z" fill="#fff" opacity=".42"/><path d="M24 25 11 45 24 38 37 45Z" fill="#9d5406" opacity=".35"/></symbol>
+<symbol id="map" viewBox="0 0 48 48"><path d="M4 10 17 5 31 11 44 6V38L31 43 17 37 4 42Z" fill="currentColor"/><path d="M17 5V37L31 43V11Z" fill="#207664" opacity=".5"/><path d="M10 31Q15 20 24 25T37 17" stroke="#15443d" stroke-width="2.7" fill="none" stroke-dasharray="4 3"/><circle cx="37" cy="16" r="4" fill="#183d37"/></symbol>
+<symbol id="blade" viewBox="0 0 50 50"><path fill="currentColor" fill-rule="evenodd" d="M25 1 32 17 49 25 33 32 25 49 18 33 1 25 17 18ZM25 19a6 6 0 1 0 .01 0"/></symbol>
+</svg>
 <main>
-<img id="phone" alt="Последний кадр игры">
-<section>
-<small id="run">Rogue Legend</small>
-<header><h1>Журнал забега</h1><button id="toggle" hidden></button></header>
-<p id="status">Ожидание данных</p>
-<h2>Решения</h2><div id="history"></div>
-</section>
+<header><div class="brand"><svg><use href="#blade"/></svg>Rogue Bot</div><div id="status" role="status">Подключение…</div></header>
+<div class="layout">
+<form class="panel" id="setup">
+<h1>Запуск серии</h1><p class="hint">Выбери режим и количество забегов</p>
+<div id="choices" role="group" aria-label="Режим"></div>
+<p id="route"></p>
+<div class="fields">
+<label id="levelField">Глава<input id="level" type="number" min="1" max="999" value="82" required></label>
+<label>Забеги<input id="runs" type="number" min="1" max="999" value="1" required></label>
+</div>
+<div class="row total"><span>Расход за серию</span><span id="total"></span></div>
+<button id="start" class="primary" type="submit" disabled>Запустить серию</button>
+<div id="controls" class="inline" hidden><button type="button" id="pause">Пауза</button><button type="button" id="stop">Остановить</button></div>
+<p id="error" role="alert" hidden></p>
+<p id="help">Открой Adventure на телефоне. Для распознавания незнакомых экранов бот использует Codex. Скрой уведомления перед запуском.</p>
+</form>
+<section><div class="phone"><div id="placeholder"><svg viewBox="0 0 50 50"><use href="#blade"/></svg>Здесь появится экран телефона</div><img id="phone" hidden alt="Последний кадр игры"></div><small id="caption">Ожидание запуска</small></section>
+<aside><h2 id="summary">Серия</h2><div class="metrics"><div><small>Запуски</small><strong id="starts">—</strong></div><div><small>Вызовы Codex</small><strong id="calls">—</strong></div></div>
+<h2>Журнал действий</h2><div id="history"></div></aside>
+</div>
 </main>
 <script>
-const byId=id=>document.getElementById(id);
-const labels={done:'Серия завершена',close:'Закрыть окно',spin:'Вращение',anvil:'Забрать у кузнеца',popup:'Всплывающее окно',minigame:'Мини-игра',home:'Старт',camp:'Тренировка',roll:'Автоброски',wait:'Бой или анимация',victory:'Победа',defeat:'Поражение',stat:'Улучшение',refresh:'Обновление магазина',exit:'Выход из магазина',reroll:'Обновление навыков',dismiss:'Продолжить',claim:'Забрать награду',left:'Левый вариант',right:'Правый вариант',skills:'Выбор навыка',shop:'Магазин',path:'Развилка',event:'Событие',throw:'Бросок',stand:'Остановиться'};
-Object.assign(labels,{miner:'Treasure Miner',dig:'Копать',leave:'Выйти из шахты',dice:'Dice Battle',dice_leave:'Выйти из Dice Battle'});
-let frame, paused;
-async function update(){
- const response=await fetch('/state');
- if(!response.ok){byId('status').textContent='Нет забегов';return}
- const data=await response.json();
- byId('run').textContent='Rogue Legend / '+data.run;
- paused=data.paused;
- const lastAction=data.history[0]?.[2];
- const finished=data.stats?lastAction==='done':['victory','defeat'].includes(lastAction);
- if(data.stats){
-   const {starts,limit,calls}=data.stats;
-   byId('run').textContent+=' · Забеги '+starts+' / '+limit+' · Вызовы Codex '+calls;
- }
- byId('toggle').hidden=finished;
- byId('toggle').textContent=paused?'Продолжить':'Пауза';
- const last=data.history[0];
- byId('status').textContent=finished?labels[lastAction]:paused?'Пауза':last?last[0]+' · '+(labels[last[1].screen]||'Проверка экрана'):'Ожидание решения';
- if(frame!==data.frame){frame=data.frame;byId('phone').src='/frame?v='+frame}
- byId('history').replaceChildren(...data.history.filter(row=>row[2]).map(([ts,view,action])=>{
-   const row=document.createElement('article'),time=document.createElement('time'),body=document.createElement('div'),detail=document.createElement('small');
-   time.textContent=ts;
-   body.textContent=(labels[action]||action)+(action==='stat'?' '+view.stat:'');
-   detail.textContent=view.skills?.filter(Boolean).join(' · ')||view.reason||'';
-   if(action==='dig') detail.textContent='Столбец '+(view.cell[0]+1)+' · строка '+(view.cell[1]+1)+' · кирок до хода '+view.picks;
-   if(view.screen==='dice') detail.textContent='Очки '+view.points+' / 21';
-   body.append(detail);row.append(time,body);return row;
- }));
+const $=id=>document.getElementById(id);
+const labels={done:'Серия завершена',close:'Закрыть окно',spin:'Вращение',anvil:'Забрать у кузнеца',popup:'Всплывающее окно',minigame:'Мини-игра',home:'Старт',camp:'Тренировка',roll:'Автоброски',wait:'Бой или анимация',victory:'Победа',defeat:'Поражение',stat:'Улучшение',refresh:'Обновление магазина',exit:'Выход из магазина',reroll:'Обновление навыков',dismiss:'Продолжить',claim:'Забрать награду',left:'Левый вариант',right:'Правый вариант',skills:'Выбор навыка',shop:'Магазин',path:'Развилка',event:'Событие',throw:'Бросок',stand:'Остановиться',miner:'Treasure Miner',dig:'Копать',leave:'Выйти из шахты',dice:'Dice Battle',dice_leave:'Выйти из Dice Battle',toggle:'Сменить режим',challenge:'Star Challenge',ready:'Выбрать главу',increase:'Увеличить награду',back:'К главному экрану',cancel:'Повторить выбор главы',later:'К следующим главам',earlier:'К предыдущим главам'};
+const states={idle:'Готов к запуску',checking:'Проверка подключения',running:'Серия запущена',stopping:'Остановка…',done:'Серия завершена',stopped:'Серия остановлена',error:'Требуется внимание'};
+let modes={},choice='elite',paused=false,frame=null,busy=false,active=false;
+function selectMode(id){
+ choice=id;
+ for(const node of $('choices').children) node.setAttribute('aria-pressed',String(node.dataset.mode===id));
+ $('levelField').hidden=!modes[id].default_level;
+ $('level').disabled=active||$('levelField').hidden;
+ renderPrice();
 }
-byId('toggle').onclick=async()=>{await fetch('/pause/'+!paused,{method:'POST'});await update()};
-update();setInterval(update,2500);
+function renderPrice(){
+ const count=$('runs').valueAsNumber,price=modes[choice].energy;
+ $('total').textContent=$('runs').validity.valid?(price*count)+' энергии':'—';
+ $('route').textContent=choice==='elite'?'Star Challenge → глава '+($('level').value||'…')+' → READY. Только ×3 награды за 15 энергии.':'Бот выберет обычный режим и запустит текущую главу Adventure.';
+}
+function drawOptions(){
+ for(const [id,m] of Object.entries(modes)){
+  const b=document.createElement('button');b.type='button';b.className='choice';b.dataset.mode=id;
+  b.innerHTML='<svg><use href="#'+(id==='elite'?'star':'map')+'"/></svg><b></b><small></small>';
+  b.querySelector('b').textContent=m.title;b.querySelector('small').textContent=m.energy+' энергии';
+  b.onclick=()=>selectMode(id);$('choices').append(b);
+ }
+ $('level').value=modes.elite.default_level;selectMode(choice);
+}
+function displayError(message){$('error').hidden=!message;$('error').textContent=message||''}
+function render(s){
+ active=s.active;paused=s.paused;
+ if(active&&s.options){$('runs').value=s.options.runs;$('level').value=s.options.level;selectMode(s.options.mode)}
+ $('start').hidden=active;$('controls').hidden=!active;$('start').disabled=busy;
+ $('pause').disabled=s.status!=='running'||busy;$('pause').textContent=paused?'Продолжить':'Пауза';$('stop').disabled=s.status==='stopping'||busy;
+ for(const item of document.querySelectorAll('.choice,#runs,#level'))item.disabled=active||busy;
+ if($('levelField').hidden)$('level').disabled=true;
+ $('status').textContent=paused&&active?'Пауза':states[s.status];$('status').dataset.status=s.status;
+ displayError(s.error);
+ $('starts').textContent=s.stats?s.stats.starts+' / '+s.stats.limit:'—';$('calls').textContent=s.stats?.calls??'—';
+ $('summary').textContent=active?'Текущая серия':s.run?'Последняя серия':'Серия';
+ $('caption').textContent=s.frame?(active?'Экран телефона':'Последний кадр'):'Ожидание запуска';
+ if(frame!==s.frame){frame=s.frame;$('phone').hidden=!frame;$('placeholder').hidden=!!frame;if(frame)$('phone').src='/frame?v='+encodeURIComponent(frame)}
+ const rows=s.history.filter(row=>row[2]).map(([ts,v,action])=>{
+   const row=document.createElement('article'),time=document.createElement('time'),body=document.createElement('div'),detail=document.createElement('small');
+   time.textContent=ts;body.textContent=(labels[action]||action)+(action==='stat'?' '+v.stat:'');
+   detail.textContent=v.skills?.filter(Boolean).join(' · ')||v.reason||'';
+   if(action==='ready')detail.textContent='Elite · глава '+v.level;
+   if(action==='home')detail.textContent=v.cost?'Elite · '+v.cost+' энергии':v.chapter;
+   if(action==='dig')detail.textContent='Столбец '+(v.cell[0]+1)+' · строка '+(v.cell[1]+1);
+   if(v.screen==='dice')detail.textContent='Очки '+v.points+' / 21';
+   body.append(detail);row.append(time,body);return row;
+ });
+ $('history').replaceChildren(...rows);
+ if(!rows.length)$('history').innerHTML='<small>Пока нет действий</small>';
+}
+async function refresh(){
+ try{const res=await fetch('/state',{cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(!busy)render(data)}
+ catch{$('status').textContent='Нет связи с программой';$('start').disabled=true}
+}
+async function command(url,payload){
+ if(busy)return;busy=true;$('start').disabled=true;
+ try{const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload||{})});if(!res.ok)throw Error('Не удалось выполнить команду. Проверь параметры и состояние серии.')}
+ catch(e){displayError(e.message);busy=false;return}
+ busy=false;await refresh()
+}
+$('setup').onsubmit=e=>{e.preventDefault();if(!active)command('/start',{mode:choice,runs:$('runs').valueAsNumber,level:$('levelField').hidden?82:$('level').valueAsNumber})};
+$('pause').onclick=()=>command('/pause/'+!paused);
+$('stop').onclick=()=>command('/stop');
+$('level').oninput=$('runs').oninput=renderPrice;
+fetch('/modes').then(r=>r.json()).then(data=>{modes=data;drawOptions();refresh();setInterval(refresh,1800)}).catch(()=>displayError('Перезапусти Rogue Bot.'));
 </script>
 </html>

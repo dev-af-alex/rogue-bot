@@ -49,3 +49,10 @@ class Phone:
         x, y = [str(n * 4) for n in point]
         args = ["swipe", x, y, x, y, "1250"] if hold else ["tap", x, y]
         self.adb("shell", "input", *args)
+
+    def scroll_chapters(self, direction):
+        self.verify()
+        start, end = {"earlier": (250, 555), "later": (555, 250)}[direction]
+        self.adb(
+            "shell", "input", "swipe", "264", str(start * 4), "264", str(end * 4), "600"
+        )

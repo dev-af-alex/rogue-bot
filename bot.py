@@ -12,12 +12,12 @@ import numpy as np
 
 import miner
 from codex_bridge import inspect_game
+from modes import ENTRY_SCREENS, MODES, SCROLL, entry_action, entry_screen
 from phone import Phone
 from strategy import SKILLS, canonical, choose, score, shop_action, shop_or_camp
 from vision import (
     continue_point,
     dice_battle,
-    home_title,
     local,
     reward,
     treasure_miner,
@@ -28,7 +28,6 @@ TAPS = {
     "dice_leave": (159, 660),
     "spin": (158, 599),
     "anvil": (100, 630),
-    "home": (141, 573),
     "camp": (215, 555),
     "dismiss": (157, 406),
     "roll": (157, 589),
@@ -159,6 +158,10 @@ class Series:
     limit: int
     completed: int = 0
     phase: str = "initial"
+    mode: str = "adventure"
+    level: int = 82
+    selected: bool = False
+    scrolls: int = 0
 
     def next_home(self):
         if self.phase == "playing":
@@ -166,6 +169,10 @@ class Series:
         return "done" if self.completed >= self.limit else "home"
 
     def apply(self, action):
+        # The confirmation dialog omits the chapter. Bind it to our last READY.
+        if action != "increase":
+            self.selected = action == "ready"
+        self.scrolls = self.scrolls + 1 if action in SCROLL else 0
         if action == "home":
             self.phase = "playing"
         elif action in FINISH:
@@ -194,8 +201,8 @@ def popup_point(view):
 
 def plan(view, series, owned, frame):
     screen = view["screen"]
-    if screen == "home":
-        return series.next_home(), TAPS["home"]
+    if screen in ENTRY_SCREENS:
+        return entry_action(view, series)
     if screen in FINISH:
         # Prefer the locally verified free button over the adjacent x2 offer.
         point = continue_point(frame)
@@ -247,7 +254,11 @@ def lock_phone(path):
 
 
 class Run:
-    def __init__(self, folder, allow_codex, count=1, *, phone=None):
+    def __init__(
+        self, folder, allow_codex, count=1, *, phone=None, mode="adventure", level=82
+    ):
+        if mode not in MODES or type(level) is not int or not 1 <= level <= 999:
+            raise ValueError("Invalid mode or chapter")
         if count < 1:
             raise ValueError("Expected a positive --runs count")
         Path("runs").mkdir(exist_ok=True)
@@ -260,8 +271,18 @@ class Run:
             CREATE TABLE IF NOT EXISTS timing (frame TEXT PRIMARY KEY, attempt, phase, capture, local, codex, verify, total);
             CREATE TABLE IF NOT EXISTS calls (frame TEXT PRIMARY KEY, started, duration, screen);
             CREATE TABLE IF NOT EXISTS launches (ts,pid,requested);
+            CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY,mode TEXT,level INTEGER);
         """)
-        self.series = Series(count)
+        previous = self.db.execute(
+            "SELECT mode,level FROM settings WHERE id=1"
+        ).fetchone()
+        if previous is None and self.db.execute("SELECT 1 FROM log LIMIT 1").fetchone():
+            previous = ("adventure", 82)
+        if previous and previous != (mode, level):
+            self.close()
+            raise ValueError("Mode or chapter differs from the saved series")
+        self.db.execute("INSERT OR IGNORE INTO settings VALUES (1,?,?)", (mode, level))
+        self.series = Series(count, mode=mode, level=level)
         self.owned = set()
         self.previous = None
         self.uncertain = 0
@@ -269,12 +290,21 @@ class Run:
         self.partial_cards = None
         self.home_seen = None
         self.allow_codex = allow_codex
-        self.restore()
-        self.phone = phone if phone is not None else Phone()
+        try:
+            self.restore()
+            self.series.selected = False
+            self.phone = phone if phone is not None else Phone()
+        except BaseException:
+            self.close()
+            raise
         self.db.execute(
             "INSERT INTO launches VALUES (?,?,?)", (time.time(), os.getpid(), count)
         )
         self.db.commit()
+
+    def close(self):
+        self.db.close()
+        self.lock.close()
 
     def restore(self):
         for filename, raw, action in self.db.execute(
@@ -300,7 +330,11 @@ class Run:
 
     def recognize(self, frame):
         start = time.monotonic()
-        view = local(frame)
+        view = None
+        if self.series.phase != "playing":
+            view = entry_screen(frame, self.series.level)
+        if view is None:
+            view = local(frame)
         partial = view and view["screen"] == "settling"
         if partial:
             offer = settled_offer(view, self.partial_cards)
@@ -366,9 +400,8 @@ class Run:
     def stale(self, frame, view, point):
         latest = self.phone.frame()
         screen = view["screen"]
-        if screen == "home":
-            title = home_title(latest)
-            return not title or title != (view.get("chapter") or home_title(frame))
+        if screen in ENTRY_SCREENS:
+            return entry_screen(latest, self.series.level) != view
         if screen == "miner":
             return treasure_miner(latest) != view
         if screen in {"dice", "claim", "dice_leave"}:
@@ -416,6 +449,21 @@ class Run:
         action, point = plan(view, self.series, self.owned, frame)
         if not action:
             self.record(view)
+            if (
+                screen == "challenge"
+                and view.get("energy") is not None
+                and view["energy"] < MODES["elite"].energy
+            ):
+                raise RuntimeError("Для Elite нужно 15 энергии. Старт отменён.")
+            if (
+                screen == "elite"
+                and self.series.phase != "playing"
+                and self.series.selected
+                and "cost" not in view
+            ):
+                raise RuntimeError(
+                    "Не удалось подтвердить стоимость и множитель Elite."
+                )
             self.uncertain += 1
             if self.uncertain >= 4:
                 raise RuntimeError("Unrecognized decision after four frames")
@@ -439,7 +487,18 @@ class Run:
         if stale:
             self.record({"stale": view})
             return
-        if (self.folder / "pause").exists():
+        if (self.folder / "pause").exists() or (self.folder / "stop").exists():
+            return
+        if action in SCROLL:
+            if self.series.scrolls >= 40 or (
+                self.previous and self.previous[2] == view
+            ):
+                raise RuntimeError(
+                    f"Глава {self.series.level} недоступна в Star Challenge"
+                )
+            self.previous = action, self.snap, view
+            self.phone.scroll_chapters(action)
+            self.record(view, action)
             return
         if action == "done":
             self.record(view, action)
@@ -466,8 +525,13 @@ class Run:
 
     def play(self):
         for _ in range(400 * self.series.limit):
-            while (self.folder / "pause").exists():
-                time.sleep(1)
+            while (self.folder / "pause").exists() and not (
+                self.folder / "stop"
+            ).exists():
+                self.series.selected = False
+                time.sleep(0.5)
+            if (self.folder / "stop").exists():
+                return
             self.step()
             if self.series.phase == "done":
                 return
@@ -482,5 +546,11 @@ if __name__ == "__main__":
     )
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--codex", action="store_true")
+    parser.add_argument("--mode", choices=MODES, default="adventure")
+    parser.add_argument("--level", type=int, default=82)
     args = parser.parse_args()
-    Run(args.run, args.codex, args.runs).play()
+    run = Run(args.run, args.codex, args.runs, mode=args.mode, level=args.level)
+    try:
+        run.play()
+    finally:
+        run.close()

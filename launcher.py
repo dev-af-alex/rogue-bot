@@ -1,16 +1,12 @@
-"""Interactive Windows launcher. No phone input until the user confirms the chapter."""
+"""Local launcher. No phone input until the user starts a series."""
 
+import argparse
 import os
-import subprocess
 import sys
-import time
+import webbrowser
 from pathlib import Path
 
 import vision
-from bot import Run
-from codex_bridge import codex_environment, codex_executable
-from phone import Phone
-from vision import home_title
 
 
 def configure_windows():
@@ -38,85 +34,39 @@ def configure_windows():
     os.chdir(data)
 
 
-def check_login():
-    result = subprocess.run(
-        [codex_executable(), "login", "status"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=20,
-        env=codex_environment(),
-    )
-    if result.returncode or "chatgpt" not in (result.stdout + result.stderr).lower():
-        raise RuntimeError("Выполни codex login и выбери вход через ChatGPT.")
-
-
-def check_ocr():
-    result = subprocess.run(
-        [vision.OCR, "--list-langs"],
-        env=vision.ENV,
-        capture_output=True,
-        timeout=10,
-        check=True,
-    )
-    if b"eng" not in (result.stdout + result.stderr).splitlines():
-        raise RuntimeError("Установи английский язык eng в Tesseract OCR.")
-
-
-def check_phone(phone):
-    chapter = home_title(phone.frame())
-    if not chapter:
-        raise RuntimeError("Открой Adventure с кнопкой START в английской версии игры.")
-    return chapter
-
-
-def run_series():
-    check_login()
-    check_ocr()
-    phone = Phone()
-    chapter = check_phone(phone)
-    print(f"Глава {chapter}. Каждый старт расходует 5 энергии.")
-    print("Незнакомые кадры будут отправлены в Codex. Скрой уведомления телефона.")
-    value = input("Сколько забегов запустить? Enter для выхода > ").strip()
-    if not value:
-        return
-    if not value.isdecimal() or int(value) < 1:
-        raise ValueError("Укажи целое число от 1.")
-    if check_phone(phone) != chapter:
-        raise RuntimeError("Глава изменилась. Проверь экран.")
-    folder = Path("runs") / time.strftime("%Y%m%d-%H%M%S")
-    run = Run(folder, True, int(value), phone=phone)
-    try:
-        run.play()
-    finally:
-        run.db.close()
-        run.lock.close()
-    print("Серия завершена.")
-
-
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
     configure_windows()
-    print("Rogue Bot · Журналы", Path.cwd() / "runs")
-    choice = input("1 — проверка и запуск, 2 — панель, Enter — выход > ").strip()
-    if choice == "1":
-        run_series()
-    elif choice == "2":
-        import uvicorn
+    import uvicorn
 
-        from dashboard import app
+    from dashboard import app, index
 
-        print("Открой http://127.0.0.1:8765 в браузере.")
-        uvicorn.run(app, host="127.0.0.1", port=8765)
+    if args.self_test:
+        if not Path(index().path).is_file():
+            raise FileNotFoundError("index.html")
+        print("Rogue Bot OK")
+        return
+    url = "http://127.0.0.1:8765"
+    print("Rogue Bot", url, flush=True)
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=8765, access_log=False)
+    )
+    if not args.no_browser:
+        import time
+        from threading import Thread
+
+        def open_panel():
+            while not server.started and not server.should_exit:
+                time.sleep(0.1)
+            if server.started:
+                webbrowser.open(url)
+
+        Thread(target=open_panel, daemon=True).start()
+    server.run()
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        print("Остановлено.")
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        print("Ошибка", error)
-        print("Проверь ADB, Tesseract и Codex по инструкции WINDOWS.md.")
-        if getattr(sys, "frozen", False):
-            input("Enter для выхода")
-        sys.exit(1)
+    main()
