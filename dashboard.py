@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from bot import Run
+from bot import Run, log_failure
 from modes import MODES, entry_screen
 from phone import Phone
 from portable import is_portable
@@ -103,14 +103,16 @@ class Controller:
                 phone=phone,
             )
             run.play()
-        except subprocess.SubprocessError:
-            error = "Проверь подключение ADB, разрешение на телефоне и вход в Codex."
-        except FileNotFoundError:
-            error = "Не найдены Codex CLI, Tesseract или ADB. Проверь установку."
-        except (RuntimeError, ValueError) as exc:
-            error = str(exc)
         except Exception as exc:
-            error = f"Серия прервана ({type(exc).__name__}). Проверь журнал."
+            log_failure(folder, "play" if run else "startup", exc)
+            if isinstance(exc, subprocess.SubprocessError):
+                error = "Проверь подключение ADB, разрешение на телефоне и вход в Codex."
+            elif isinstance(exc, FileNotFoundError):
+                error = "Не найдены Codex CLI, Tesseract или ADB. Проверь установку."
+            elif isinstance(exc, (RuntimeError, ValueError)):
+                error = str(exc)
+            else:
+                error = f"Серия прервана ({type(exc).__name__}). Проверь errors.log."
         finally:
             if run:
                 run.close()

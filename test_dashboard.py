@@ -11,6 +11,29 @@ from dashboard import Controller, Options, validate_origin
 
 
 class DashboardTest(unittest.TestCase):
+    def test_failures_logged_before_journal_and_during_play(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch("dashboard.check_login") as login,
+            patch("dashboard.check_ocr"),
+            patch("dashboard.Phone"),
+            patch("dashboard.check_phone"),
+            patch("dashboard.Run") as run,
+        ):
+            folder = Path(d)
+            controller = Controller(folder)
+            login.side_effect = [RuntimeError("Нет доступа"), None]
+            run.return_value.play.side_effect = RuntimeError("No transition")
+            for stage, reason in [("startup", "Нет доступа"), ("play", "No transition")]:
+                controller._worker(folder, Options(mode="adventure"))
+                self.assertEqual(controller.status, "error")
+                self.assertEqual(controller.error, reason)
+                log = (folder / "errors.log").read_text(encoding="utf-8")
+                self.assertIn(stage, log)
+                self.assertIn(reason, log)
+            self.assertEqual(log.count("Traceback"), 2)
+            run.return_value.close.assert_called_once()
+
     def test_validate_params(self):
         for params in [
             dict(mode="unknown"),

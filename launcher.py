@@ -86,4 +86,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (Exception, SystemExit) as exc:
+        if not isinstance(exc, SystemExit) or exc.code:
+            from bot import log_failure
+
+            log_failure(Path("runs"), "launcher", exc)
+        raise

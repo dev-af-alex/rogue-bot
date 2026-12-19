@@ -57,6 +57,39 @@ class VendorTest(unittest.TestCase):
 
 
 class LocalRecognitionTest(unittest.TestCase):
+    def test_dice_uses_only_player_total(self):
+        for score, expected in [("4 / 21", 4), ("18/21", 18), ("h/21", None)]:
+            with patch("vision.read", side_effect=["STAND", score]) as read:
+                view = vision.dice_battle(None)
+                read.assert_called_with(None, (137, 540, 208, 573))
+                self.assertEqual(view and view["points"], expected)
+
+    def test_kidnapped_only_pays_confirmed_affordable_token_cost(self):
+        labels = ["Escape", "Pay Them", "-25% Max\nHP", "Lose 100\nShop\nTokens", "100"]
+        with patch("vision.read", side_effect=labels):
+            view = vision.choice_event(None, "kidnapped!")
+        self.assertEqual(
+            plan(view, Series(1, phase="playing"), set(), None), ("right", (215, 553))
+        )
+        for index, value in [
+            (0, "Leave"),
+            (1, "Buy"),
+            (2, "Free"),
+            (3, "Lose 100 Gems"),
+            (3, "Lose 200 Shop Tokens"),
+            (4, "99"),
+            (4, "?"),
+        ]:
+            altered = labels.copy()
+            altered[index] = value
+            with patch("vision.read", side_effect=altered):
+                self.assertIsNone(vision.choice_event(None, "kidnapped!"))
+        run = Run.__new__(Run)
+        run.phone = Mock()
+        with patch("bot.local", side_effect=[view, None]):
+            self.assertFalse(run.stale(None, view, (215, 553)))
+            self.assertTrue(run.stale(None, view, (215, 553)))
+
     def test_unreadable_row_anywhere_defers_selection(self):
         for missing in range(3):
             names = ["Dispel", "Warrior", "Cleave"]
@@ -87,7 +120,7 @@ class LocalRecognitionTest(unittest.TestCase):
             with patch("vision.read", side_effect=labels[:-1] + ["Unexpected cost"]):
                 self.assertIsNone(vision.choice_event(None, title))
 
-    def test_one_retry_before_fallback_and_reset_after_local_recognition(self):
+    def fallback_run(self):
         run = Run.__new__(Run)
         run.series = Series(1, phase="playing")
         run.owned = set()
@@ -96,6 +129,29 @@ class LocalRecognitionTest(unittest.TestCase):
         run.retry_reason = None
         run.path = Mock()
         run.db = Mock()
+        run.codex_snap = None
+        run.snap = np.zeros((100, 100, 3), dtype=np.uint8)
+        return run
+
+    def test_limit_repeated_model_calls_even_if_dice_verification_fails(self):
+        run = self.fallback_run()
+        dice = {"screen": "dice", "points": 4}
+        with patch("bot.local", return_value=None), patch(
+            "bot.inspect_game", return_value=dice
+        ) as model:
+            self.assertEqual(run.recognize(None)["screen"], "wait")
+            self.assertEqual(run.recognize(None), dice)
+            run.snap = run.snap.copy()
+            run.snap[:2] = 255
+            self.assertEqual(run.recognize(None), dice)
+            self.assertEqual(run.recognize(None)["screen"], "unknown")
+            self.assertEqual(model.call_count, 2)
+            run.snap = np.full_like(run.snap, 255)
+            self.assertEqual(run.recognize(None), dice)
+            self.assertEqual(model.call_count, 3)
+
+    def test_one_retry_before_fallback_and_reset_after_local_recognition(self):
+        run = self.fallback_run()
         revive = {"screen": "revive", "free_left": 1}
         with patch("bot.local", side_effect=[None, revive, None, None]), patch(
             "bot.inspect_game", return_value={"screen": "unknown"}

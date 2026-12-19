@@ -4,6 +4,7 @@ import os
 import sqlite3
 import subprocess
 import time
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,6 +67,18 @@ FINISH = {"victory", "defeat"}
 # Long Elite fights generate many observations between decisions.
 FRAMES_PER_ATTEMPT = 800
 MAX_FRAMES_WITHOUT_ACTION = 120
+MAX_CODEX_PER_SCREEN = 2
+
+
+def log_failure(folder, stage, exc):
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "errors.log").open("a", encoding="utf-8") as log:
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), stage, file=log)
+            traceback.print_exception(exc, file=log)
+    except OSError:
+        # A full disk must not hide the original error or prevent cleanup.
+        traceback.print_exception(exc)
 
 
 def settled_offer(view, previous):
@@ -348,6 +361,7 @@ class Run:
         self.partial_cards = None
         self.home_seen = None
         self.allow_codex = allow_codex
+        self.codex_snap = None
         try:
             self.restore()
             self.series.selected = False
@@ -385,6 +399,7 @@ class Run:
             raise RuntimeError("Series already finished. Use a new folder.")
 
     def apply(self, view, action):
+        self.codex_snap = None
         self.frames_without_action = 0
         self.series.apply(action, view.get("map_name"))
         if action == "home":
@@ -421,6 +436,8 @@ class Run:
 
     def recognize(self, frame):
         start = time.monotonic()
+        if self.codex_snap is not None and changed(self.codex_snap, self.snap):
+            self.codex_snap = None
         view = None
         if self.series.phase != "playing":
             view = entry_screen(frame, self.series.level)
@@ -434,6 +451,12 @@ class Run:
         self.local_time = time.monotonic() - start
         if view or not self.allow_codex:
             return view or {"screen": "unknown"}
+        if self.codex_snap is None:
+            self.codex_snap = self.snap
+            self.codex_calls = 0
+        if self.codex_calls >= MAX_CODEX_PER_SCREEN:
+            return {"screen": "unknown", "reason": "Codex limit on unchanged screen"}
+        self.codex_calls += 1
         self.db.execute(
             "INSERT INTO calls VALUES (?,?,NULL,NULL)", (self.path.name, time.time())
         )
@@ -495,6 +518,8 @@ class Run:
             return revive_offer(latest) != view
         if screen == "vendor":
             return cursed_vendor(latest) != view
+        if screen == "event" and view.get("reason") == "Pay Them":
+            return local(latest) != view
         if screen == "modifiers":
             return not level_modifiers(latest)
         if screen == "path" and "shop_side" in view and "side" not in view:
@@ -564,7 +589,8 @@ class Run:
                 )
             self.uncertain += 1
             if self.uncertain >= 4:
-                raise RuntimeError("Unrecognized decision after four frames")
+                reason = view.get("reason") or view.get("error") or screen
+                raise RuntimeError(f"Unrecognized decision after four frames: {reason}")
             return
         self.uncertain = 0
         if screen == "revive" and self.previous and self.previous[2] == view:
@@ -656,8 +682,13 @@ if __name__ == "__main__":
     parser.add_argument("--mode", choices=MODES, default="adventure")
     parser.add_argument("--level", type=int, default=82)
     args = parser.parse_args()
-    run = Run(args.run, args.codex, args.runs, mode=args.mode, level=args.level)
+    run = None
     try:
+        run = Run(args.run, args.codex, args.runs, mode=args.mode, level=args.level)
         run.play()
+    except Exception as exc:
+        log_failure(args.run, "play" if run else "startup", exc)
+        raise
     finally:
-        run.close()
+        if run:
+            run.close()

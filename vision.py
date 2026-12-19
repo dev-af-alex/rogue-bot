@@ -115,8 +115,9 @@ def dice_battle(frame):
         if crop(frame, (50, 645, 133, 673))[:, :, 2].mean() < 120:
             return {"screen": "wait"}
         return None
-    score = read(frame, (117, 540, 236, 573))
-    match = re.search(r"(?<!\d)(\d{1,2})\s*/\s*21(?!\d)", score)
+    # Exclude the clipped "Me" label, which makes OCR read 4 as h.
+    score = read(frame, (137, 540, 208, 573))
+    match = re.fullmatch(r"(?:Me\s+)?(\d{1,2})\s*/\s*21", score)
     if match and int(match[1]) > 21:
         return {"screen": "wait"}
     if match:
@@ -352,11 +353,26 @@ def choice_event(frame, title):
     if "minigame taxi" in title and "No Thanks" in read(frame, (40, 470, 161, 500), 0):
         return {"screen": "event", "side": "left", "reason": "Free heal"}
     if title not in HP_TRADE_EVENTS and title not in (
+        "kidnapped!",
         "goblin encampment",
         "the magical shop taxi",
     ):
         return None
     labels = read(frame, (40, 470, 161, 500), 0), read(frame, (166, 470, 284, 500), 0)
+    if title == "kidnapped!":
+        if labels != ("Escape", "Pay Them"):
+            return None
+        loss = read(frame, (50, 601, 153, 666), 0, multiline=True)
+        cost = read(frame, (163, 601, 287, 679), 0, multiline=True)
+        balance = read(frame, (25, 70, 72, 93))
+        if (
+            loss.split() == ["-25%", "Max", "HP"]
+            and cost.split() == ["Lose", "100", "Shop", "Tokens"]
+            and balance.isdecimal()
+            and int(balance) >= 100
+        ):
+            return {"screen": "event", "side": "right", "reason": "Pay Them"}
+        return None
     if title in HP_TRADE_EVENTS:
         if labels != HP_TRADE_EVENTS[title]:
             return None
@@ -489,6 +505,9 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     event = choice_event(frame, title)
     if event:
         return event
+    if title == "kidnapped!":
+        # Never delegate an unverified payment to the generic event policy.
+        return {"screen": "unknown", "reason": "Kidnapped! payment not confirmed"}
     if "moment" in title:
         if "train" in read(frame, (175, 470, 252, 502), 0).lower():
             return {"screen": "camp"}
