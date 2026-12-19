@@ -27,7 +27,7 @@ def crop(frame, rect):
     return frame[y * 4 : bottom * 4, x * 4 : right * 4]
 
 
-def read(frame, rect, threshold=180, green=False):
+def read(frame, rect, threshold=180, green=False, *, multiline=False):
     region = crop(frame, rect)
     mask = (
         np.min(region, axis=2)
@@ -40,7 +40,7 @@ def read(frame, rect, threshold=180, green=False):
         mask = np.where(mask > threshold, 0, 255).astype("uint8")
     png = cv2.imencode(".png", mask)[1]
     result = subprocess.run(
-        [OCR, "stdin", "stdout", "--psm", "7"],
+        [OCR, "stdin", "stdout", "--psm", "6" if multiline else "7"],
         input=png.tobytes(),
         capture_output=True,
         env=ENV,
@@ -147,6 +147,13 @@ def automatic_play(frame):
     if chevrons.mean() <= 0.08 or background.mean() <= 0.25:
         return False
     b, g, r = cv2.split(crop(frame, (127, 574, 184, 617)))
+    red = (r > 190) & (g < 120) & (b < 100)
+    if red.mean() <= 0.24:
+        return True
+    # Combat damage can briefly resemble the die in a full-resolution frame.
+    if red.mean() >= 0.42 or dice_state(frame) == "roll":
+        return False
+    b, g, r = cv2.split(crop(resample(frame), (127, 574, 184, 617)))
     return ((r > 190) & (g < 120) & (b < 100)).mean() <= 0.24
 
 
@@ -161,16 +168,17 @@ def continue_point(frame):
 
 def battle_result(frame):
     rolls = read(frame, (80, 245, 239, 288))
-    if not re.fullmatch(r"\d+ Rolls?", rolls) or not continue_point(frame):
-        return None
     title = read(frame, (74, 158, 245, 199), 0).upper()
+    victory = re.sub("[^A-Z]", "", title).replace("G", "C") == "VICTORY"
+    if not re.fullmatch(r"\d+ Rolls?", rolls) or not continue_point(frame):
+        return {"screen": "retry", "reason": "victory animation"} if victory else None
     if (
         re.sub("[^A-Z]", "", title) == "DEFEAT"
         and read(frame, (96, 228, 223, 250)) == "You Survived"
     ):
         return {"screen": "defeat"}
     # The outlined C is sometimes read as a G on a half-scale screenshot.
-    if rolls == "30 Rolls" and title.replace("G", "C").rstrip("!;.") == "VICTORY":
+    if rolls == "30 Rolls" and victory:
         return {"screen": "victory"}
     return None
 
@@ -200,10 +208,13 @@ def resample(frame):
     return cv2.resize(reduced, (1272, 2772))
 
 
+SKILL_ROWS = (266, 349, 432)
+
+
 def skill_names(frame):
     return [
         canonical(read(frame, (89, y, 285, y + 20), 185, green=True))
-        for y in (266, 349, 432)
+        for y in SKILL_ROWS
     ]
 
 
@@ -288,12 +299,132 @@ def revive_offer(frame):
     return {"screen": "revive", "free_left": int(match[1])}
 
 
-def local(frame, *, prefer_shop=False):
+def recover_power_up(names, owned, frame):
+    # A lingering glow can erase the dark outline of a learned skill.
+    if names.count(None) != 1:
+        return None
+    index = names.index(None)
+    y = SKILL_ROWS[index]
+    name = canonical(read(frame, (89, y, 285, y + 20), 230, green=True))
+    if not name or name not in owned:
+        return None
+    recovered = names.copy()
+    recovered[index] = name
+    return {"screen": "skills", "skills": recovered, "reroll": False}
+
+
+def skill_offer(frame, header, retry_owned=None):
+    names = skill_names(frame)
+    if not all(names):
+        names = skill_names(resample(frame))
+    if all(names):
+        return {
+            "screen": "skills",
+            "skills": names,
+            "reroll": read(frame, (113, 588, 206, 614)).lower().replace(" ", "")
+            == "reroll(1)",
+        }
+    if "POWER" in header and retry_owned:
+        recovered = recover_power_up(names, retry_owned, frame)
+        if recovered:
+            return recovered
+    # Any row may flash white. Only a stable prefix with no cards below
+    # can be a genuine one- or two-skill campfire offer.
+    if "POWER" in header and not names[-1]:
+        visible = [
+            crop(frame, (100, y, 260, y + 26)).mean() > 135 for y in (303, 386, 469)
+        ]
+        count = sum(visible)
+        if 0 < count < 3 and all(visible[:count]) and all(names[:count]):
+            return {"screen": "settling", "cards": names[:count]}
+    return {"screen": "settling"}
+
+
+HP_TRADE_EVENTS = {
+    "the dark fissure": ("Peek", "Put Arm Inside"),
+    "two fight, the third benefits": ("Observe", "Steal"),
+}
+
+
+def choice_event(frame, title):
+    if "minigame taxi" in title and "No Thanks" in read(frame, (40, 470, 161, 500), 0):
+        return {"screen": "event", "side": "left", "reason": "Free heal"}
+    if title not in HP_TRADE_EVENTS and title not in (
+        "goblin encampment",
+        "the magical shop taxi",
+    ):
+        return None
+    labels = read(frame, (40, 470, 161, 500), 0), read(frame, (166, 470, 284, 500), 0)
+    if title in HP_TRADE_EVENTS:
+        if labels != HP_TRADE_EVENTS[title]:
+            return None
+        free = read(frame, (55, 599, 144, 663), 0, multiline=True)
+        cost = read(frame, (166, 632, 295, 668), 0, multiline=True)
+        if re.fullmatch(r"Learn\s*a\s+Common\s+Skill", free) and re.fullmatch(
+            r"Lose -\d+% Max\s+HP", cost
+        ):
+            return {"screen": "event", "side": "left", "reason": labels[0]}
+        return None
+    if (
+        title == "goblin encampment"
+        and labels == ("Sneak In", "Raid Camp")
+        and "Lose -15%" in read(frame, (11, 633, 158, 650), 0)
+        and read(frame, (167, 639, 299, 657), 0) == "Legendary Skill"
+    ):
+        return {"screen": "event", "side": "right", "reason": "Raid Camp"}
+    if (
+        title == "the magical shop taxi"
+        and labels == ("No Thanks", "Travel to Shop")
+        and read(frame, (34, 603, 157, 624), 0) == "Heal +15%"
+        and read(frame, (164, 601, 281, 618), 0) == "Pay 50 Shop"
+    ):
+        return {"screen": "event", "side": "left", "reason": "Free heal"}
+    return None
+
+
+def cursed_vendor(frame):
+    # The burgundy header is above both contracts. Read only the penalties.
+    b, g, r = frame[80 * 4, 38 * 4]
+    if not (45 < b < 85 and g < 50 and 120 < r < 170):
+        return None
+    if read(frame, (50, 65, 272, 95)) != "Cursed Vendor":
+        return None
+    if any(
+        read(frame, box) != "Sign"
+        for box in ((30, 641, 130, 670), (183, 641, 282, 670))
+    ):
+        return None
+    curses = [
+        " ".join(read(frame, (x, 541, x + 136, 621), 0, multiline=True).split())
+        for x in (12, 169)
+    ]
+    return {"screen": "vendor", "curses": curses}
+
+
+def moving_on_board(frame):
+    # Pale die above the board and a roll counter also occur at forks.
+    if not all(
+        np.max(abs(frame[4 * y, 4 * x].astype(int) - [255, 239, 240])) < 12
+        for x, y in ((140, 150), (152, 184), (173, 160))
+    ):
+        return False
+    return (
+        dice_state(frame) != "roll"
+        and re.fullmatch(r"\d{1,2}/30", read(frame, (0, 380, 46, 398)))
+        and read(frame, (57, 606, 142, 631)) != "Path A"
+        and read(frame, (176, 606, 262, 631)) != "Path B"
+    )
+
+
+def local(frame, *, prefer_shop=False, retry_owned=None):
     revive = revive_offer(frame)
     if revive:
         return revive
     if automatic_play(frame):
         return {"screen": "wait"}
+    vendor = cursed_vendor(frame)
+    if vendor:
+        return vendor
     if level_modifiers(frame):
         return {"screen": "modifiers"}
     if (
@@ -303,14 +434,19 @@ def local(frame, *, prefer_shop=False):
         title = home_title(frame)
         if title:
             return {"screen": "home", "chapter": title}
-    if frame[0:500:20, ::20].mean() < 12 and frame[-500::20, ::20].mean() < 12:
-        return {"screen": "wait"}
+    if frame[-500::20, ::20].mean() < 12:
+        if frame[0:500:20, ::20].mean() < 12:
+            return {"screen": "wait"}
+        if "Survive 30 Rolls" in read(frame, (76, 145, 242, 174), 0):
+            return {"screen": "retry", "reason": "intro"}
     dice = dice_state(frame)
     if dice and "30" in read(frame, (0, 378, 46, 403)):
         return {"screen": dice}
     path = shop_path(frame, prefer_shop=prefer_shop)
     if path:
         return path
+    if moving_on_board(frame):
+        return {"screen": "retry", "reason": "moving"}
     banner = read(frame, (76, 73, 242, 93))
     if waiting_banner(banner):
         return {"screen": "wait"}
@@ -346,33 +482,11 @@ def local(frame, *, prefer_shop=False):
     ):
         return {"screen": "spin"}
     if "LEVEL" in header or "POWER" in header:
-        names = skill_names(frame)
-        if not all(names):
-            names = skill_names(resample(frame))
-        if all(names):
-            return {
-                "screen": "skills",
-                "skills": names,
-                "reroll": read(frame, (113, 588, 206, 614)).lower().replace(" ", "")
-                == "reroll(1)",
-            }
-        # Rows animate in one at a time. Defer vision until they settle.
-        if not all(names) and not names[-1]:
-            visible = [
-                crop(frame, (100, y, 260, y + 26)).mean() > 135 for y in (303, 386, 469)
-            ]
-            count = sum(visible)
-            if (
-                "POWER" in header
-                and 0 < count < 3
-                and all(visible[:count])
-                and all(names[:count])
-            ):
-                return {"screen": "settling", "cards": names[:count]}
-            return {"screen": "settling"}
+        return skill_offer(frame, header, retry_owned)
     title = read(frame, (4, 360, 315, 395)).lower()
-    if "minigame taxi" in title and "No Thanks" in read(frame, (40, 470, 161, 500), 0):
-        return {"screen": "event", "side": "left", "reason": "Free heal"}
+    event = choice_event(frame, title)
+    if event:
+        return event
     if "moment" in title:
         if "train" in read(frame, (175, 470, 252, 502), 0).lower():
             return {"screen": "camp"}

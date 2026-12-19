@@ -119,3 +119,22 @@ def shop_action(available, owned, stat, can_refresh):
     if stat in ("HP", "ATK"):
         return "stat"
     return "refresh" if can_refresh else "exit"
+
+
+def vendor_side(left, right):
+    """Avoid tripping and enemy initiative, then preserve HP and free revives."""
+    choices = []
+    for side, text in (("left", left), ("right", right)):
+        words = re.findall(r"[a-z]+", text.lower())
+        if len(words) < 2:
+            return None
+        curse = " ".join(words)
+        if re.search(r"\btrip(?:s|ped|ping)?\b", curse):
+            continue
+        if "first" in words and (
+            re.search(r"\b(?:enem(?:y|ies)|foes?|opponents?)\b", curse)
+            or re.search(r"\b(?:attacks?|moves?|acts?|go|goes) first\b", curse)
+        ):
+            continue
+        choices.append((("hp" in words or "health" in words, "reviv" in curse), side))
+    return min(choices)[1] if choices else None

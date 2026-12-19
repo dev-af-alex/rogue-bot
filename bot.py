@@ -30,9 +30,11 @@ from strategy import (
     score,
     shop_action,
     shop_or_camp,
+    vendor_side,
 )
 from vision import (
     continue_point,
+    cursed_vendor,
     dice_battle,
     level_modifiers,
     local,
@@ -78,6 +80,8 @@ def decide(view, owned, *, prefer_shop=False):
     if screen == "revive":
         left = view.get("free_left")
         return "revive" if type(left) is int and left > 0 else None
+    if screen == "vendor":
+        return vendor_side(*view["curses"])
     if screen == "miner":
         if view.get("leave") and view.get("picks") == 0:
             return "leave"
@@ -138,6 +142,8 @@ def target(view, action):
     if action in TAPS:
         return TAPS[action]
     if action in ("left", "right"):
+        if view["screen"] == "vendor":
+            return (80 if action == "left" else 237, 657)
         return (103 if action == "left" else 215, 553)
     index = [canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":
@@ -337,7 +343,8 @@ class Run:
         self.owned = set()
         self.previous = None
         self.uncertain = 0
-        self.settling = False
+        self.retry_reason = None
+        self.retry_count = 0
         self.partial_cards = None
         self.home_seen = None
         self.allow_codex = allow_codex
@@ -384,25 +391,46 @@ class Run:
             self.owned.clear()
         update_skills(self.owned, view, action)
 
+    def recheck(self, view):
+        # Each new capture still checks for a free revive first.
+        previous = self.partial_cards
+        self.partial_cards = None
+        if not view:
+            reason = "unknown"
+        elif view["screen"] == "settling":
+            self.partial_cards = view.get("cards")
+            offer = settled_offer(view, previous)
+            if offer:
+                self.retry_reason = None
+                return offer
+            reason = "dealing"
+        elif view["screen"] == "retry":
+            reason = view["reason"]
+        elif view["screen"] == "vendor" and not vendor_side(*view["curses"]):
+            reason = "unclear curses"
+        else:
+            self.retry_reason = None
+            return view
+        # Crossing several tiles can outlast two consecutive captures.
+        limit = 3 if reason == "moving" else 1
+        self.retry_count = self.retry_count + 1 if self.retry_reason == reason else 1
+        self.retry_reason = reason
+        if self.retry_count > limit and not self.partial_cards:
+            return None
+        return {"screen": "wait", "reason": reason}
+
     def recognize(self, frame):
         start = time.monotonic()
         view = None
         if self.series.phase != "playing":
             view = entry_screen(frame, self.series.level)
         if view is None:
-            view = local(frame, prefer_shop=self.series.prefer_shop)
-        partial = view and view["screen"] == "settling"
-        if partial:
-            offer = settled_offer(view, self.partial_cards)
-            self.partial_cards = view.get("cards")
-            view = offer or (
-                None
-                if self.settling and not self.partial_cards
-                else {"screen": "wait", "reason": "dealing"}
+            view = local(
+                frame,
+                prefer_shop=self.series.prefer_shop,
+                retry_owned=self.owned if self.retry_reason == "dealing" else None,
             )
-        else:
-            self.partial_cards = None
-        self.settling = bool(partial)
+        view = self.recheck(view)
         self.local_time = time.monotonic() - start
         if view or not self.allow_codex:
             return view or {"screen": "unknown"}
@@ -465,6 +493,8 @@ class Run:
             return entry_screen(latest, self.series.level) != view
         if screen == "revive":
             return revive_offer(latest) != view
+        if screen == "vendor":
+            return cursed_vendor(latest) != view
         if screen == "modifiers":
             return not level_modifiers(latest)
         if screen == "path" and "shop_side" in view and "side" not in view:

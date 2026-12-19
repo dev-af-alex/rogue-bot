@@ -33,6 +33,8 @@ For an overlay on the lobby or post-run rewards use "screen":"popup" and "button
 All x,y are integers on a 318 wide by 693 high grid from the top left (divide image pixels by 2). Never choose ads, currency purchases, extra rewards, revivals, or any spending outside regular SHOP.
 For Treasure Miner with visible 7x7 board, return only {"screen":"miner"}. Python handles every dig and Leave locally.
 For another in-run minigame or event with a clearly safe free action outside the standard coordinates, use "screen":"minigame", include x,y center on the same 318x693 grid and a short "reason". Never select premium, ad, extra run, buy, revive, paid reroll, or sacrifice HP. For a battle, loading, animation or green die always wait.
+For Cursed Vendor read both lower penalties. Avoid tripping on attack or enemies acting first. Prefer preserving Max HP, then revives. Return minigame with the chosen Sign button only for a safe legible contract.
+For Goblin Encampment prefer Raid Camp over Sneak In when Sneak In costs HP.
 For paid vs free in-run events always pick the free option, even when the other choice requires shop tokens. For the taxi pick No Thanks.
 If uncertain return {"screen":"unknown"}. Always include "screen"."""
 
