@@ -326,10 +326,24 @@ class PathDecisionTest(unittest.TestCase):
 
         from vision import shop_path
 
-        with patch("vision.path_icon", side_effect=["shop", "camp"]), patch(
-            "vision.read", side_effect=["Path A", "Path B", "?"]
+        with (
+            patch("vision.path_icon", side_effect=["shop", "camp"]),
+            patch("vision.read", side_effect=["Path A", "Path B", "?"] * 2),
+            patch("vision.resample"),
         ):
             self.assertIsNone(shop_path(None))
+
+    def test_path_retries_unclear_labels_on_resampled_image(self):
+        from unittest.mock import patch
+
+        from vision import shop_path
+
+        with (
+            patch("vision.path_icon", side_effect=["shop", "camp"]),
+            patch("vision.read", side_effect=["Path ?", "Path A", "Path B", "95"]),
+            patch("vision.resample"),
+        ):
+            self.assertEqual(decide(shop_path(None), set()), "right")
 
 
 class RunBudgetTest(unittest.TestCase):

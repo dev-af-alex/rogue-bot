@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 import miner
-from codex_bridge import inspect_game
+from codex_bridge import Settings, inspect_game
 from modes import (
     ENTRY_SCREENS,
     MODES,
@@ -340,6 +340,7 @@ class Run:
             CREATE TABLE IF NOT EXISTS log (ts,frame,view,action);
             CREATE TABLE IF NOT EXISTS timing (frame TEXT PRIMARY KEY, attempt, phase, capture, local, codex, verify, total);
             CREATE TABLE IF NOT EXISTS calls (frame TEXT PRIMARY KEY, started, duration, screen);
+            CREATE TABLE IF NOT EXISTS call_details (frame TEXT PRIMARY KEY, metrics TEXT);
             CREATE TABLE IF NOT EXISTS launches (ts,pid,requested);
             CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY,mode TEXT,level INTEGER);
         """)
@@ -363,6 +364,7 @@ class Run:
         self.allow_codex = allow_codex
         self.codex_snap = None
         try:
+            self.codex_settings = Settings.load() if allow_codex else None
             self.restore()
             self.series.selected = False
             self.phone = phone if phone is not None else Phone()
@@ -462,16 +464,23 @@ class Run:
         )
         self.db.commit()
         start = time.monotonic()
+        stats = {}
         try:
             view = inspect_game(
                 self.path,
                 self.owned,
                 self.series.phase,
                 prefer_shop=self.series.prefer_shop,
+                settings=self.codex_settings,
+                stats=stats,
             )
         except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            stats["failure"] = type(exc).__name__
             view = {"screen": "unknown", "error": type(exc).__name__}
         self.codex_time = time.monotonic() - start
+        self.db.execute(
+            "INSERT INTO call_details VALUES (?,?)", (self.path.name, json.dumps(stats))
+        )
         self.db.execute(
             "UPDATE calls SET duration=?,screen=? WHERE frame=?",
             (self.codex_time, view["screen"], self.path.name),
@@ -518,7 +527,10 @@ class Run:
             return revive_offer(latest) != view
         if screen == "vendor":
             return cursed_vendor(latest) != view
-        if screen == "event" and view.get("reason") == "Pay Them":
+        if screen == "event" and view.get("reason") in {
+            "Pay Them",
+            "a deal you cannot refuse",
+        }:
             return local(latest) != view
         if screen == "modifiers":
             return not level_modifiers(latest)

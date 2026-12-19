@@ -242,8 +242,10 @@ class ShopMapTest(unittest.TestCase):
     def test_shop_on_board_without_path_cards_is_not_a_fork(self):
         from vision import shop_path
 
-        with patch("vision.path_icon", side_effect=["shop", None]), patch(
-            "vision.read", return_value=""
+        with (
+            patch("vision.path_icon", side_effect=["shop", None]),
+            patch("vision.read", return_value=""),
+            patch("vision.resample"),
         ):
             self.assertIsNone(shop_path(None, prefer_shop=True))
 

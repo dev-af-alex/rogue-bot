@@ -1,6 +1,7 @@
 """Read-only series timings. Include interrupted model calls without a log row."""
 
 import argparse
+import json
 import sqlite3
 from pathlib import Path
 
@@ -27,6 +28,20 @@ def report(db, selected=None):
         print(f"Всего вызовов Codex: {calls}, {seconds:.1f} с")
         for screen, count, duration in call_stats(db, 0, float("inf")):
             print(f"  {screen}: {count}, {duration:.1f} с")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='call_details'").fetchone():
+        for frame, raw in db.execute(
+            """
+            SELECT frame,metrics FROM call_details LEFT JOIN timing USING(frame)
+            WHERE ? IS NULL OR attempt=? ORDER BY frame
+        """,
+            (selected, selected),
+        ):
+            stats = json.loads(raw)
+            if "turn.started" in stats and "answer" in stats:
+                stats["turn_to_answer"] = round(
+                    stats["answer"] - stats["turn.started"], 3
+                )
+            print("Codex", frame, stats)
     print(
         "Забег | этап | кадров | захват | OCR | Codex | проверка | обработка всего, с"
     )

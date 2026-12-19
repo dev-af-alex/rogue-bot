@@ -254,7 +254,24 @@ def path_icon(frame, x):
 def shop_path(frame, *, prefer_shop=False):
     icons = [path_icon(frame, x) for x in (100, 219)]
     if icons.count("shop") != 1 or (not prefer_shop and "camp" not in icons):
+        # Two purple Path labels can survive a missed icon on animated frames.
+        if all(
+            np.max(abs(frame[620 * 4, x * 4].astype(int) - [122, 51, 71])) < 18
+            for x in (143, 175, 262)
+        ):
+            reduced = resample(frame)
+            icons = [path_icon(reduced, x) for x in (100, 219)]
+            if icons.count("shop") == 1 and (prefer_shop or "camp" in icons):
+                return read_path(reduced, icons, prefer_shop)
         return None
+    view = read_path(frame, icons, prefer_shop)
+    if view is None:
+        # Thin lettering and the balance are clearer at the journal scale.
+        view = read_path(resample(frame), icons, prefer_shop)
+    return view
+
+
+def read_path(frame, icons, prefer_shop):
     if (
         read(frame, (57, 606, 142, 631)) != "Path A"
         or read(frame, (176, 606, 262, 631)) != "Path B"
@@ -349,7 +366,59 @@ HP_TRADE_EVENTS = {
 }
 
 
+def card_event(frame, title):
+    def words(rect):
+        return " ".join(read(frame, rect, 0, multiline=True).lower().split())
+
+    left = words((40, 470, 161, 500))
+    right = words((166, 470, 284, 500))
+    a = words((40, 601, 162, 686))
+    b = words((164, 601, 292, 686))
+    side = None
+    if title == "another abandoned cart":
+        if (left, right) == ("grab some coins", "grab many coins") and (
+            a == "gain +50 shop tokens" and b == "gain +150 shop tokens lose -25% atk"
+        ):
+            side = "left"
+    elif title == "haunting spirits":
+        if (
+            (left, right) == ("embrace darkness", "ignore")
+            and b == "walk away"
+            and a.startswith("lose -40% max hp ")
+        ):
+            side = "right"
+    elif title == "a deal you can refuse":
+        if (
+            left == "accept"
+            and a.startswith("lose all shop tokens ")
+            and b == "walk away"
+        ):
+            side = "right"
+    elif (
+        title == "a deal you cannot refuse"
+        and (left, right) == ("refuse", "accept")
+        and a == "lose all your shop tokens"
+        and re.fullmatch(
+            r"all buff tiles become debuff tiles \(\d+ tiles affected\)", b
+        )
+    ):
+        # Both outcomes are penalties. Keep buffs, as in the recorded run.
+        side = "left"
+    if side:
+        return {"screen": "event", "side": side, "reason": title}
+
+
+CARD_EVENTS = {
+    "another abandoned cart",
+    "haunting spirits",
+    "a deal you can refuse",
+    "a deal you cannot refuse",
+}
+
+
 def choice_event(frame, title):
+    if title in CARD_EVENTS:
+        return card_event(frame, title) or card_event(resample(frame), title)
     if "minigame taxi" in title and "No Thanks" in read(frame, (40, 470, 161, 500), 0):
         return {"screen": "event", "side": "left", "reason": "Free heal"}
     if title not in HP_TRADE_EVENTS and title not in (
@@ -502,12 +571,26 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     if "LEVEL" in header or "POWER" in header:
         return skill_offer(frame, header, retry_owned)
     title = read(frame, (4, 360, 315, 395)).lower()
+    # Event card background. Retry small header text at the same scale as replay.
+    if (
+        title not in CARD_EVENTS
+        and title != "kidnapped!"
+        and all(
+            np.max(abs(frame[620 * 4, x * 4].astype(int) - [200, 233, 249])) < 15
+            for x in (55, 175, 262)
+        )
+    ):
+        retry = read(resample(frame), (4, 360, 315, 395)).lower()
+        if retry in CARD_EVENTS or retry == "kidnapped!":
+            title = retry
     event = choice_event(frame, title)
     if event:
         return event
     if title == "kidnapped!":
         # Never delegate an unverified payment to the generic event policy.
         return {"screen": "unknown", "reason": "Kidnapped! payment not confirmed"}
+    if title == "a deal you cannot refuse":
+        return {"screen": "unknown", "reason": "Unconfirmed token loss"}
     if "moment" in title:
         if "train" in read(frame, (175, 470, 252, 502), 0).lower():
             return {"screen": "camp"}

@@ -3,9 +3,9 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from bot import Run, Series, plan
 import strategy
 import vision
+from bot import Run, Series, plan
 
 
 class VendorTest(unittest.TestCase):
@@ -57,6 +57,59 @@ class VendorTest(unittest.TestCase):
 
 
 class LocalRecognitionTest(unittest.TestCase):
+    def test_confirmed_card_outcomes(self):
+        cases = [
+            (
+                "another abandoned cart",
+                "Grab Some Coins",
+                "Grab Many Coins",
+                "Gain +50 Shop Tokens",
+                "Gain +150 Shop Tokens Lose -25% ATK",
+                "left",
+            ),
+            (
+                "haunting spirits",
+                "Embrace Darkness",
+                "Ignore",
+                "Lose -40% Max HP Gain +5%",
+                "Walk Away",
+                "right",
+            ),
+            (
+                "a deal you can refuse",
+                "Accept",
+                "Refuse",
+                "Lose ALL Shop Tokens Buff tiles",
+                "Walk Away",
+                "right",
+            ),
+            (
+                "a deal you cannot refuse",
+                "Refuse",
+                "Accept",
+                "Lose ALL your Shop Tokens",
+                "All Buff tiles become Debuff tiles (12 tiles affected)",
+                "left",
+            ),
+        ]
+        for title, left, right, a, b, side in cases:
+            with (
+                self.subTest(title=title),
+                patch(
+                    "vision.read", side_effect=[left, right, a, b, left, right, b, a]
+                ),
+            ):
+                self.assertEqual(vision.card_event(None, title)["side"], side)
+                self.assertIsNone(vision.card_event(None, title))
+
+    def test_recheck_forced_trade_before_losing_tokens(self):
+        view = {"screen": "event", "side": "left", "reason": "a deal you cannot refuse"}
+        run = Run.__new__(Run)
+        run.phone = Mock()
+        with patch("bot.local", side_effect=[view, None]):
+            self.assertFalse(run.stale(None, view, (103, 553)))
+            self.assertTrue(run.stale(None, view, (103, 553)))
+
     def test_dice_uses_only_player_total(self):
         for score, expected in [("4 / 21", 4), ("18/21", 18), ("h/21", None)]:
             with patch("vision.read", side_effect=["STAND", score]) as read:
@@ -125,6 +178,7 @@ class LocalRecognitionTest(unittest.TestCase):
         run.series = Series(1, phase="playing")
         run.owned = set()
         run.allow_codex = True
+        run.codex_settings = None
         run.partial_cards = None
         run.retry_reason = None
         run.path = Mock()
