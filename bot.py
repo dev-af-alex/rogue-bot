@@ -28,12 +28,14 @@ from vision import (
     dice_battle,
     level_modifiers,
     local,
+    revive_offer,
     reward,
     shop_path,
     treasure_miner,
 )
 
 TAPS = {
+    "revive": (159, 413),
     "modifiers": (159, 542),
     "leave": (159, 641),
     "dice_leave": (159, 660),
@@ -65,6 +67,9 @@ def settled_offer(view, previous):
 
 def decide(view, owned, *, prefer_shop=False):
     screen = view["screen"]
+    if screen == "revive":
+        left = view.get("free_left")
+        return "revive" if type(left) is int and left > 0 else None
     if screen == "miner":
         if view.get("leave") and view.get("picks") == 0:
             return "leave"
@@ -428,6 +433,8 @@ class Run:
         screen = view["screen"]
         if screen in ENTRY_SCREENS:
             return entry_screen(latest, self.series.level) != view
+        if screen == "revive":
+            return revive_offer(latest) != view
         if screen == "modifiers":
             return not level_modifiers(latest)
         if screen == "path" and "shop_side" in view and "side" not in view:
@@ -500,6 +507,9 @@ class Run:
                 raise RuntimeError("Unrecognized decision after four frames")
             return
         self.uncertain = 0
+        if screen == "revive" and self.previous and self.previous[2] == view:
+            self.record({"screen": "wait", "reason": "revive animation"})
+            return
         if screen == "dice" and self.previous:
             last, _, prior = self.previous
             if last in {"throw", "stand"} and prior.get("points") == view["points"]:

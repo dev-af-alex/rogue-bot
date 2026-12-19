@@ -17,7 +17,7 @@ class Mode:
 
 
 MODES = {"adventure": Mode("Adventure", 5), "elite": Mode("Elite", 15, 82)}
-ENTRY_SCREENS = {"home", "challenge", "elite"}
+ENTRY_SCREENS = {"home", "challenge", "elite", "notice"}
 SCROLL = {"earlier", "later"}
 
 
@@ -103,7 +103,19 @@ def label(frame, box, threshold=0):
     return re.sub("[^A-Z0-9]", "", read(frame, box, threshold).upper())
 
 
+def event_notice(frame):
+    # The dim footer fades in after the promotion. Never tap the Go Now button.
+    if label(frame, (95, 655, 223, 674), 25) == "TAPANYWHERETOCLOSE":
+        return {"screen": "notice"}
+    if read(frame, (44, 149, 274, 179)) == "Album Ending Soon!":
+        return {"screen": "wait", "reason": "notice opening"}
+    return None
+
+
 def entry_screen(frame, level):
+    notice = event_notice(frame)
+    if notice:
+        return notice
     if read(frame, (97, 138, 220, 165)) == "Elite Mode":
         return elite_dialog(frame)
     if "star challenge" in read(frame, (89, 77, 229, 107), 160, True).lower():
@@ -127,6 +139,8 @@ def entry_action(view, series):
     next_home = series.next_home()
     if next_home is None:
         return None, None
+    if screen == "notice":
+        return "close_notice", (159, 665)
     finished = next_home == "done"
     if screen == "home":
         if finished:

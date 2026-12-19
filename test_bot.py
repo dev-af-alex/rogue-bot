@@ -378,3 +378,120 @@ class RunBudgetTest(unittest.TestCase):
         ):
             run.play()
         self.assertEqual(run.step.call_count, MAX_FRAMES_WITHOUT_ACTION)
+
+
+class ReviveTest(unittest.TestCase):
+    def setUp(self):
+        self.frame = np.zeros((2772, 1272, 3), np.uint8)
+        self.frame[220 * 4 : 250 * 4, 30 * 4 : 285 * 4] = (119, 58, 74)
+        self.frame[388 * 4 : 434 * 4, 106 * 4 : 210 * 4] = (59, 223, 192)
+
+    def test_free_revive_precedes_dark_loading_check(self):
+        from unittest.mock import patch
+
+        from bot import Series, plan
+        from vision import local
+
+        for mode, left in [("elite", 2), ("adventure", 1)]:
+            with patch(
+                "vision.read",
+                side_effect=[
+                    "Revive Now!",
+                    f"Free Revives left today: {left}/2",
+                    "Revive",
+                ],
+            ):
+                view = local(self.frame)
+            self.assertEqual(view, {"screen": "revive", "free_left": left})
+            series = Series(1, phase="playing", mode=mode)
+            self.assertEqual(
+                plan(view, series, set(), self.frame), ("revive", (159, 413))
+            )
+            series.apply("revive")
+            self.assertEqual((series.completed, series.phase), (0, "playing"))
+            self.assertEqual(plan(view, Series(1), set(), self.frame), (None, None))
+
+    def test_paid_expired_or_unclear_offers_are_ignored(self):
+        from unittest.mock import patch
+
+        from vision import local
+
+        for balance, button in [
+            ("Free Revives left today: 0/2", "Revive"),
+            ("Free Revives left today: 3/2", "Revive"),
+            ("Free Revives left today: ?/2", "Revive"),
+            ("Revive for 100", "Revive"),
+            ("", "Revive"),
+            ("Free Revives left today: 1/2", "Revive 50"),
+            ("Free Revives left today: 1/2", "Watch ad"),
+        ]:
+            with self.subTest(balance=balance, button=button), patch(
+                "vision.read", side_effect=["Revive Now!", balance, button]
+            ):
+                self.assertEqual(local(self.frame)["screen"], "wait")
+        for value in (0, -1, None, True, "1"):
+            self.assertIsNone(decide({"screen": "revive", "free_left": value}, set()))
+
+    def test_disabled_button_cannot_revive(self):
+        from unittest.mock import patch
+
+        from vision import local
+
+        self.frame[388 * 4 : 434 * 4, 106 * 4 : 210 * 4] = (90, 90, 90)
+        with patch("vision.read", side_effect=["Revive Now!"]):
+            self.assertEqual(local(self.frame)["screen"], "wait")
+
+    def test_free_offer_must_still_be_present_before_tap(self):
+        from unittest.mock import Mock, patch
+
+        from bot import Run
+
+        run = Run.__new__(Run)
+        run.phone = Mock()
+        view = {"screen": "revive", "free_left": 2}
+        with patch(
+            "bot.revive_offer",
+            side_effect=[view, {"screen": "wait"}, None, dict(view, free_left=1)],
+        ):
+            self.assertFalse(run.stale(self.frame, view, (159, 413)))
+            for _ in range(3):
+                self.assertTrue(run.stale(self.frame, view, (159, 413)))
+
+    def test_no_second_tap_on_same_offer(self):
+        from pathlib import Path
+        from unittest.mock import Mock, patch
+
+        from bot import Run, Series
+
+        run = Run.__new__(Run)
+        run.folder = Path(".")
+        run.phone = Mock()
+        run.series = Series(1, phase="playing")
+        run.owned = set()
+        run.record = Mock()
+        view = {"screen": "revive", "free_left": 2}
+        run.previous = ("revive", None, view)
+        run.recognize = Mock(return_value=view)
+        with patch("bot.preview"), patch("bot.cv2.imwrite", return_value=True):
+            run.step()
+        run.phone.tap.assert_not_called()
+        self.assertEqual(run.record.call_args.args[0]["screen"], "wait")
+
+
+class BattleResultTest(unittest.TestCase):
+    def test_defeat_and_victory_require_their_own_labels(self):
+        from unittest.mock import patch
+
+        from vision import battle_result
+
+        for labels, expected in [
+            (["9 Rolls", "~ DEFEAT _.", "You Survived"], {"screen": "defeat"}),
+            (["9 Rolls", "DEFEAT", ""], None),
+            (["9 Rolls", "VICTORY!"], None),
+            (["30 Rolls", "VICTORY!"], {"screen": "victory"}),
+            (["9 Rolls", "Revive Now!"], None),
+        ]:
+            with patch("vision.read", side_effect=labels), patch(
+                "vision.continue_point", return_value=(159, 602)
+            ):
+                self.assertEqual(battle_result(None), expected)

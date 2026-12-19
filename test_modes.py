@@ -187,3 +187,42 @@ class EliteShopTest(unittest.TestCase):
             self.assertFalse(run.stale(None, view, (215, 553)))
             self.assertTrue(run.stale(None, view, (215, 553)))
             self.assertTrue(run.stale(None, view, (215, 553)))
+
+
+class EventNoticeTest(unittest.TestCase):
+    def test_waits_until_dismiss_hint_is_visible(self):
+        from modes import event_notice
+
+        with patch("modes.read", side_effect=["Go Now", "Album Ending Soon!"]):
+            self.assertEqual(event_notice(None)["screen"], "wait")
+        with patch("modes.read", side_effect=["Go Now", "Other"]):
+            self.assertIsNone(event_notice(None))
+
+    def test_dismisses_at_footer_before_repeating_or_finishing(self):
+        from modes import entry_screen
+
+        with patch("modes.read", return_value="Tap anywhere to close"):
+            view = entry_screen(None, 82)
+        self.assertEqual(view, {"screen": "notice"})
+        for completed in (0, 1, 2):
+            series = Series(2, mode="elite", phase="returning", completed=completed)
+            action, point = plan(view, series, set(), None)
+            self.assertEqual((action, point), ("close_notice", (159, 665)))
+            series.apply(action)
+            home = {"screen": "home", "mode": "elite"}
+            self.assertEqual(
+                plan(home, series, set(), None)[0],
+                "done" if completed == 2 else "challenge",
+            )
+        self.assertEqual(
+            plan(view, Series(1, phase="playing"), set(), None), (None, None)
+        )
+
+    def test_cancel_if_notice_already_closed(self):
+        run = Run.__new__(Run)
+        run.series = Series(1, phase="returning")
+        run.phone = Mock()
+        with patch(
+            "bot.entry_screen", return_value={"screen": "home", "mode": "elite"}
+        ):
+            self.assertTrue(run.stale(None, {"screen": "notice"}, (159, 665)))

@@ -159,6 +159,22 @@ def continue_point(frame):
     return None
 
 
+def battle_result(frame):
+    rolls = read(frame, (80, 245, 239, 288))
+    if not re.fullmatch(r"\d+ Rolls?", rolls) or not continue_point(frame):
+        return None
+    title = read(frame, (74, 158, 245, 199), 0).upper()
+    if (
+        re.sub("[^A-Z]", "", title) == "DEFEAT"
+        and read(frame, (96, 228, 223, 250)) == "You Survived"
+    ):
+        return {"screen": "defeat"}
+    # The outlined C is sometimes read as a G on a half-scale screenshot.
+    if rolls == "30 Rolls" and title.replace("G", "C").rstrip("!;.") == "VICTORY":
+        return {"screen": "victory"}
+    return None
+
+
 def reward(frame):
     label = read(frame, (39, 252, 282, 296))
     if label not in ("You Forgot", "You Received"):
@@ -251,7 +267,31 @@ def level_modifiers(frame):
     )
 
 
+def revive_offer(frame):
+    # The countdown changes every second. Only the free balance must stay stable.
+    b, g, r = frame[226 * 4, 45 * 4]
+    if not (b > 100 and g < 95 and r < 120):
+        return None
+    if read(frame, (88, 221, 233, 251)) != "Revive Now!":
+        return None
+    # Keep paid, unavailable and unreadable variants out of the model fallback.
+    unavailable = {"screen": "wait", "reason": "unconfirmed free revive"}
+    b, g, r = frame[393 * 4, 119 * 4]
+    if not (b < 90 and g > 185 and r > 150):
+        return unavailable
+    balance = read(frame, (67, 362, 250, 384), 0)
+    match = re.fullmatch(r"Free Revives left today: ([1-9]\d*)/([1-9]\d*)", balance)
+    if not match or int(match[1]) > int(match[2]):
+        return unavailable
+    if read(frame, (144, 392, 206, 433)) != "Revive":
+        return unavailable
+    return {"screen": "revive", "free_left": int(match[1])}
+
+
 def local(frame, *, prefer_shop=False):
+    revive = revive_offer(frame)
+    if revive:
+        return revive
     if automatic_play(frame):
         return {"screen": "wait"}
     if level_modifiers(frame):
@@ -296,11 +336,9 @@ def local(frame, *, prefer_shop=False):
     result = reward(frame)
     if result:
         return result
-    if read(frame, (80, 245, 239, 288)) == "30 Rolls" and continue_point(frame):
-        # The outlined C is sometimes read as a G on a half-scale screenshot.
-        title = read(frame, (74, 158, 245, 199), 0).upper().replace("G", "C")
-        if title.rstrip("!;.") == "VICTORY":
-            return {"screen": "victory"}
+    outcome = battle_result(frame)
+    if outcome:
+        return outcome
     header = read(frame, (70, 197, 245, 232)).upper()
     if (
         "LUCKY TREASURE" in read(frame, (32, 204, 290, 245))
