@@ -14,16 +14,27 @@ import miner
 from codex_bridge import inspect_game
 from modes import ENTRY_SCREENS, MODES, SCROLL, entry_action, entry_screen
 from phone import Phone
-from strategy import SKILLS, canonical, choose, score, shop_action, shop_or_camp
+from strategy import (
+    SKILLS,
+    always_take_shop,
+    canonical,
+    choose,
+    score,
+    shop_action,
+    shop_or_camp,
+)
 from vision import (
     continue_point,
     dice_battle,
+    level_modifiers,
     local,
     reward,
+    shop_path,
     treasure_miner,
 )
 
 TAPS = {
+    "modifiers": (159, 542),
     "leave": (159, 641),
     "dice_leave": (159, 660),
     "spin": (158, 599),
@@ -49,7 +60,7 @@ def settled_offer(view, previous):
     return None
 
 
-def decide(view, owned):
+def decide(view, owned, *, prefer_shop=False):
     screen = view["screen"]
     if screen == "miner":
         if view.get("leave") and view.get("picks") == 0:
@@ -59,6 +70,7 @@ def decide(view, owned):
         return None
     if screen in {
         "home",
+        "modifiers",
         "camp",
         "dismiss",
         "roll",
@@ -70,12 +82,11 @@ def decide(view, owned):
         return screen
     if screen == "dice" and 0 <= view["points"] <= 21:
         return "stand" if view["points"] >= 16 else "throw"
-    if (
-        screen == "path"
-        and view.get("shop_side") in ("left", "right")
-        and isinstance(view.get("tokens"), int)
-    ):
-        return shop_or_camp(view["shop_side"], view["tokens"])
+    if screen == "path" and view.get("shop_side") in ("left", "right"):
+        if prefer_shop:
+            return view["shop_side"]
+        if isinstance(view.get("tokens"), int):
+            return shop_or_camp(view["shop_side"], view["tokens"])
     if screen == "event" and view.get("learn_side") in ("left", "right"):
         skill = canonical(view.get("learn", ""))
         if skill and score(skill, owned) >= 70:
@@ -163,6 +174,10 @@ class Series:
     selected: bool = False
     scrolls: int = 0
 
+    @property
+    def prefer_shop(self):
+        return always_take_shop(self.mode, self.level)
+
     def next_home(self):
         if self.phase == "playing":
             return None
@@ -201,6 +216,8 @@ def popup_point(view):
 
 def plan(view, series, owned, frame):
     screen = view["screen"]
+    if screen == "modifiers" and series.mode != "elite":
+        return None, None
     if screen in ENTRY_SCREENS:
         return entry_action(view, series)
     if screen in FINISH:
@@ -222,7 +239,7 @@ def plan(view, series, owned, frame):
         if isinstance(x, int) and isinstance(y, int) and 12 < x < 306 and 120 < y < 678:
             return "minigame", (x, y)
         return None, None
-    action = decide(view, owned)
+    action = decide(view, owned, prefer_shop=series.prefer_shop)
     return action, target(view, action) if action else None
 
 
@@ -334,7 +351,7 @@ class Run:
         if self.series.phase != "playing":
             view = entry_screen(frame, self.series.level)
         if view is None:
-            view = local(frame)
+            view = local(frame, prefer_shop=self.series.prefer_shop)
         partial = view and view["screen"] == "settling"
         if partial:
             offer = settled_offer(view, self.partial_cards)
@@ -356,7 +373,12 @@ class Run:
         self.db.commit()
         start = time.monotonic()
         try:
-            view = inspect_game(self.path, self.owned, self.series.phase)
+            view = inspect_game(
+                self.path,
+                self.owned,
+                self.series.phase,
+                prefer_shop=self.series.prefer_shop,
+            )
         except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             view = {"screen": "unknown", "error": type(exc).__name__}
         self.codex_time = time.monotonic() - start
@@ -402,6 +424,11 @@ class Run:
         screen = view["screen"]
         if screen in ENTRY_SCREENS:
             return entry_screen(latest, self.series.level) != view
+        if screen == "modifiers":
+            return not level_modifiers(latest)
+        if screen == "path" and "shop_side" in view and "side" not in view:
+            # Dice and arrows can still move while both route cards stay put.
+            return shop_path(latest, prefer_shop=self.series.prefer_shop) != view
         if screen == "miner":
             return treasure_miner(latest) != view
         if screen in {"dice", "claim", "dice_leave"}:

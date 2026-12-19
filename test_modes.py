@@ -95,3 +95,95 @@ class EliteFlowTest(unittest.TestCase):
 
     def test_unverified_home_never_starts(self):
         self.assertEqual(plan({"screen": "home"}, Series(1), set(), None), (None, None))
+
+
+class LevelModifiersTest(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+
+        self.frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        self.frame[232 * 4 : 262 * 4, 30 * 4 : 289 * 4] = (139, 49, 81)
+        self.frame[517 * 4 : 565 * 4, 88 * 4 : 230 * 4] = (59, 223, 192)
+
+    def test_dialog_takes_priority_over_dark_loading_screen(self):
+        from vision import local
+
+        with patch("vision.read", side_effect=["Level Modifiers", "Continue"]):
+            view = local(self.frame)
+        self.assertEqual(view, {"screen": "modifiers"})
+        series = Series(1, mode="elite", phase="playing")
+        self.assertEqual(
+            plan(view, series, set(), self.frame), ("modifiers", (159, 542))
+        )
+
+    def test_requires_correct_title_and_button(self):
+        from vision import level_modifiers
+
+        for labels in (
+            ["Level Up"],
+            ["Level Modifiers", "×2"],
+            ["Level Modifiers", ""],
+        ):
+            with patch("vision.read", side_effect=labels):
+                self.assertFalse(level_modifiers(self.frame))
+
+    def test_rechecks_dialog_and_requires_running_elite(self):
+        view = {"screen": "modifiers"}
+        for series in (Series(1, mode="elite"), Series(1, phase="playing")):
+            self.assertEqual(plan(view, series, set(), self.frame), (None, None))
+        run = Run.__new__(Run)
+        run.phone = Mock()
+        run.phone.frame.return_value = self.frame
+        with patch("vision.read", side_effect=["Level Modifiers", "Buy"]):
+            self.assertTrue(run.stale(self.frame, view, (159, 542)))
+
+
+class EliteShopTest(unittest.TestCase):
+    def test_takes_shop_on_either_side_without_reading_balance(self):
+        from vision import shop_path
+
+        series = Series(1, mode="elite", level=82, phase="playing")
+        for other in (None, "camp"):
+            for icons, expected in [
+                (["shop", other], ("left", (103, 553))),
+                ([other, "shop"], ("right", (215, 553))),
+            ]:
+                with patch("vision.path_icon", side_effect=icons), patch(
+                    "vision.read", side_effect=["Path A", "Path B"]
+                ):
+                    view = shop_path(None, prefer_shop=series.prefer_shop)
+                self.assertEqual(plan(view, series, set(), None), expected)
+
+    def test_only_elite_82_overrides_budget_or_model_choice(self):
+        view = {"screen": "path", "shop_side": "right", "side": "left", "tokens": 0}
+        for mode, level, expected in [
+            ("elite", 82, "right"),
+            ("elite", 83, "left"),
+            ("adventure", 82, "left"),
+        ]:
+            series = Series(1, mode=mode, level=level, phase="playing")
+            self.assertEqual(plan(view, series, set(), None)[0], expected)
+        series = Series(1, mode="elite", level=82, phase="playing")
+        self.assertEqual(
+            plan({"screen": "path", "side": "left"}, series, set(), None)[0], "left"
+        )
+
+    def test_shop_on_board_without_path_cards_is_not_a_fork(self):
+        from vision import shop_path
+
+        with patch("vision.path_icon", side_effect=["shop", None]), patch(
+            "vision.read", return_value=""
+        ):
+            self.assertIsNone(shop_path(None, prefer_shop=True))
+
+    def test_path_must_still_show_the_same_shop_before_tapping(self):
+        run = Run.__new__(Run)
+        run.series = Series(1, mode="elite", level=82, phase="playing")
+        run.phone = Mock()
+        view = {"screen": "path", "shop_side": "right"}
+        with patch(
+            "bot.shop_path", side_effect=[view, dict(view, shop_side="left"), None]
+        ):
+            self.assertFalse(run.stale(None, view, (215, 553)))
+            self.assertTrue(run.stale(None, view, (215, 553)))
+            self.assertTrue(run.stale(None, view, (215, 553)))

@@ -73,3 +73,17 @@ class CodexBoundaryTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as caught:
             inspect_game(Path("1.png"), set())
         self.assertNotIn("private diagnostics", str(caught.exception))
+
+    @patch("codex_bridge.prepare_image")
+    @patch("codex_bridge.subprocess.run")
+    def test_elite_path_reports_shop_even_when_suggested_side_differs(
+        self, run, prepare
+    ):
+        run.return_value = subprocess.CompletedProcess(
+            [], 0, '{"screen":"path","side":"left","shop_side":"right"}', ""
+        )
+        view = inspect_game(Path("1.png"), set(), prefer_shop=True)
+        self.assertEqual(view["shop_side"], "right")
+        self.assertIn("Elite 82", run.call_args.kwargs["input"])
+        inspect_game(Path("1.png"), set())
+        self.assertNotIn("Elite 82", run.call_args.kwargs["input"])

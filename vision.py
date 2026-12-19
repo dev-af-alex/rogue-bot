@@ -221,28 +221,41 @@ def path_icon(frame, x):
     return None
 
 
-def shop_camp_path(frame):
+def shop_path(frame, *, prefer_shop=False):
     icons = [path_icon(frame, x) for x in (100, 219)]
-    if set(icons) != {"shop", "camp"}:
+    if icons.count("shop") != 1 or (not prefer_shop and "camp" not in icons):
         return None
     if (
         read(frame, (57, 606, 142, 631)) != "Path A"
         or read(frame, (176, 606, 262, 631)) != "Path B"
     ):
         return None
+    view = {"screen": "path", "shop_side": "left" if icons[0] == "shop" else "right"}
+    if prefer_shop:
+        return view
     tokens = read(frame, (24, 71, 69, 92))
-    if not tokens.isdecimal():
-        return None
-    return {
-        "screen": "path",
-        "shop_side": "left" if icons[0] == "shop" else "right",
-        "tokens": int(tokens),
-    }
+    return dict(view, tokens=int(tokens)) if tokens.isdecimal() else None
 
 
-def local(frame):
+def level_modifiers(frame):
+    # The purple title and the green button stay bright over a darkened map.
+    b, g, r = frame[245 * 4, 45 * 4]
+    if not (b > 110 and g < 85 and r < 120):
+        return False
+    b, g, r = frame[537 * 4, 98 * 4]
+    if not (b < 90 and g > 185 and r > 150):
+        return False
+    return (
+        read(frame, (67, 232, 249, 262)) == "Level Modifiers"
+        and read(frame, (93, 525, 224, 556)) == "Continue"
+    )
+
+
+def local(frame, *, prefer_shop=False):
     if automatic_play(frame):
         return {"screen": "wait"}
+    if level_modifiers(frame):
+        return {"screen": "modifiers"}
     if (
         enabled(frame, 99, 568)
         or crop(frame, (95, 556, 188, 590))[:, :, 2].mean() > 180
@@ -255,7 +268,7 @@ def local(frame):
     dice = dice_state(frame)
     if dice and "30" in read(frame, (0, 378, 46, 403)):
         return {"screen": dice}
-    path = shop_camp_path(frame)
+    path = shop_path(frame, prefer_shop=prefer_shop)
     if path:
         return path
     banner = read(frame, (76, 73, 242, 93))

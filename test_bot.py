@@ -324,9 +324,9 @@ class PathDecisionTest(unittest.TestCase):
     def test_unreadable_balance_is_not_treated_as_zero(self):
         from unittest.mock import patch
 
-        from vision import shop_camp_path
+        from vision import shop_path
 
         with patch("vision.path_icon", side_effect=["shop", "camp"]), patch(
             "vision.read", side_effect=["Path A", "Path B", "?"]
         ):
-            self.assertIsNone(shop_camp_path(None))
+            self.assertIsNone(shop_path(None))

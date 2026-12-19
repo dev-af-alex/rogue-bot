@@ -107,6 +107,8 @@ def parse_view(text):
         return dict(view, points=raw["points"])
     if screen in {"event", "path"} and raw.get("side") in ("left", "right"):
         view["side"] = raw["side"]
+        if screen == "path" and raw.get("shop_side") in ("left", "right"):
+            view["shop_side"] = raw["shop_side"]
         if isinstance(raw.get("learn"), str) and raw.get("learn_side") in (
             "left",
             "right",
@@ -122,10 +124,17 @@ def parse_view(text):
     raise ValueError("Unknown screen or missing decision fields")
 
 
-def inspect_game(path, owned, phase="playing"):
+def inspect_game(path, owned, phase="playing", *, prefer_shop=False):
     prompt = (
         PROMPT + "\nPhase: " + phase + "\nAcquired skills: " + ", ".join(sorted(owned))
     )
+    if prefer_shop:
+        prompt += (
+            "\nElite 82 path override: whenever one Path A/B card contains the SHOP cart, "
+            "always take it over a chest, camp or any other route, regardless of silver. "
+            "Include shop_side and side (left for Path A, right for Path B). "
+            "Only consider the two path cards, never shops on the map behind them."
+        )
     with TemporaryDirectory(prefix="rogue-") as folder:
         image = Path(folder) / "game.png"
         prepare_image(path, image)
