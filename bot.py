@@ -34,6 +34,7 @@ from strategy import (
     vendor_side,
 )
 from vision import (
+    chest_prompt,
     continue_point,
     cursed_vendor,
     dice_battle,
@@ -42,6 +43,7 @@ from vision import (
     revive_offer,
     reward,
     shop_path,
+    treasure_cards,
     treasure_miner,
 )
 
@@ -55,6 +57,7 @@ TAPS = {
     "anvil": (100, 630),
     "camp": (215, 555),
     "dismiss": (157, 406),
+    "power_next": (159, 601),
     "roll": (157, 589),
     "claim": (91, 655),
     "stand": (91, 655),
@@ -109,6 +112,7 @@ def decide(view, owned, *, prefer_shop=False):
         "modifiers",
         "camp",
         "dismiss",
+        "power_next",
         "roll",
         "claim",
         "anvil",
@@ -131,10 +135,15 @@ def decide(view, owned, *, prefer_shop=False):
         return view["side"] if view.get("side") in ("left", "right") else None
     if screen not in ("skills", "shop"):
         return None
-    names = [canonical(name) if name else None for name in view["skills"]]
+    offers = view["skills"]
+    if screen == "skills" and view.get("settled") and offers == ["Trash"]:
+        return "forced_trash"
+    if screen == "shop":
+        offers = ["" if name == "Trash" else name for name in offers]
+    names = [canonical(name) if name else None for name in offers]
     short_offer = screen == "skills" and view.get("settled") and len(names) in (1, 2)
     if (len(names) != 3 and not short_offer) or any(
-        raw and not name for raw, name in zip(view["skills"], names, strict=True)
+        raw and not name for raw, name in zip(offers, names, strict=True)
     ):
         return None
     if screen == "shop":
@@ -153,6 +162,8 @@ def decide(view, owned, *, prefer_shop=False):
 
 
 def target(view, action):
+    if action == "forced_trash":
+        return 156, 305
     if action == "dig":
         return miner.center(view["cell"])
     if action in TAPS:
@@ -229,7 +240,7 @@ class Series:
         if action != "increase":
             self.selected = action == "ready"
         self.scrolls = self.scrolls + 1 if action in SCROLL else 0
-        if action == "home":
+        if action in {"home", "join"}:
             self.phase = "playing"
         elif action in FINISH:
             if self.phase == "playing":
@@ -328,7 +339,8 @@ def lock_phone(path):
 
 class Run:
     def __init__(
-        self, folder, allow_codex, count=1, *, phone=None, mode="adventure", level=82
+        self, folder, allow_codex, count=1, *, phone=None, mode="adventure", level=82,
+        join=False,
     ):
         if mode not in MODES or type(level) is not int or not 1 <= level <= 999:
             raise ValueError("Invalid mode or chapter")
@@ -371,6 +383,18 @@ class Run:
             self.restore()
             self.series.selected = False
             self.phone = phone if phone is not None else Phone()
+            if join:
+                if self.db.execute("SELECT 1 FROM log LIMIT 1").fetchone():
+                    raise ValueError("Use a new folder for --join")
+                if entry_screen(self.phone.frame(), level):
+                    raise RuntimeError("Открой уже начатый забег или выбери запуск из меню.")
+                # This is a phase change, not a START tap or a timed frame.
+                view = {"screen": "join"}
+                self.db.execute(
+                    "INSERT INTO log VALUES (?,NULL,?,'join')",
+                    (time.time(), json.dumps(view)),
+                )
+                self.apply(view, "join")
         except BaseException:
             self.close()
             raise
@@ -432,7 +456,7 @@ class Run:
             self.retry_reason = None
             return view
         # Crossing several tiles can outlast two consecutive captures.
-        limit = 3 if reason == "moving" else 1
+        limit = 3 if reason in {"moving", "bandit dice"} else 1
         self.retry_count = self.retry_count + 1 if self.retry_reason == reason else 1
         self.retry_reason = reason
         if self.retry_count > limit and not self.partial_cards:
@@ -530,18 +554,32 @@ class Run:
             return revive_offer(latest) != view
         if screen == "vendor":
             return cursed_vendor(latest) != view
+        if screen == "dismiss" and view.get("reason") == "open chest":
+            return chest_prompt(latest) != view
         if screen == "event" and view.get("reason") in {
             "Pay Them",
             "a deal you cannot refuse",
+            "the fairy prince",
+            "a disorienting vista",
         }:
             return local(latest) != view
         if screen == "modifiers":
             return not level_modifiers(latest)
+        if screen == "power_next":
+            from vision import power_next
+
+            return not power_next(latest)
+        if screen == "skills" and view.get("settled"):
+            # A third card can arrive after two matching animation frames.
+            offer = local(latest)
+            return not offer or offer.get("cards") != view["skills"]
         if screen == "path" and "shop_side" in view and "side" not in view:
             # Dice and arrows can still move while both route cards stay put.
             return shop_path(latest, prefer_shop=self.series.prefer_shop) != view
         if screen == "miner":
             return treasure_miner(latest) != view
+        if screen == "minigame" and view.get("game") == "treasure":
+            return treasure_cards(latest) != view
         if screen in {"dice", "claim", "dice_leave"}:
             now = dice_battle(latest)
             return (
@@ -694,12 +732,13 @@ if __name__ == "__main__":
     )
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--codex", action="store_true")
+    parser.add_argument("--join", action="store_true", help="Include the ongoing run as attempt 1")
     parser.add_argument("--mode", choices=MODES, default="adventure")
     parser.add_argument("--level", type=int, default=82)
     args = parser.parse_args()
     run = None
     try:
-        run = Run(args.run, args.codex, args.runs, mode=args.mode, level=args.level)
+        run = Run(args.run, args.codex, args.runs, mode=args.mode, level=args.level, join=args.join)
         run.play()
     except Exception as exc:
         log_failure(args.run, "play" if run else "startup", exc)

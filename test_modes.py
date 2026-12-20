@@ -265,13 +265,30 @@ class ShopMapTest(unittest.TestCase):
 
 
 class EventNoticeTest(unittest.TestCase):
+    def test_seasonal_cross_requires_both_diagonals_and_background(self):
+        import numpy as np
+
+        from modes import footer_cross
+
+        for y in (627, 636):
+            image = np.zeros((2772, 1272, 3), dtype=np.uint8)
+            image[4*(y-18):4*(y+18), 560:712] = (69, 38, 50)
+            for dx in range(-9, 10):
+                for sign in (-1, 1):
+                    image[4*(y+sign*dx), 4*(159+dx)] = (195, 228, 255)
+            self.assertEqual(footer_cross(image), y)
+            image[4*(y+8), 4*167] = 0
+            self.assertIsNone(footer_cross(image))
+
     def test_waits_until_dismiss_hint_is_visible(self):
         from modes import event_notice
 
-        with patch("modes.read", side_effect=["Go Now", "Album Ending Soon!"]):
+        with patch("modes.read", side_effect=["Go Now", "", "Album Ending Soon!"]):
             self.assertEqual(event_notice(None)["screen"], "wait")
-        with patch("modes.read", side_effect=["Go Now", "Other"]):
+        with patch("modes.read", side_effect=["Go Now", "", "Other"]):
             self.assertIsNone(event_notice(None))
+        with patch("modes.read", side_effect=["", "Tap to close"]):
+            self.assertEqual(event_notice(None), {"screen": "notice"})
 
     def test_dismisses_at_footer_before_repeating_or_finishing(self):
         from modes import entry_screen

@@ -4,6 +4,18 @@ from miner import Board, choose_tile, placements
 
 
 class MinerTest(unittest.TestCase):
+    def test_return_to_partly_dug_board(self):
+        from unittest.mock import patch
+        from vision import treasure_miner
+
+        board = Board({(x, 0): "empty" for x in range(7)})
+        board.revealed.update({(0, 1): "empty", (1, 1): "empty"})
+        with patch("vision.read", return_value="Tap tiles to dig up hidden treasures"):
+            with patch("miner.scan", return_value=(board, 9)):
+                self.assertNotIn(tuple(treasure_miner(None)["cell"]), board.revealed)
+            with patch("miner.scan", return_value=(board, 8)):
+                self.assertNotIn("cell", treasure_miner(None))
+
     def test_sizes_and_orientations(self):
         for color, count, size in [
             ("red", 49, 1),

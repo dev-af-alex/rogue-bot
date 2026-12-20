@@ -154,7 +154,7 @@ def tile(cell):
 
 
 def looks_like_board(frame):
-    # Even on the last pick at least 40 of the 49 brown tiles remain.
+    # A previous visit may already have uncovered some of the board.
     b, g, r = cv2.split(frame[1192:2296:32, 80:1192:32])
     return ((r > 140) & (r > g) & (g > b) & (b > 45) & (b < 145)).mean() > 0.5
 

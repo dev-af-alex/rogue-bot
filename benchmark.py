@@ -35,6 +35,9 @@ def samples(folder, selected):
     series = Series(limit, mode=mode, level=level)
     owned = set()
     for index, frame, raw, action, screen, phase in rows:
+        if action == "join":
+            series.apply(action)
+            continue
         image = (folder / frame).resolve()
         if image.parent != folder or image.suffix != ".png":
             raise ValueError("Invalid journal frame path")

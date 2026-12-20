@@ -78,9 +78,13 @@ def shop(frame):
             names.append("")
             continue
         label = read(frame, (85, y, 290, y + 21), 170)
-        name = canonical(label) or canonical(
-            read(frame, (85, y, 242, y + 18), 185, green=True)
-        )
+        name = canonical(label)
+        if not name:
+            short = read(frame, (85, y, 242, y + 18), 185, green=True)
+            if short.strip().lower() == "trash":
+                names.append("")
+                continue
+            name = canonical(short)
         if not name:
             return None
         names.append(name)
@@ -232,7 +236,8 @@ def treasure_miner(frame):
     if picks == 0 and footer == "leave":
         return {**view, "leave": True}
     # Do not dig during reveals, reward overlays or counter animations.
-    if "tap tiles" not in footer or picks + len(board.revealed) != 9:
+    # A revisit grants nine more picks on the same board.
+    if "tap tiles" not in footer or (picks + len(board.revealed)) % 9:
         return view
     cell = miner.choose_tile(board, picks)
     if cell:
@@ -358,18 +363,24 @@ def skill_offer(frame, header, retry_owned=None):
             "reroll": read(frame, (113, 588, 206, 614)).lower().replace(" ", "")
             == "reroll(1)",
         }
-    if "POWER" in header and retry_owned:
+    # A missing OCR label is not evidence that the slot is empty.
+    brightness = [crop(frame, (100, y, 260, y + 26)).mean() for y in (303, 386, 469)]
+    visible = [135 < value < 240 for value in brightness]
+    count = sum(visible)
+    if "POWER" in header and retry_owned and all(visible):
         recovered = recover_power_up(names, retry_owned, frame)
         if recovered:
             return recovered
-    # Any row may flash white. Only a stable prefix with no cards below
-    # can be a genuine one- or two-skill campfire offer.
-    if "POWER" in header and not names[-1]:
-        visible = [
-            crop(frame, (100, y, 260, y + 26)).mean() > 135 for y in (303, 386, 469)
-        ]
-        count = sum(visible)
-        if 0 < count < 3 and all(visible[:count]) and all(names[:count]):
+    if (
+        0 < count < 3 and all(visible[:count])
+        and all(value < 90 for value in brightness[count:])
+        and not any(names[count:])
+    ):
+        if count == 1 and not any(names):
+            title = read(frame, (89, 266, 285, 286), 185, green=True)
+            if title.strip(" )") == "Trash":
+                return {"screen": "settling", "cards": ["Trash"]}
+        if all(names[:count]):
             return {"screen": "settling", "cards": names[:count]}
     return {"screen": "settling"}
 
@@ -385,11 +396,84 @@ def card_event(frame, title):
         return " ".join(read(frame, rect, 0, multiline=True).lower().split())
 
     left = words((40, 470, 161, 500))
-    right = words((166, 470, 284, 500))
+    right_box = (166, 470, 284, 500)
+    right = (
+        read(frame, right_box, 0).strip().lower()
+        if title == "generous fairy's new blessing"
+        else words(right_box)
+    )
     a = words((40, 601, 162, 686))
     b = words((164, 601, 292, 686))
     side = None
-    if title == "another abandoned cart":
+    if title == "the magical book":
+        if (
+            (left, right) == ("read", "work out instead")
+            and a.startswith("learn ")
+            and b == "+5% atk / def / max hp"
+        ):
+            skill = canonical(words((40, 620, 162, 686)))
+            if skill:
+                return {"screen": "event", "side": "right", "learn_side": "left",
+                        "learn": skill, "reason": title}
+    elif title == "the boiling springs":
+        if (
+            (left, right) == ("enter hot spring", "leave")
+            and a == "gain +5% max hp take -8% hp damage"
+            and b == "walk away"
+        ):
+            side = "right"
+    elif title == "another deal with the devil":
+        if (
+            (left, right) == ("sign", "leave")
+            and a == "learn 1 legendary skill forget 2 common skills"
+            and b == "walk away"
+        ):
+            side = "right"
+    elif title == "potion maker's new brew":
+        if (
+            (left, right) == ("green potion", "blue potion")
+            and a == "upgrade a random skill"
+            and b.replace(" ", "") == "learnacommonskill"
+        ):
+            side = "left"
+    elif title == "the mysterious herb":
+        if (
+            (left, right) == ("make tea", "eat it")
+            and a == "upgrade a random skill"
+            and b == "replace a random skill with another skill of a higher rarity"
+        ):
+            side = "left"
+    elif title == "a disorienting vista":
+        if (
+            (left, right) == ("resist", "gaze")
+            and a == "-30% max hp"
+            and b.replace(" ", "") == "forgetarandomskill"
+        ):
+            side = "right"
+    elif title == "generous fairy's new blessing":
+        if (
+            (left, right) == ("special blessing", "regular blessing")
+            and a.startswith("replace ")
+            and a.endswith("with a random skill of the same rarity")
+            and b.replace(" ", "") == "upgradeaskill"
+        ):
+            side = "right"
+    elif title == "the fairy prince":
+        if (
+            left == "refuse"
+            and right in {"embarass yourself", "embarrass yourself"}
+            and a == "get sent to jail"
+            and b.replace(" ", "") == "forgetarandomskill"
+        ):
+            side = "left"
+    elif title == "the slime culinarian":
+        if (
+            (left, right) == ("indulge", "refuse")
+            and a == "pay 75 shop tokens receive a random reward"
+            and b == "walk away"
+        ):
+            side = "right"
+    elif title == "another abandoned cart":
         if (left, right) == ("grab some coins", "grab many coins") and (
             a == "gain +50 shop tokens" and b == "gain +150 shop tokens lose -25% atk"
         ):
@@ -423,6 +507,15 @@ def card_event(frame, title):
 
 
 CARD_EVENTS = {
+    "the magical book",
+    "the boiling springs",
+    "another deal with the devil",
+    "potion maker's new brew",
+    "the mysterious herb",
+    "a disorienting vista",
+    "generous fairy's new blessing",
+    "the fairy prince",
+    "the slime culinarian",
     "another abandoned cart",
     "haunting spirits",
     "a deal you can refuse",
@@ -529,12 +622,64 @@ def lucky_treasure(frame):
         return {"screen": "spin"}
 
 
+def treasure_cards(frame):
+    # Check the gold header before OCR, as most frames are unrelated battles.
+    b, g, r = frame[106 * 4, 70 * 4]
+    if b > 45 or g < 135 or r < 190:
+        return None
+    if read(frame, (75, 90, 244, 125)) != "Dig for Treasure":
+        return None
+    waiting = {"screen": "wait", "reason": "treasure animation"}
+    counts = []
+    for x0, y in ((51, 199), (62, 239), (71, 277)):
+        lights = [
+            crop(frame, (x-11, y-11, x+11, y+11)).mean() > 84
+            for x in range(x0, x0+81, 40)
+        ]
+        if all(lights) or lights != sorted(lights, reverse=True):
+            return waiting
+        counts.append(sum(lights))
+    opened = 0
+    target = None
+    for y in (363, 439, 515):
+        for x in (45, 121, 197, 273):
+            patch = crop(frame, (x-30, y-30, x+30, y+30))
+            red = patch[:, :, 2].mean()
+            if red > 115:
+                opened += 1
+            elif red < 28 and patch[:, :, 0].mean() > 90:
+                target = target or (x, y)
+            else:
+                return waiting
+    if not target or opened != sum(counts):
+        return waiting
+    return {"screen": "minigame", "x": target[0], "y": target[1], "game": "treasure"}
+
+
+def chest_prompt(frame):
+    if "you found a chest" not in read(frame, (52, 91, 266, 126)).lower():
+        return None
+    if read(frame, (60, 575, 255, 608)).lower().rstrip("!") == "tap anywhere to open":
+        return {"screen": "dismiss", "reason": "open chest"}
+    return {"screen": "dismiss"}
+
+
+def power_next(frame):
+    return (
+        read(frame, (110, 580, 207, 623), 185) == "NEXT"
+        and read(frame, (97, 288, 222, 327), 185) == "POWER UP!"
+    )
+
+
 def local(frame, *, prefer_shop=False, retry_owned=None):
     revive = revive_offer(frame)
     if revive:
         return revive
     if automatic_play(frame):
         return {"screen": "wait"}
+    cards = treasure_cards(frame)
+    if cards:
+        return cards
     vendor = cursed_vendor(frame)
     if vendor:
         return vendor
@@ -570,8 +715,9 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         return treasure_miner(frame)
     if waiting_banner(read(frame, (80, 489, 235, 515))):
         return {"screen": "wait"}
-    if "you found a chest" in read(frame, (52, 91, 266, 126)).lower():
-        return {"screen": "dismiss"}
+    chest = chest_prompt(frame)
+    if chest:
+        return chest
     if "Dice Battle" in read(frame, (70, 43, 245, 80)):
         return dice_battle(frame)
     if silver_shop_layout(frame) or read(frame, (80, 88, 235, 146), 0) == "SHOP":
@@ -588,6 +734,8 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     outcome = battle_result(frame)
     if outcome:
         return outcome
+    if power_next(frame):
+        return {"screen": "power_next"}
     treasure = lucky_treasure(frame)
     if treasure:
         return treasure
@@ -620,6 +768,11 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         # Never delegate an unverified payment to the generic event policy.
         return {"screen": "unknown", "reason": "Kidnapped! payment not confirmed"}
     if title == "a deal you cannot refuse":
+        if (
+            read(frame, (77, 650, 245, 684), 0).lower() == "tap to continue"
+            and read(frame, (20, 528, 300, 557), 0) == "(You lost ALL your Shop Tokens)"
+        ):
+            return {"screen": "dismiss", "reason": "Token loss confirmed"}
         return {"screen": "unknown", "reason": "Unconfirmed token loss"}
     if "moment" in title:
         if "train" in read(frame, (175, 470, 252, 502), 0).lower():
@@ -629,4 +782,7 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         or "tap to continue" in read(frame, (77, 650, 245, 684), 0).lower()
     ):
         return {"screen": "dismiss"}
+    if read(frame, (19, 95, 301, 135)).endswith("Captured by Bandits!"):
+        # The dice roll automatically. Allow a bounded retry before model fallback.
+        return {"screen": "retry", "reason": "bandit dice"}
     return None

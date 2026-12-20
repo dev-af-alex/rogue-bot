@@ -19,6 +19,9 @@ def replay(folder):
     with sqlite3.connect(f"file:{folder}/run.db?mode=ro", uri=True) as db:
         rows = db.execute("SELECT frame,view,action FROM log ORDER BY ts").fetchall()
     for filename, raw, action in rows:
+        if action == "join":
+            series.apply(action)
+            continue
         logged = json.loads(raw)
         if "stale" in logged:
             continue

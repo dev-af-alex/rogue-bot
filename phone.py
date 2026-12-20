@@ -1,7 +1,9 @@
 """ADB access bound to a single phone with Rogue Legend in the foreground."""
 
+import gzip
 import shutil
 import subprocess
+import zlib
 
 import cv2
 import numpy as np
@@ -18,6 +20,7 @@ def adb_executable():
 
 class Phone:
     def __init__(self):
+        self.compress = True
         self.executable = adb_executable()
         if not self.executable:
             raise RuntimeError("ADB not found. Install Android SDK Platform-Tools.")
@@ -37,7 +40,7 @@ class Phone:
 
     def frame(self):
         self.verify()
-        raw = self.adb("exec-out", "screencap")
+        raw = self.raw_capture()
         if len(raw) == 1272 * 2772 * 4 + 16 and tuple(np.frombuffer(raw, "<u4", 3)) == (
             1272,
             2772,
@@ -50,6 +53,20 @@ class Phone:
         if frame is None or frame.shape[:2] != (2772, 1272):
             raise RuntimeError("Expected 1272x2772 portrait screenshot")
         return frame
+
+    def raw_capture(self):
+        if self.compress:
+            try:
+                data = self.adb("exec-out", "screencap | gzip -1")
+                raw = gzip.decompress(data)
+                if len(raw) == 1272 * 2772 * 4 + 16:
+                    return raw
+            except (gzip.BadGzipFile, EOFError, zlib.error, subprocess.SubprocessError):
+                pass
+            # Some Android builds lack gzip. Retry on the same device only.
+            self.compress = False
+            self.verify()
+        return self.adb("exec-out", "screencap")
 
     def tap(self, point, hold):
         self.verify()

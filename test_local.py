@@ -57,8 +57,101 @@ class VendorTest(unittest.TestCase):
 
 
 class LocalRecognitionTest(unittest.TestCase):
+    def test_chest_requires_same_prompt_before_tapping(self):
+        run = Run.__new__(Run)
+        run.phone = Mock()
+        view = {"screen": "dismiss", "reason": "open chest"}
+        with patch("vision.read", side_effect=[
+            "You found a Chest!", "Tap anywhere to open!",
+            "You found a Chest!", "", "Shop",
+        ]):
+            self.assertFalse(run.stale(None, view, (157, 406)))
+            self.assertTrue(run.stale(None, view, (157, 406)))
+            self.assertTrue(run.stale(None, view, (157, 406)))
+
+    def test_treasure_cards_wait_for_counter_and_stop_at_three(self):
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        frame[424, 280] = (0, 168, 217)
+        frame[1300:2200] = (120, 55, 13)
+        with patch("vision.read", return_value="Dig for Treasure"):
+            for i in range(3):
+                view = vision.treasure_cards(frame)
+                self.assertEqual((view["x"], view["y"]), (45 + i * 76, 363))
+                x = view["x"]
+                frame[333*4:393*4, (x-30)*4:(x+30)*4] = 170
+                self.assertEqual(vision.treasure_cards(frame)["screen"], "wait")
+                cx = 51 + i * 40
+                frame[188*4:210*4, (cx-11)*4:(cx+11)*4] = 130
+            self.assertEqual(vision.treasure_cards(frame)["screen"], "wait")
+
+    def test_short_offer_only_when_unused_slots_are_dark(self):
+        for header in ("LEVEL UP!", "POWER UP!"):
+            for count in (1, 2):
+                frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+                cards = ["Fuma Shuriken", "Energetic"][:count]
+                names = cards + [None] * (3-count)
+                for y in (303, 386)[:count]:
+                    frame[y*4:(y+26)*4] = 180
+                with patch("vision.skill_names", return_value=names):
+                    self.assertEqual(vision.skill_offer(frame, header)["cards"], cards)
+                    for light in (110, 180, 255):
+                        frame[469*4:495*4] = light
+                        self.assertNotIn("cards", vision.skill_offer(frame, header))
+
+    def test_late_card_cancels_tap(self):
+        run = Run.__new__(Run)
+        run.phone = Mock()
+        view = {"screen": "skills", "settled": True, "skills": ["Fuma Shuriken"]}
+        with patch("bot.local", side_effect=[
+            {"screen": "settling", "cards": ["Fuma Shuriken"]},
+            {"screen": "settling", "cards": ["Fuma Shuriken", "Energetic"]},
+            {"screen": "settling"},
+        ]):
+            self.assertFalse(run.stale(None, view, (156, 305)))
+            self.assertTrue(run.stale(None, view, (156, 305)))
+            self.assertTrue(run.stale(None, view, (156, 305)))
+
+    def test_auto_upgrade_needs_next_and_power_title(self):
+        for labels, expected in ((["NEXT", "POWER UP!"], True),
+                                 (["NEXT", "SHOP"], False), ([""], False)):
+            with patch("vision.read", side_effect=labels):
+                self.assertEqual(vision.power_next(None), expected)
+
     def test_confirmed_card_outcomes(self):
         cases = [
+            ("the boiling springs", "Enter Hot Spring", "Leave",
+             "Gain +5% Max HP Take -8% HP Damage", "Walk Away", "right"),
+            ("another deal with the devil", "Sign", "Leave",
+             "Learn 1 Legendary Skill Forget 2 Common Skills", "Walk Away", "right"),
+            ("potion maker's new brew", "Green Potion", "Blue Potion",
+             "Upgrade a Random Skill", "Learna Common Skill", "left"),
+            ("the mysterious herb", "Make Tea", "Eat It", "Upgrade a Random Skill",
+             "Replace a random skill with another skill of a higher rarity", "left"),
+            ("a disorienting vista", "Resist", "Gaze", "-30% Max HP", "Forget a Random Skill", "right"),
+            (
+                "generous fairy's new blessing",
+                "Special Blessing",
+                "Regular Blessing",
+                "Replace Dodge Rate Up with a Random Skill of the same Rarity",
+                "Upgradea Skill",
+                "right",
+            ),
+            (
+                "the fairy prince",
+                "Refuse",
+                "Embarass Yourself",
+                "Get sent to jail",
+                "Forgeta Random Skill",
+                "left",
+            ),
+            (
+                "the slime culinarian",
+                "Indulge",
+                "Refuse",
+                "Pay 75 Shop Tokens Receive a Random Reward",
+                "Walk Away",
+                "right",
+            ),
             (
                 "another abandoned cart",
                 "Grab Some Coins",

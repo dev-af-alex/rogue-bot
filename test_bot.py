@@ -7,6 +7,22 @@ from strategy import canonical, choose, score, shop_action
 
 
 class StrategyTest(unittest.TestCase):
+    def test_only_settled_single_trash_can_be_forced(self):
+        view = {"screen": "skills", "skills": ["Trash"]}
+        self.assertIsNone(decide(view, set()))
+        view["settled"] = True
+        self.assertEqual(target(view, decide(view, set())), (156, 305))
+        view["skills"] = ["Trash", "", ""]
+        self.assertIsNone(decide(view, set()))
+
+    def test_skip_trash_without_shifting_shop_buttons(self):
+        view = {"screen": "shop", "skills": ["Trash", "Ultimate Mastery", "Fire Weapon"]}
+        action = decide(view, set())
+        self.assertEqual(action, "Ultimate Mastery")
+        self.assertEqual(target(view, action), (270, 444))
+        view["skills"][0] = "Unknown"
+        self.assertIsNone(decide(view, set()))
+
     def test_priority(self):
         for first, second in [
             ("Corrosion", "Shadow Partner"),

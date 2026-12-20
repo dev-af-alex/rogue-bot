@@ -25,6 +25,7 @@ from preflight import check_login, check_ocr
 class Options(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mode: str
+    join: bool = False
     runs: int = Field(default=1, ge=1, le=999)
     level: int = Field(default=82, ge=1, le=999)
 
@@ -64,7 +65,7 @@ class Controller:
     def active(self):
         return self.status in {"checking", "running", "stopping"}
 
-    def start(self, options):
+    def start(self, options, *, resume_id=None):
         with self.lock:
             if self.active:
                 raise HTTPException(409, "Серия уже запущена.")
@@ -72,24 +73,31 @@ class Controller:
                 status = self.wizard.snapshot()
                 if status["busy"] or not status["ready"] or not status["completed"]:
                     raise HTTPException(409, "Заверши настройку программы.")
-            folder = self.root / (
-                time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns() % 1000000)
-            )
-            folder.mkdir(parents=True)
+            if resume_id is not None:
+                folder = self.folder or latest_folder()
+                if not folder or folder.name != resume_id or not (options := saved_options(folder)):
+                    raise HTTPException(409, "Нет незавершённого забега.")
+            else:
+                folder = self.root / (
+                    time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns() % 1000000)
+                )
+                folder.mkdir(parents=True)
             self.folder = folder
             self.status = "checking"
             self.error = None
             self.options = options
-            Thread(target=self._worker, args=(folder, options), daemon=True).start()
+            Thread(target=self._worker, args=(folder, options),
+                   kwargs={"resume": resume_id is not None}, daemon=True).start()
 
-    def _worker(self, folder, options):
+    def _worker(self, folder, options, *, resume=False):
         run = None
         error = None
         try:
             check_login()
             check_ocr()
             phone = Phone()
-            check_phone(phone, options.level)
+            if not resume and not options.join:
+                check_phone(phone, options.level)
             with self.lock:
                 if self.status == "stopping":
                     return
@@ -101,7 +109,19 @@ class Controller:
                 mode=options.mode,
                 level=options.level,
                 phone=phone,
+                join=options.join and not resume,
             )
+            if resume:
+                menu = entry_screen(phone.frame(), options.level)
+                if run.series.phase == "playing" and menu:
+                    raise RuntimeError("Открой прерванный забег на телефоне.")
+                if run.series.phase == "returning" and not menu:
+                    raise RuntimeError("Открой меню после завершённого забега.")
+                with self.lock:
+                    if self.status == "stopping":
+                        return
+                    for flag in ("stop", "pause"):
+                        (folder / flag).unlink(missing_ok=True)
             run.play()
         except Exception as exc:
             log_failure(folder, "play" if run else "startup", exc)
@@ -176,6 +196,24 @@ def latest_folder():
     return latest.parent if latest else None
 
 
+def saved_options(folder):
+    uri = (folder / "run.db").resolve().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            row = db.execute("""
+                SELECT mode,level,requested,EXISTS(SELECT 1 FROM log WHERE action='join')
+                FROM settings CROSS JOIN launches
+                WHERE (SELECT action FROM log WHERE action IN
+                    ('home','join','victory','defeat','done') ORDER BY rowid DESC LIMIT 1)
+                    IN ('join','home','victory','defeat')
+                ORDER BY launches.ts DESC LIMIT 1
+            """).fetchone()
+            if row:
+                return Options(mode=row[0], level=row[1], runs=row[2], join=bool(row[3]))
+    except (sqlite3.Error, ValueError):
+        return None
+
+
 @app.get("/")
 def index():
     return FileResponse(
@@ -189,13 +227,25 @@ def modes():
     return {name: asdict(mode) for name, mode in MODES.items()}
 
 
+@app.get("/analytics")
+def analytics(run: str = ""):
+    from run_analytics import summarize
+
+    # Windows launcher stores its journals in LocalAppData, CLI uses the checkout.
+    extra = None if is_portable() else Path(__file__).with_name("runs")
+    return summarize(control.root, run, extra=extra)
+
+
 @app.get("/state")
 def state():
     data, folder = control.snapshot()
+    data["can_join"] = True
     folder = folder or latest_folder()
     data.update(history=[], frame=None, stats=None, run=folder.name if folder else None)
     if not folder or not (folder / "run.db").exists():
         return data
+    if not data["active"]:
+        data["saved"] = saved_options(folder)
     uri = (folder / "run.db").resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         tables = {
@@ -207,7 +257,7 @@ def state():
                 "SELECT requested FROM launches ORDER BY ts DESC LIMIT 1"
             ).fetchone()
             starts = db.execute(
-                "SELECT count(*) FROM log WHERE action='home'"
+                "SELECT count(*) FROM log WHERE action IN ('home','join')"
             ).fetchone()[0]
             calls = db.execute("SELECT count(*) FROM calls").fetchone()[0]
             if launch:
@@ -236,6 +286,13 @@ def frame():
 def start(options: Options, request: Request):
     validate_origin(request)
     control.start(options)
+    return {"ok": True}
+
+
+@app.post("/resume/{run_id}")
+def resume(run_id: str, request: Request):
+    validate_origin(request)
+    control.start(None, resume_id=run_id)
     return {"ok": True}
 
 

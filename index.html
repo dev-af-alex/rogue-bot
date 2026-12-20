@@ -77,6 +77,23 @@ a{color:var(--mint);text-underline-offset:3px}
 #setupFoot button{color:var(--soft);border:none;background:none;padding:0}
 #finish{width:auto;padding:12px 22px}
 @media(max-width:630px){.step{grid-template-columns:30px 1fr;gap:10px}.step button{grid-column:2;justify-self:start}#wizard{margin-top:0}#finish{padding:12px}.row{flex-wrap:wrap}.step span{width:30px;height:30px}#status{max-width:130px}#settings{padding:7px}.brand{gap:6px}header{gap:5px}}
+#analytics{margin-top:24px;min-width:0}
+#analytics .row{flex-wrap:wrap}
+#scope{font:inherit;background:#101319;color:inherit;padding:9px;border:1px solid #424953;border-radius:9px;max-width:100%}
+#insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
+#analytics summary{cursor:pointer;font-weight:650;padding:14px 0}
+#analytics details{border-top:1px solid var(--line)}
+#analytics .scroll{overflow:auto;max-height:350px;margin:12px 0 20px}
+#analytics table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+#analytics th,#analytics td{text-align:right;padding:10px;white-space:nowrap;border-bottom:1px solid var(--line)}
+#analytics th{position:sticky;top:0;background:#222933;color:var(--soft);font-size:13px}
+#analytics tr>:first-child{text-align:left}
+#analytics .build{white-space:normal;text-align:left;min-width:235px;max-width:400px;overflow-wrap:anywhere}
+#analytics .good{color:var(--mint)}
+#analytics .bad{color:#ffa798}
+#analytics h3{margin:18px 0 6px;font-size:15px}
+#analytics .barCell{background:linear-gradient(90deg,#78e7c124 var(--share),transparent 0)}
+#game[hidden]+#analytics{display:none}
 </style>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true">
 <symbol id="star" viewBox="0 0 48 48"><path d="M24 3 31 16 46 19 35 30 37 45 24 38 11 45 13 30 2 19 17 16Z" fill="currentColor"/><path d="M24 3V25L2 19 17 16ZM24 25 37 45 35 30 46 19Z" fill="#fff" opacity=".42"/><path d="M24 25 11 45 24 38 37 45Z" fill="#9d5406" opacity=".35"/></symbol>
@@ -111,16 +128,35 @@ a{color:var(--mint);text-underline-offset:3px}
 <label id="levelField">Глава<input id="level" type="number" min="1" max="999" value="82" required></label>
 <label>Забеги<input id="runs" type="number" min="1" max="999" value="1" required></label>
 </div>
+<label id="joinField" hidden style="display:block;margin:14px 0"><input type="checkbox" id="join" style="display:inline;width:18px;min-height:18px;vertical-align:middle;accent-color:var(--mint)"> Забег уже идёт</label>
 <div class="row total"><span>Расход за серию</span><span id="total"></span></div>
+<button id="resume" type="button" hidden style="width:100%;margin-bottom:10px"></button>
 <button id="start" class="primary" type="submit" disabled>Запустить серию</button>
 <div id="controls" class="inline" hidden><button type="button" id="pause">Пауза</button><button type="button" id="stop">Остановить</button></div>
 <p id="error" role="alert" hidden></p>
 <p id="help">Открой Adventure на телефоне. Для распознавания незнакомых экранов бот использует Codex. Скрой уведомления перед запуском.</p>
 </form>
 <section><div class="phone"><div id="placeholder"><svg viewBox="0 0 50 50"><use href="#blade"/></svg>Здесь появится экран телефона</div><img id="phone" hidden alt="Последний кадр игры"></div><small id="caption">Ожидание запуска</small></section>
-<aside><h2 id="summary">Серия</h2><div class="metrics"><div><small>Запуски</small><strong id="starts">—</strong></div><div><small>Вызовы Codex</small><strong id="calls">—</strong></div></div>
+<aside><h2 id="summary">Серия</h2><div class="metrics"><div><small>Забеги</small><strong id="starts">—</strong></div><div><small>Вызовы Codex</small><strong id="calls">—</strong></div></div>
 <h2>Журнал действий</h2><div id="history"></div></aside>
 </div>
+<section class="panel" id="analytics">
+<div class="row"><h2>Аналитика забегов</h2><select id="scope" aria-label="Выбор серии или главы"><option value="">До 30 последних серий</option></select></div>
+<p class="hint" id="analysisStatus" role="status">Загрузка…</p>
+<div class="metrics" id="insights"></div>
+<details open><summary>Забеги и билды</summary>
+<small>Навыки по журналу в порядке получения, без утраченных. Время от старта до результата включает паузы.</small>
+<div class="scroll" id="attemptTable"></div></details>
+<details open><summary>Навыки и победы</summary>
+<small>Только завершённые забеги. Каждый навык учитывается один раз по итоговому билду. Сравнение зависит от главы и других навыков.</small>
+<div class="scroll" id="skillTable"></div></details>
+<details open><summary>Скорость бота</summary>
+<small>Время обработки в секундах, без пауз между кадрами. У 95% наблюдений время не превышает P95. Этапы входят в общее время кадра.</small>
+<div class="scroll" id="stageTable"></div>
+<h3>Экраны по времени обработки</h3><div class="scroll" id="screenTable"></div>
+<h3>Вызовы Codex по ответам</h3><small id="pending"></small><div class="scroll" id="modelTable"></div>
+</details>
+</section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -136,7 +172,10 @@ function selectMode(id){
 }
 function renderPrice(){
  const count=$('runs').valueAsNumber,price=modes[choice].energy;
- $('total').textContent=$('runs').validity.valid?(price*count)+' энергии':'—';
+ const join=$('join').checked;
+ $('total').textContent=$('runs').validity.valid?(price*(count-Number(join)))+' энергии':'—';
+ $('start').textContent=join?'Подключиться к забегу':'Запустить серию';
+ $('help').textContent=join?'Текущий забег считается первым. Укажи его режим. Для следующих стартов бот использует выбранные настройки. Навыки до подключения неизвестны.':'Открой Adventure на телефоне. Скрой уведомления перед запуском.';
  $('route').textContent=choice==='elite'?'Star Challenge → глава '+($('level').value||'…')+' → READY. Только ×3 награды за 15 энергии.':'Бот выберет обычный режим и запустит текущую главу Adventure.';
 }
 function drawOptions(){
@@ -151,7 +190,14 @@ function drawOptions(){
 function displayError(message){$('error').hidden=!message;$('error').textContent=message||''}
 function render(s){
  active=s.active;paused=s.paused;$('settings').disabled=active;
- if(active&&s.options){$('runs').value=s.options.runs;$('level').value=s.options.level;selectMode(s.options.mode)}
+ $('joinField').hidden=!s.can_join;
+ $('join').disabled=active||busy;
+ $('resume').hidden=active||!s.saved;
+ if(s.saved){
+  $('resume').textContent='Продолжить прежнюю серию · '+s.saved.mode+' · '+s.stats.starts+' / '+s.saved.runs;
+  $('resume').onclick=()=>command('/resume/'+encodeURIComponent(s.run));
+ }
+ if(active&&s.options){$('join').checked=!!s.options.join;$('runs').value=s.options.runs;$('level').value=s.options.level;selectMode(s.options.mode)}
  $('start').hidden=active;$('controls').hidden=!active;$('start').disabled=busy;
  $('pause').disabled=s.status!=='running'||busy;$('pause').textContent=paused?'Продолжить':'Пауза';$('stop').disabled=s.status==='stopping'||busy;
  for(const item of document.querySelectorAll('.choice,#runs,#level'))item.disabled=active||busy;
@@ -164,7 +210,7 @@ function render(s){
  if(frame!==s.frame){frame=s.frame;$('phone').hidden=!frame;$('placeholder').hidden=!!frame;if(frame)$('phone').src='/frame?v='+encodeURIComponent(frame)}
  const rows=s.history.filter(row=>row[2]).map(([ts,v,action])=>{
    const row=document.createElement('article'),time=document.createElement('time'),body=document.createElement('div'),detail=document.createElement('small');
-   time.textContent=ts;body.textContent=(labels[action]||action)+(action==='stat'?' '+v.stat:'');
+   time.textContent=ts;body.textContent=action==='join'?'Подключение к забегу':(labels[action]||action)+(action==='stat'?' '+v.stat:'');
    detail.textContent=v.skills?.filter(Boolean).join(' · ')||v.reason||'';
    if(action==='ready')detail.textContent=['Elite','глава '+v.level,v.map_name].filter(Boolean).join(' · ');
    if(action==='home')detail.textContent=v.cost?'Elite · '+v.cost+' энергии':v.chapter;
@@ -175,6 +221,69 @@ function render(s){
  $('history').replaceChildren(...rows);
  if(!rows.length)$('history').innerHTML='<small>Пока нет действий</small>';
 }
+const percent=(n,d)=>d?Math.round(100*n/d)+'%':'—';
+const duration=s=>s==null?'—':Math.floor(Math.round(s)/60)+' мин '+Math.round(s)%60+' с';
+const seconds=s=>s==null?'—':s.toFixed(2).replace('.',',');
+function element(tag,value,cls=''){
+ const node=document.createElement(tag);node.textContent=value;node.className=cls;return node;
+}
+function table(id,headers,rows,empty='Нет данных'){
+ const container=$(id);
+ if(!rows.length){container.replaceChildren(element('small',empty));return}
+ const grid=document.createElement('table'),head=grid.createTHead().insertRow(),body=grid.createTBody();
+ for(const name of headers)head.append(element('th',name));
+ for(const values of rows){
+  const row=body.insertRow();
+  for(const value of values)row.append(value instanceof Node?value:element('td',value));
+ }
+ container.replaceChildren(grid);
+}
+function speedTable(id,title,groups){
+ const names={capture:'Захват',local:'Локальный анализ',codex:'Codex',verify:'Проверка',total:'Весь кадр',stale:'Кадр изменился',unknown:'Не распознано'};
+ const rows=Object.entries(groups).sort((a,b)=>b[1].total-a[1].total);
+ table(id,[title,'Количество','Всего, с','Медиана, с','P95, с'],rows.map(([key,v])=>{
+  const total=element('td',seconds(v.total),'barCell');
+  total.style.setProperty('--share',percent(v.total,rows[0][1].total)||'0%');
+  return [names[key]||labels[key]||key,v.count,total,seconds(v.median),seconds(v.p95)];
+ }));
+}
+function drawAnalytics(a){
+ const scope=$('scope'),selected=scope.value;
+ const options=[new Option('До 30 последних серий',''),...a.chapters.map(c=>new Option(c,'chapter:'+c)),...a.series.map(s=>new Option('Серия '+s,s))];
+ if(!selected||options.some(o=>o.value===selected)){
+  if(document.activeElement!==scope){scope.replaceChildren(...options);scope.value=selected}
+ }else{scope.value='';return loadAnalytics()}
+ $('analysisStatus').textContent=(a.attempts.length?'По записям со стартом · обновлено '+new Date().toLocaleTimeString('ru'):'Пока нет записанных стартов')+(a.skipped?' · пропущено серий из-за ошибок чтения: '+a.skipped:'');
+ const metrics=[['Победы',a.wins+' / '+a.finished],['Доля побед',percent(a.wins,a.finished)],['Медиана забега',duration(a.duration?.median)],['P95 кадра',a.stages.total?seconds(a.stages.total.p95)+' с':'—'],['Время Codex',duration(a.attempts.reduce((sum,r)=>sum+r.codex,0))]];
+ $('insights').replaceChildren(...metrics.map(([label,value])=>{
+  const card=document.createElement('div');card.append(element('small',label),element('strong',value));return card;
+ }));
+ table('attemptTable',['Старт · №','Результат','Время','Билд','Кадры','P95, с','Codex · вызовы / с'],a.attempts.map(r=>{
+  const start=element('td',new Date(r.start*1000).toLocaleString('ru',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' · №'+r.number);
+  start.append(document.createElement('br'),element('small',r.chapter+(r.partial?' · с середины, вне сводки побед':'')));
+  const build=element('td',[...new Set(r.picks.filter(x=>r.skills.includes(x)))].join(' · ')||'—','build');
+  if(Object.keys(r.stats).length)build.append(document.createElement('br'),element('small',Object.entries(r.stats).map(([k,n])=>k+' ×'+n).join(' · ')));
+  return [start,element('td',labels[r.result]||'Без итога',r.result==='victory'?'good':r.result?'bad':''),duration(r.seconds),build,r.frames,seconds(r.p95),r.calls+' / '+seconds(r.codex)];
+ }));
+ table('skillTable',['Навык','Забеги','Победы','С навыком','Без навыка','Забеги без'],a.skills.map(s=>[s.name,s.count,s.wins,percent(s.wins,s.count),percent(a.wins-s.wins,a.finished-s.count),a.finished-s.count]),'Нужен завершённый забег с навыками');
+ speedTable('stageTable','Этап',a.stages);
+ speedTable('screenTable','Экран',a.screens);
+ $('pending').textContent='Вызовы без записанного ответа: '+a.pending;
+ speedTable('modelTable','Ответ',a.model);
+}
+let analysisRequest=0;
+async function loadAnalytics(){
+ if($('game').hidden)return;
+ const request=++analysisRequest;
+ try{
+  const response=await fetch('/analytics?run='+encodeURIComponent($('scope').value),{cache:'no-store'});
+  if(!response.ok)throw Error();
+  const data=await response.json();
+  if(request===analysisRequest)drawAnalytics(data);
+ }catch{if(request===analysisRequest)$('analysisStatus').textContent='Не удалось обновить аналитику. Повтор через 15 секунд.'}
+}
+$('scope').onchange=loadAnalytics;
+setInterval(loadAnalytics,15000);
 async function refresh(){
  try{const res=await fetch('/state',{cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(!busy)render(data)}
  catch{$('status').textContent='Нет связи с программой';$('start').disabled=true}
@@ -185,7 +294,8 @@ async function command(url,payload){
  catch(e){displayError(e.message);busy=false;return}
  busy=false;await refresh()
 }
-$('setup').onsubmit=e=>{e.preventDefault();if(!active)command('/start',{mode:choice,runs:$('runs').valueAsNumber,level:$('levelField').hidden?82:$('level').valueAsNumber})};
+$('join').onchange=renderPrice;
+$('setup').onsubmit=e=>{e.preventDefault();if(!active)command('/start',{mode:choice,runs:$('runs').valueAsNumber,level:$('levelField').hidden?82:$('level').valueAsNumber,...($('join').checked?{join:true}:{})})};
 $('pause').onclick=()=>command('/pause/'+!paused);
 $('stop').onclick=()=>command('/stop');
 $('level').oninput=$('runs').oninput=renderPrice;
@@ -193,7 +303,7 @@ let manualSetup=false,setupTimer,gameTimer,currentTask='';
 function openGame(portable){
  clearTimeout(setupTimer);
  $('wizard').hidden=true;$('game').hidden=false;$('settings').hidden=!portable;$('status').hidden=false;
- if(!gameTimer){refresh();gameTimer=setInterval(refresh,1800)}
+ if(!gameTimer){refresh();loadAnalytics();gameTimer=setInterval(refresh,1800)}
 }
 function drawSetup(s){
  if(!s.enabled||(!manualSetup&&!s.busy&&s.completed&&s.ready))return openGame(s.enabled);

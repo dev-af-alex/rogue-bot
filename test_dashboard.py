@@ -88,7 +88,7 @@ class DashboardTest(unittest.TestCase):
             controller = Controller(Path(d))
             controller._worker(Path(d), Options(mode="elite", level=82, runs=3))
             run.assert_called_once_with(
-                Path(d), True, 3, mode="elite", level=82, phone=phone.return_value
+                Path(d), True, 3, mode="elite", level=82, phone=phone.return_value, join=False
             )
             run.return_value.play.assert_called_once()
             run.return_value.close.assert_called_once()

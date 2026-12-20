@@ -114,9 +114,33 @@ def label(frame, box, threshold=0):
     return re.sub("[^A-Z0-9]", "", read(frame, box, threshold).upper())
 
 
+def footer_cross(frame):
+    """Find a cream X on a purple button below a seasonal offer."""
+    if not isinstance(frame, np.ndarray) or frame.shape[:2] != (2772, 1272):
+        return None
+    centers = np.arange(600, 670)
+    matches = np.ones(len(centers), dtype=bool)
+    for offsets, color, tolerance in (
+        ([(0, 0), (-8, -8), (8, -8), (-8, 8), (8, 8)], [195, 228, 255], 30),
+        ([(0, -10), (0, 10), (-10, 0), (10, 0), (-15, -15), (15, 14)], [69, 38, 50], 18),
+    ):
+        for dx, dy in offsets:
+            pixels = frame[4 * (centers + dy), 4 * (159 + dx)]
+            matches &= np.max(abs(pixels.astype(int) - color), axis=1) <= tolerance
+    hits = centers[matches]
+    if hits.size and hits[-1] - hits[0] <= 5:
+        return int(np.median(hits))
+    return None
+
+
 def event_notice(frame):
+    if y := footer_cross(frame):
+        return {"screen": "notice", "footer_y": y}
     # The dim footer fades in after the promotion. Never tap the Go Now button.
-    if label(frame, (95, 655, 223, 674), 25) == "TAPANYWHERETOCLOSE":
+    if (
+        label(frame, (95, 655, 223, 674), 25) == "TAPANYWHERETOCLOSE"
+        or label(frame, (125, 655, 194, 673), 25) == "TAPTOCLOSE"
+    ):
         return {"screen": "notice"}
     if read(frame, (44, 149, 274, 179)) == "Album Ending Soon!":
         return {"screen": "wait", "reason": "notice opening"}
@@ -156,7 +180,7 @@ def entry_action(view, series):
     if next_home is None:
         return None, None
     if screen == "notice":
-        return "close_notice", (159, 665)
+        return "close_notice", (159, view.get("footer_y", 665))
     finished = next_home == "done"
     if screen == "home":
         if finished:
