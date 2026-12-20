@@ -123,6 +123,14 @@ def shop_action(available, owned, stat, can_refresh):
 
 def vendor_side(left, right):
     """Avoid tripping and enemy initiative, then preserve HP and free revives."""
+    # When forced to pick between these two contracts, keep basic attacks.
+    penalties = [" ".join(s.lower().split()).rstrip(".") for s in (left, right)]
+    initiative = "enemies will always act first"
+    if set(penalties) == {
+        "50% chance to trip and take damage instead of basic attacking",
+        initiative,
+    }:
+        return "left" if penalties[0] == initiative else "right"
     choices = []
     for side, text in (("left", left), ("right", right)):
         words = re.findall(r"[a-z]+", text.lower())

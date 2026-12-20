@@ -26,6 +26,7 @@ class Options(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mode: str
     join: bool = False
+    local_only: bool = True
     runs: int = Field(default=1, ge=1, le=999)
     level: int = Field(default=82, ge=1, le=999)
 
@@ -65,7 +66,7 @@ class Controller:
     def active(self):
         return self.status in {"checking", "running", "stopping"}
 
-    def start(self, options, *, resume_id=None):
+    def start(self, options, *, resume_id=None, local_only=True):
         with self.lock:
             if self.active:
                 raise HTTPException(409, "Серия уже запущена.")
@@ -77,6 +78,7 @@ class Controller:
                 folder = self.folder or latest_folder()
                 if not folder or folder.name != resume_id or not (options := saved_options(folder)):
                     raise HTTPException(409, "Нет незавершённого забега.")
+                options.local_only = local_only
             else:
                 folder = self.root / (
                     time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns() % 1000000)
@@ -93,7 +95,8 @@ class Controller:
         run = None
         error = None
         try:
-            check_login()
+            if not options.local_only:
+                check_login()
             check_ocr()
             phone = Phone()
             if not resume and not options.join:
@@ -104,7 +107,7 @@ class Controller:
                 self.status = "running"
             run = Run(
                 folder,
-                True,
+                not options.local_only,
                 options.runs,
                 mode=options.mode,
                 level=options.level,
@@ -290,9 +293,9 @@ def start(options: Options, request: Request):
 
 
 @app.post("/resume/{run_id}")
-def resume(run_id: str, request: Request):
+def resume(run_id: str, request: Request, local_only: bool = True):
     validate_origin(request)
-    control.start(None, resume_id=run_id)
+    control.start(None, resume_id=run_id, local_only=local_only)
     return {"ok": True}
 
 

@@ -11,6 +11,24 @@ from dashboard import Controller, Options, validate_origin
 
 
 class DashboardTest(unittest.TestCase):
+    def test_local_default_on_start_and_resume(self):
+        for resume in (False, True):
+            with (
+                self.subTest(resume=resume),
+                tempfile.TemporaryDirectory() as d,
+                patch("dashboard.check_login") as login,
+                patch("dashboard.check_ocr"),
+                patch("dashboard.Phone"),
+                patch("dashboard.entry_screen", return_value=None if resume else {"screen": "home"}),
+                patch("dashboard.Run") as run,
+            ):
+                run.return_value.series.phase = "playing"
+                controller = Controller(Path(d))
+                controller._worker(Path(d), Options(mode="elite"), resume=resume)
+                login.assert_not_called()
+                self.assertIs(run.call_args.args[1], False)
+                run.return_value.play.assert_called_once()
+
     def test_failures_logged_before_journal_and_during_play(self):
         with (
             tempfile.TemporaryDirectory() as d,
@@ -25,7 +43,7 @@ class DashboardTest(unittest.TestCase):
             login.side_effect = [RuntimeError("Нет доступа"), None]
             run.return_value.play.side_effect = RuntimeError("No transition")
             for stage, reason in [("startup", "Нет доступа"), ("play", "No transition")]:
-                controller._worker(folder, Options(mode="adventure"))
+                controller._worker(folder, Options(mode="adventure", local_only=False))
                 self.assertEqual(controller.status, "error")
                 self.assertEqual(controller.error, reason)
                 log = (folder / "errors.log").read_text(encoding="utf-8")
@@ -86,7 +104,7 @@ class DashboardTest(unittest.TestCase):
             patch("dashboard.Run") as run,
         ):
             controller = Controller(Path(d))
-            controller._worker(Path(d), Options(mode="elite", level=82, runs=3))
+            controller._worker(Path(d), Options(mode="elite", level=82, runs=3, local_only=False))
             run.assert_called_once_with(
                 Path(d), True, 3, mode="elite", level=82, phone=phone.return_value, join=False
             )

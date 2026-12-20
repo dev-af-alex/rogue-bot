@@ -123,7 +123,7 @@ def decide(view, owned, *, prefer_shop=False):
     if screen == "dice" and 0 <= view["points"] <= 21:
         return "stand" if view["points"] >= 16 else "throw"
     if screen == "path" and view.get("shop_side") in ("left", "right"):
-        if prefer_shop:
+        if prefer_shop or view.get("alternative") in ("empty", "house"):
             return view["shop_side"]
         if isinstance(view.get("tokens"), int):
             return shop_or_camp(view["shop_side"], view["tokens"])
@@ -141,8 +141,8 @@ def decide(view, owned, *, prefer_shop=False):
     if screen == "shop":
         offers = ["" if name == "Trash" else name for name in offers]
     names = [canonical(name) if name else None for name in offers]
-    short_offer = screen == "skills" and view.get("settled") and len(names) in (1, 2)
-    if (len(names) != 3 and not short_offer) or any(
+    special_offer = screen == "skills" and view.get("settled") and len(names) in (1, 2, 4)
+    if (len(names) != 3 and not special_offer) or any(
         raw and not name for raw, name in zip(offers, names, strict=True)
     ):
         return None
@@ -175,7 +175,7 @@ def target(view, action):
     index = [canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":
         return 270, 355 + 89 * index
-    return 156, 305 + 83 * index
+    return 156, (280 if len(view["skills"]) == 4 else 305) + 83 * index
 
 
 def preview(frame):

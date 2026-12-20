@@ -129,12 +129,14 @@ a{color:var(--mint);text-underline-offset:3px}
 <label>Забеги<input id="runs" type="number" min="1" max="999" value="1" required></label>
 </div>
 <label id="joinField" hidden style="display:block;margin:14px 0"><input type="checkbox" id="join" style="display:inline;width:18px;min-height:18px;vertical-align:middle;accent-color:var(--mint)"> Забег уже идёт</label>
+<label style="display:block"><input type="checkbox" checked id="localOnly" style="display:inline;width:18px;min-height:18px;vertical-align:middle;accent-color:var(--mint)"> Без Codex</label>
+<small>При неясном экране бот повторит распознавание и остановится. Сними галочку, чтобы разрешить отправку кадров в Codex.</small>
 <div class="row total"><span>Расход за серию</span><span id="total"></span></div>
 <button id="resume" type="button" hidden style="width:100%;margin-bottom:10px"></button>
 <button id="start" class="primary" type="submit" disabled>Запустить серию</button>
 <div id="controls" class="inline" hidden><button type="button" id="pause">Пауза</button><button type="button" id="stop">Остановить</button></div>
 <p id="error" role="alert" hidden></p>
-<p id="help">Открой Adventure на телефоне. Для распознавания незнакомых экранов бот использует Codex. Скрой уведомления перед запуском.</p>
+<p id="help">Открой Adventure на телефоне. Скрой уведомления перед запуском.</p>
 </form>
 <section><div class="phone"><div id="placeholder"><svg viewBox="0 0 50 50"><use href="#blade"/></svg>Здесь появится экран телефона</div><img id="phone" hidden alt="Последний кадр игры"></div><small id="caption">Ожидание запуска</small></section>
 <aside><h2 id="summary">Серия</h2><div class="metrics"><div><small>Забеги</small><strong id="starts">—</strong></div><div><small>Вызовы Codex</small><strong id="calls">—</strong></div></div>
@@ -192,10 +194,12 @@ function render(s){
  active=s.active;paused=s.paused;$('settings').disabled=active;
  $('joinField').hidden=!s.can_join;
  $('join').disabled=active||busy;
+ $('localOnly').disabled=active||busy;
+ if(active&&s.options)$('localOnly').checked=!!s.options.local_only;
  $('resume').hidden=active||!s.saved;
  if(s.saved){
   $('resume').textContent='Продолжить прежнюю серию · '+s.saved.mode+' · '+s.stats.starts+' / '+s.saved.runs;
-  $('resume').onclick=()=>command('/resume/'+encodeURIComponent(s.run));
+  $('resume').onclick=()=>command('/resume/'+encodeURIComponent(s.run)+'?local_only='+$('localOnly').checked);
  }
  if(active&&s.options){$('join').checked=!!s.options.join;$('runs').value=s.options.runs;$('level').value=s.options.level;selectMode(s.options.mode)}
  $('start').hidden=active;$('controls').hidden=!active;$('start').disabled=busy;
@@ -295,7 +299,7 @@ async function command(url,payload){
  busy=false;await refresh()
 }
 $('join').onchange=renderPrice;
-$('setup').onsubmit=e=>{e.preventDefault();if(!active)command('/start',{mode:choice,runs:$('runs').valueAsNumber,level:$('levelField').hidden?82:$('level').valueAsNumber,...($('join').checked?{join:true}:{})})};
+$('setup').onsubmit=e=>{e.preventDefault();if(!active)command('/start',{mode:choice,local_only:$('localOnly').checked,runs:$('runs').valueAsNumber,level:$('levelField').hidden?82:$('level').valueAsNumber,...($('join').checked?{join:true}:{})})};
 $('pause').onclick=()=>command('/pause/'+!paused);
 $('stop').onclick=()=>command('/stop');
 $('level').oninput=$('runs').oninput=renderPrice;

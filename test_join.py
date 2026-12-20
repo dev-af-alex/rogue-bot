@@ -27,6 +27,19 @@ class JoinTest(unittest.TestCase):
             Run(self.folder, False, join=True, phone=self.phone)
         self.phone.tap.assert_not_called()
 
+    def test_unknown_frames_do_not_contact_codex(self):
+        with (
+            closing(Run(self.folder, False, phone=self.phone, join=True)) as run,
+            patch("bot.local", return_value=None),
+            patch("bot.inspect_game") as model,
+        ):
+            run.snap = None
+            for _ in range(6):
+                view = run.recognize(self.phone.frame())
+            self.assertEqual(view["screen"], "unknown")
+            model.assert_not_called()
+            self.assertEqual(run.db.execute("SELECT count(*) FROM calls").fetchone()[0], 0)
+
     def test_attach_restore_and_finish_without_new_start(self):
         with closing(Run(self.folder, False, phone=self.phone, join=True)) as run:
             self.assertEqual(run.series.phase, "playing")

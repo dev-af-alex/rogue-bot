@@ -8,7 +8,26 @@ import vision
 from bot import Run, Series, plan
 
 
+class PowerUpTest(unittest.TestCase):
+    def test_four_upgrades_require_stable_cards(self):
+        from bot import decide, settled_offer, target
+
+        cards = ["Affliction Affection", "Corrosion", "Energetic", "Ultimate Poison"]
+        self.assertIsNone(decide({"screen": "skills", "skills": cards}, set()))
+        view = settled_offer({"screen": "settling", "cards": cards}, cards)
+        self.assertEqual(decide(view, {"Ultimate Poison"}), "Corrosion")
+        self.assertEqual(target(view, cards[0]), (156, 280))
+        self.assertEqual(target(view, cards[-1]), (156, 529))
+
+
 class VendorTest(unittest.TestCase):
+    def test_forced_pair_preserves_basic_attacks_in_either_order(self):
+        trip = "50% chance to trip and take damage instead of Basic Attacking"
+        initiative = "Enemies will always act first"
+        self.assertEqual(strategy.vendor_side(trip, initiative), "right")
+        self.assertEqual(strategy.vendor_side(initiative + ".", trip), "left")
+        self.assertIsNone(strategy.vendor_side(trip, "Enemies act first"))
+
     def test_either_side_can_have_a_dangerous_curse(self):
         for curse in (
             "50% chance to trip when attacking.",
@@ -57,6 +76,61 @@ class VendorTest(unittest.TestCase):
 
 
 class LocalRecognitionTest(unittest.TestCase):
+    def test_path_retries_merged_digits_before_choosing_camp(self):
+        for balance, side in [("88", "right"), ("190", "left"), ("8?", None)]:
+            with self.subTest(balance=balance), patch(
+                "vision.read", side_effect=["PathA", "Path B", "", balance]
+            ) as read:
+                view = vision.read_path(None, ["shop", "camp"], False)
+                read.assert_called_with(None, (24, 71, 69, 92), 225)
+                if side is None:
+                    self.assertIsNone(view)
+                else:
+                    self.assertEqual(view["tokens"], int(balance))
+                    self.assertEqual(plan(view, Series(1, phase="playing"), set(), None)[0], side)
+
+    def test_house_is_not_a_second_shop(self):
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        vision.crop(frame, (74, 523, 126, 573))[:] = (20, 120, 200)
+        vision.crop(frame, (200, 512, 238, 555))[:] = (54, 90, 189)
+        with patch("vision.read", side_effect=["PathA", "Path B"]):
+            view = vision.shop_path(frame)
+        self.assertEqual(view["alternative"], "house")
+        self.assertEqual(plan(view, Series(1, phase="playing"), set(), frame)[0], "left")
+
+    def test_atlantis_shop_opposite_removed_camp(self):
+        for shop, empty, side in [(100, 219, "left"), (219, 100, "right")]:
+            frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+            vision.crop(frame, (shop-26, 523, shop+26, 573))[:] = (20, 120, 200)
+            self.assertIsNone(vision.shop_path(frame))
+            vision.crop(frame, (empty-26, 535, empty+26, 585))[:] = (194, 203, 139)
+            with patch("vision.read", side_effect=["Path A", "Path B"]):
+                view = vision.shop_path(frame)
+            self.assertEqual(view["alternative"], "empty")
+            self.assertEqual(plan(view, Series(1, phase="playing"), set(), frame)[0], side)
+            with patch("vision.read", return_value=""):
+                self.assertIsNone(vision.shop_path(frame))
+
+    def test_black_market_requires_both_awning_and_flask(self):
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        patch_area = vision.crop(frame, (193, 523, 245, 573))
+        patch_area[:80] = (85, 85, 81)
+        self.assertIsNone(vision.path_icon(frame, 219))
+        patch_area[110:145, 80:115] = (180, 160, 45)
+        self.assertEqual(vision.path_icon(frame, 219), "shop")
+
+    def test_red_skill_during_auto_combat_does_not_hide_roll(self):
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        badge = vision.crop(frame, (15, 646, 68, 672))
+        badge[:] = (70, 45, 55)
+        badge[:20] = (155, 210, 230)
+        die = vision.crop(frame, (127, 574, 184, 617))
+        die[:50] = (40, 50, 230)
+        self.assertTrue(vision.automatic_play(frame))
+        die[:] = (40, 50, 230)
+        die[:35] = (210, 230, 250)
+        self.assertFalse(vision.automatic_play(frame))
+
     def test_chest_requires_same_prompt_before_tapping(self):
         run = Run.__new__(Run)
         run.phone = Mock()
@@ -119,6 +193,10 @@ class LocalRecognitionTest(unittest.TestCase):
 
     def test_confirmed_card_outcomes(self):
         cases = [
+            ("a moment to rest", "Rest", "Eat", "Restore 100% HP",
+             "Improve 2 Existing Skills", "right"),
+            ("generous fairy's new blessing", "Special Blessing", "Regular Blessing",
+             "Replace oe Cleave witha Random Skill of the same Rarity", "Upgradea Skill", "right"),
             ("the boiling springs", "Enter Hot Spring", "Leave",
              "Gain +5% Max HP Take -8% HP Damage", "Walk Away", "right"),
             ("another deal with the devil", "Sign", "Leave",

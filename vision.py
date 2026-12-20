@@ -160,6 +160,10 @@ def automatic_play(frame):
     # Combat damage can briefly resemble the die in a full-resolution frame.
     if red.mean() >= 0.42 or dice_state(frame) == "roll":
         return False
+    # A red skill icon can cover the upper half of the die region.
+    # During combat the strip below the icon is dark, unlike the die base.
+    if crop(frame, (130, 610, 181, 634))[:, :, 2].mean() < 45:
+        return True
     b, g, r = cv2.split(crop(resample(frame), (127, 574, 184, 617)))
     return ((r > 190) & (g < 120) & (b < 100)).mean() <= 0.24
 
@@ -218,10 +222,10 @@ def resample(frame):
 SKILL_ROWS = (266, 349, 432)
 
 
-def skill_names(frame):
+def skill_names(frame, rows=SKILL_ROWS):
     return [
         canonical(read(frame, (89, y, 285, y + 20), 185, green=True))
-        for y in SKILL_ROWS
+        for y in rows
     ]
 
 
@@ -250,6 +254,15 @@ def path_icon(frame, x):
     roof = ((r > 140) & (g > 65) & (g < 190) & (b < 70)).mean()
     flame = ((g > 195) & (r < 80) & (b > 80)).mean()
     if roof > 0.15 and flame < 0.03:
+        # The house has red tiles above the height of the shop awning.
+        top = crop(frame, (x - 19, 512, x + 19, 534)).astype(int)
+        if (np.max(abs(top - [54, 90, 189]), axis=2) < 19).mean() > 0.5:
+            return "house"
+        return "shop"
+    # Black Market has a charcoal awning and a cyan flask, not an orange roof.
+    awning = ((b > 75) & (b < 95) & (g > 75) & (g < 95) & (r > 71) & (r < 91))
+    flask = (b > 110) & (g > 110) & (r < 80)
+    if awning.mean() > 0.22 and 0.01 < flask.mean() < 0.08:
         return "shop"
     if flame > 0.10 and roof < 0.07:
         return "camp"
@@ -258,6 +271,16 @@ def path_icon(frame, x):
 
 def shop_path(frame, *, prefer_shop=False):
     icons = [path_icon(frame, x) for x in (100, 219)]
+    if "house" in icons and "shop" in icons:
+        prefer_shop = True
+    # After "All campfires are removed" the Atlantis fork has a bare tile.
+    # Do not treat every unreadable card as an empty alternative.
+    if not prefer_shop and icons.count("shop") == 1 and None in icons:
+        x = (100, 219)[icons.index(None)]
+        tile = crop(frame, (x - 26, 535, x + 26, 585)).astype(int)
+        if (np.max(abs(tile - [194, 203, 139]), axis=2) < 20).mean() > 0.65:
+            icons[icons.index(None)] = "empty"
+            prefer_shop = True
     if icons.count("shop") != 1 or (not prefer_shop and "camp" not in icons):
         # Two purple Path labels can survive a missed icon on animated frames.
         if all(
@@ -278,14 +301,22 @@ def shop_path(frame, *, prefer_shop=False):
 
 def read_path(frame, icons, prefer_shop):
     if (
-        read(frame, (57, 606, 142, 631)) != "Path A"
-        or read(frame, (176, 606, 262, 631)) != "Path B"
+        read(frame, (57, 606, 142, 631)).replace(" ", "") != "PathA"
+        or read(frame, (176, 606, 262, 631)).replace(" ", "") != "PathB"
     ):
         return None
     view = {"screen": "path", "shop_side": "left" if icons[0] == "shop" else "right"}
+    if "empty" in icons:
+        return {**view, "alternative": "empty"}
+    if "house" in icons:
+        return {**view, "alternative": "house"}
     if prefer_shop:
         return view
-    tokens = read(frame, (24, 71, 69, 92))
+    # Touching digits (notably 88) can merge at the default threshold.
+    balance = (24, 71, 69, 92)
+    tokens = read(frame, balance)
+    if not tokens.isdecimal():
+        tokens = read(frame, balance, 225)
     return dict(view, tokens=int(tokens)) if tokens.isdecimal() else None
 
 
@@ -405,7 +436,14 @@ def card_event(frame, title):
     a = words((40, 601, 162, 686))
     b = words((164, 601, 292, 686))
     side = None
-    if title == "the magical book":
+    if title == "a moment to rest":
+        if (
+            (left, right) == ("rest", "eat")
+            and a == "restore 100% hp"
+            and b == "improve 2 existing skills"
+        ):
+            side = "right"
+    elif title == "the magical book":
         if (
             (left, right) == ("read", "work out instead")
             and a.startswith("learn ")
@@ -454,7 +492,7 @@ def card_event(frame, title):
         if (
             (left, right) == ("special blessing", "regular blessing")
             and a.startswith("replace ")
-            and a.endswith("with a random skill of the same rarity")
+            and a.replace(" ", "").endswith("witharandomskillofthesamerarity")
             and b.replace(" ", "") == "upgradeaskill"
         ):
             side = "right"
@@ -507,6 +545,7 @@ def card_event(frame, title):
 
 
 CARD_EVENTS = {
+    "a moment to rest",
     "the magical book",
     "the boiling springs",
     "another deal with the devil",
@@ -742,6 +781,11 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     header = read(frame, (70, 197, 245, 232)).upper()
     if "LEVEL" in header or "POWER" in header:
         return skill_offer(frame, header, retry_owned)
+    if read(frame, (50, 145, 264, 180)).upper() == "POWER UP!":
+        names = skill_names(frame, (241, 324, 407, 490))
+        if all(names):
+            return {"screen": "settling", "cards": names}
+        return {"screen": "settling"}
     title = read(frame, (4, 360, 315, 395)).lower()
     # Event card background. Retry small header text at the same scale as replay.
     if (
