@@ -27,16 +27,15 @@ jobs:
         id: ocr
         with:
           path: build/ocr
-          key: windows-x64-ocr-${{ hashFiles('build-ocr.ps1') }}
+          key: windows-x64-ocr-${{ hashFiles('packaging/build-ocr.ps1') }}
       - name: Compile Tesseract CLI and shared library
         if: steps.ocr.outputs.cache-hit != 'true'
         shell: pwsh
-        run: ./build-ocr.ps1
+        run: ./packaging/build-ocr.ps1
       - name: Install dependencies and build
         shell: cmd
         run: |
-          python -m venv .venv || exit /b 1
-          .venv\Scripts\python.exe -m pip install -r requirements.txt || exit /b 1
+          python -m pip install uv==0.14.0 || exit /b 1
           call Build.cmd --ci || exit /b 1
       - name: Verify the shipped ZIP on a fresh Windows profile
         shell: pwsh
@@ -87,6 +86,6 @@ jobs:
           sha256sum --check "$zip.sha256"
           gh release create "$GITHUB_REF_NAME" --verify-tag "$zip" "$zip.sha256" \
             --title "Rogue Bot ${GITHUB_REF_NAME} · Windows Portable" \
-            --notes "Скачай **$zip**, распакуй целиком и запусти **RogueBot.exe**. Встроены Codex CLI, Tesseract OCR и английская модель. При необходимости мастер скачает ADB с сайта Google после принятия условий. Войди через ChatGPT, подключи телефон с USB-отладкой и подтверди доверие к ПК.
+            --notes "Скачай **$zip**, распакуй целиком и запусти **RogueBot.exe**. Встроены Codex CLI, Tesseract OCR и английская модель. При необходимости мастер скачает ADB с сайта Google после принятия условий. Вход в ChatGPT нужен только для Codex. Подключи телефон с USB-отладкой и подтверди доверие к ПК.
 
           Windows x64 · английский интерфейс Rogue Legend · экран 1272×2772. [Инструкция](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/WINDOWS.md) · [Проверенная сборка](https://github.com/$GH_REPO/actions/runs/$run)"

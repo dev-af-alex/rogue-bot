@@ -1,0 +1,177 @@
+"""Loopback HTTP boundary for the local dashboard."""
+
+import sqlite3
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from pathlib import Path
+
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from rogue_bot.adapters.storage.history import latest_folder, recent, saved_options
+from rogue_bot.application.controller import Controller, SessionConflict
+from rogue_bot.bootstrap.config import Options, Retention, defaults, series_root
+from rogue_bot.domain.modes import MODES
+from rogue_bot.interfaces import live
+
+router = APIRouter()
+
+
+def validate_origin(request):
+    if request.headers.get("origin") != str(request.base_url).rstrip("/"):
+        raise HTTPException(403)
+
+
+@router.get("/")
+def index():
+    return FileResponse(
+        Path(__file__).with_name("index.html"),
+        headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
+    )
+
+
+@router.get("/modes")
+def modes():
+    return {name: asdict(mode) for name, mode in MODES.items()}
+
+
+@router.get("/analytics")
+def analytics(request: Request, run: str = ""):
+    from rogue_bot.application.analytics import summarize
+
+    return summarize(request.app.state.control.root, run)
+
+
+@router.get("/state")
+def state(request: Request):
+    control = request.app.state.control
+    data, folder = control.snapshot()
+    data["can_join"] = True
+    folder = folder or latest_folder(control.root)
+    data.update(history=[], frame=None, stats=None, run=folder.name if folder else None)
+    if not folder or not (folder / "run.db").exists():
+        return data
+    if not data["active"]:
+        data["saved"] = saved_options(folder)
+    try:
+        data.update(recent(folder))
+    except sqlite3.Error, ValueError:
+        data["saved"] = None
+        if not data["active"]:
+            data["error"] = data.get("error") or "Не удалось прочитать журнал серии."
+    return data
+
+
+@router.post("/live")
+async def video(request: Request):
+    validate_origin(request)
+    if live.viewer.locked():
+        raise HTTPException(409, "Трансляция уже открыта в другой вкладке.")
+    return live.response()
+
+
+@router.post("/start")
+def start(options: Options, request: Request):
+    validate_origin(request)
+    request.app.state.control.start(options)
+    return {"ok": True}
+
+
+@router.post("/resume/{run_id}")
+def resume(
+    run_id: str,
+    request: Request,
+    local_only: bool = True,
+    frames: Retention | None = None,
+    context_seconds: int | None = Query(None, ge=1, le=60),
+):
+    validate_origin(request)
+    request.app.state.control.start(
+        None,
+        resume_id=run_id,
+        local_only=local_only,
+        frames=frames,
+        context_seconds=context_seconds,
+    )
+    return {"ok": True}
+
+
+@router.post("/pause/{paused}")
+def pause(paused: bool, request: Request):
+    validate_origin(request)
+    request.app.state.control.pause(paused)
+    return {"paused": paused}
+
+
+@router.post("/stop")
+def stop(request: Request):
+    validate_origin(request)
+    request.app.state.control.stop()
+    return {"ok": True}
+
+
+@router.get("/setup")
+def setup_state(request: Request):
+    control = request.app.state.control
+    return control.wizard.snapshot() if control.wizard else {"enabled": False}
+
+
+@router.post("/setup/{action}")
+def setup_action(action: str, request: Request):
+    validate_origin(request)
+    control = request.app.state.control
+    with control.lock:
+        if not control.wizard or action not in {
+            "check",
+            "login",
+            "adb",
+            "finish",
+            "update",
+        }:
+            raise HTTPException(404)
+        if control.active:
+            raise HTTPException(409, "Дождись завершения забега.")
+        try:
+            if action == "finish":
+                control.wizard.finish()
+            else:
+                control.wizard.begin(action)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    return setup_state(request)
+
+
+@router.get("/defaults")
+def panel_defaults():
+    return defaults().model_dump(include={"level", "runs", "frames", "context_seconds"})
+
+
+def create_app(controller=None):
+    control = controller or Controller(series_root())
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if control.wizard:
+            control.wizard.begin("check")
+        try:
+            yield
+        finally:
+            control.stop()
+            if control.thread:
+                control.thread.join(timeout=5)
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.control = control
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.exception_handler(SessionConflict)
+    async def conflict(request, exc):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    app.include_router(router)
+    app.mount(
+        "/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static"
+    )
+    return app

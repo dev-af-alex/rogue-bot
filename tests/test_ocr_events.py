@@ -1,0 +1,223 @@
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+from rogue_bot.adapters.device.capture import FrameBuffer, VideoFrame
+from rogue_bot.adapters.device.phone import Phone, visual_change
+from rogue_bot.adapters.vision import ocr
+from rogue_bot.adapters.vision import screens as vision
+from rogue_bot.application.session import UNKNOWN_SECONDS, Run
+
+
+class OCRTest(unittest.TestCase):
+    def setUp(self):
+        self.frame = np.zeros((2772, 1272, 3), np.uint8)
+        self.enterContext(patch.object(ocr._worker, "cache", {}, create=True))
+        ocr.reset_ocr_stats()
+
+    def test_dark_reward_requires_received_header_and_claim_prompt(self):
+        for prompt, header, screen in [
+            ("Tap anywhere to claim", "You Received", "dismiss"),
+            ("Tap anywhere to claim", "You Forgot", "wait"),
+            ("Tap anywhere to claim", "Loading", "wait"),
+            ("", "You Received", "wait"),
+        ]:
+            with (
+                self.subTest(prompt=prompt, header=header),
+                patch(
+                    "rogue_bot.adapters.vision.screens.read",
+                    side_effect=[prompt, header, "", ""],
+                ),
+            ):
+                self.assertEqual(vision.local(self.frame)["screen"], screen)
+
+    def test_exact_cache_and_fresh_prices(self):
+        with patch(
+            "rogue_bot.adapters.vision.ocr.recognize_mask", return_value="name"
+        ) as engine:
+            box = (85, 307, 290, 328)
+            ocr.read(self.frame, box)
+            ocr.read(self.frame, box)
+            self.frame[307 * 4, 85 * 4] = 255
+            ocr.read(self.frame, box)
+            ocr.read(self.frame, box, multiline=True)
+            for _ in range(2):
+                ocr.read(self.frame, (190, 653, 225, 676))
+            self.assertEqual(engine.call_count, 5)
+            self.assertEqual(ocr.ocr_stats()["hits"], 1)
+
+    def test_cache_size_limit(self):
+        with patch("rogue_bot.adapters.vision.ocr.recognize_mask", return_value=""):
+            for n in range(140):
+                self.frame[307 * 4, 85 * 4 + n] = 255
+                ocr.read(self.frame, (85, 307, 290, 328))
+        self.assertEqual(len(ocr._worker.cache), 128)
+
+    def test_stat_requires_exact_short_label(self):
+        with (
+            patch(
+                "rogue_bot.adapters.vision.screens.enabled",
+                side_effect=[False, False, False, True],
+            ),
+            patch(
+                "rogue_bot.adapters.vision.screens.read",
+                side_effect=["| per J", "DEF", "FREE", "", "123"],
+            ),
+        ):
+            self.assertEqual(vision.shop(self.frame)["stat"], "DEF")
+        with (
+            patch(
+                "rogue_bot.adapters.vision.screens.enabled",
+                side_effect=[False, False, False, True],
+            ),
+            patch("rogue_bot.adapters.vision.screens.read", side_effect=["| per J", "DE?"]),
+        ):
+            self.assertIsNone(vision.shop(self.frame))
+
+    def test_trash_border_needs_confirmation_and_empty_other_slots(self):
+        self.frame[303 * 4 : 329 * 4] = 200
+        with (
+            patch("rogue_bot.adapters.vision.screens.skill_names", return_value=[None] * 3),
+            patch(
+                "rogue_bot.adapters.vision.screens.read",
+                side_effect=["Trash |", "Trash", "Trash |", "Trask"],
+            ),
+        ):
+            self.assertEqual(vision.skill_offer(self.frame, "POWER UP!")["cards"], ["Trash"])
+            self.assertNotIn("cards", vision.skill_offer(self.frame, "POWER UP!"))
+
+    def test_herb_rechecks_missing_label_without_relaxing_outcomes(self):
+        title = "the mysterious herb"
+        outcome = "Replace a random skill with another skill of a higher rarity"
+        labels = ["Make Tea", "", "Upgradea Random Skill", outcome, "Eat It"]
+        with patch("rogue_bot.adapters.vision.screens.read", side_effect=labels):
+            self.assertEqual(vision.card_event(None, title)["side"], "left")
+        with patch("rogue_bot.adapters.vision.screens.read", side_effect=labels[:-1] + ["Pay"]):
+            self.assertIsNone(vision.card_event(None, title))
+        with patch(
+            "rogue_bot.adapters.vision.screens.read",
+            side_effect=labels[:3] + ["Lose HP", "Eat It"],
+        ):
+            self.assertIsNone(vision.card_event(None, title))
+
+    def test_color_probes_alone_never_select_a_skill(self):
+        self.frame[213 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
+        with (
+            patch("rogue_bot.adapters.vision.screens.read", return_value="BUY"),
+            patch("rogue_bot.adapters.vision.screens.skill_offer") as offer,
+        ):
+            self.assertIsNone(vision.quick_dialog(self.frame, None))
+            offer.assert_not_called()
+
+
+class EventLoopTest(unittest.TestCase):
+    def setUp(self):
+        self.image = np.zeros((2772, 1272, 3), np.uint8)
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch("rogue_bot.application.session.lock_phone"))
+        self.phone = Mock()
+        self.phone.frame.return_value = self.image
+        self.run = self.enterContext(closing(Run(self.path, False, phone=self.phone)))
+        self.run.series.phase = "playing"
+
+    def test_post_input_waits_for_stable_change(self):
+        before = VideoFrame(self.image, 1, 1, 1)
+        after = self.image.copy()
+        after[360:440, 340:460] = 255
+        self.assertFalse(visual_change(self.image, after))
+        self.assertTrue(visual_change(self.image, after, (100, 100)))
+        p = Phone.__new__(Phone)
+        p.source = Mock()
+        p.before_input = before
+        p.after_input = 1.15
+        p.source.frames.wait_update.side_effect = [
+            VideoFrame(after, 2, 1.2, 1),
+            VideoFrame(after, 3, 1.25, 1),
+        ]
+        with patch("rogue_bot.adapters.device.phone.time.monotonic", return_value=1):
+            p.wait_for_update((100, 100), False, 0)
+        calls = p.source.frames.wait_update.call_args_list
+        self.assertEqual([x.args[0] for x in calls], [1.15, 1.2])
+
+    def test_static_timeout_and_disconnection(self):
+        frames = FrameBuffer()
+        self.assertIsNone(frames.wait_update(0, 0))
+        frames.reset("lost")
+        with self.assertRaisesRegex(RuntimeError, "lost"):
+            frames.wait_update(0, 0)
+
+    def test_miner_waits_for_reward_animation_and_rechecks_cell(self):
+        self.run.clock = Mock(return_value=100)
+        self.run.last_action = 99
+        self.run.previous = ("dismiss", None, {"screen": "dismiss"})
+        view = {"screen": "miner", "picks": 6, "cell": [6, 3]}
+        with (
+            patch("rogue_bot.application.session.local", return_value=view),
+            patch(
+                "rogue_bot.adapters.vision.verification.treasure_miner", return_value=view
+            ) as verify,
+        ):
+            self.run.step()
+            self.phone.tap.assert_not_called()
+            self.run.clock.return_value = 101
+            self.run.step()
+            verify.assert_called_once()
+            self.phone.tap.assert_called_once()
+
+    def test_completed_treasure_delays_next_dig(self):
+        from rogue_bot.domain.miner import Board
+
+        self.run.clock = Mock(return_value=101.2)
+        self.run.last_action = 100
+        self.run.previous = (
+            "dig",
+            None,
+            {"screen": "miner", "picks": 2, "cell": [0, 2]},
+        )
+        view = {"screen": "miner", "picks": 1, "cell": [0, 4]}
+        board = Board({(0, i): "purple" for i in range(4)})
+        with (
+            patch("rogue_bot.application.session.local", return_value=view),
+            patch("rogue_bot.adapters.vision.miner.scan", return_value=(board, 1)),
+            patch("rogue_bot.adapters.vision.verification.treasure_miner", return_value=view),
+        ):
+            self.run.step()
+            self.phone.tap.assert_not_called()
+            self.run.clock.return_value = 103.5
+            self.run.step()
+            self.phone.tap.assert_called_once()
+
+    def test_no_repeat_when_button_lingers(self):
+        self.run.clock = Mock(return_value=100)
+        with patch("rogue_bot.application.session.local", return_value={"screen": "camp"}):
+            self.run.step()
+            self.run.step()
+        self.phone.tap.assert_called_once()
+        self.assertEqual(
+            self.run.db.execute("SELECT COUNT(*) FROM ocr_timing").fetchone()[0], 2
+        )
+
+    def test_unknown_deadline_is_independent_of_fps(self):
+        self.run.clock = Mock(return_value=0)
+        with patch("rogue_bot.application.session.local", return_value={"screen": "unknown"}):
+            for _ in range(6):
+                self.run.step()
+            self.run.clock.return_value = UNKNOWN_SECONDS
+            with self.assertRaisesRegex(RuntimeError, "Нет уверенного"):
+                self.run.step()
+        self.phone.tap.assert_not_called()
+
+    def test_pause_does_not_spend_time_budget(self):
+        flag = self.path / "pause"
+        flag.touch()
+        self.run.clock = Mock(side_effect=[0, 1, 2001, 2002])
+        self.run.step = Mock(side_effect=lambda: setattr(self.run.series, "phase", "done"))
+        with patch(
+            "rogue_bot.application.session.time.sleep", side_effect=lambda _: flag.unlink()
+        ):
+            self.run.play()
+        self.run.step.assert_called_once()

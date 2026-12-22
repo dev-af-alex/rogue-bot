@@ -1,0 +1,105 @@
+"""Verify the latest frame before authorizing a planned input."""
+
+import cv2
+import numpy as np
+
+from rogue_bot.adapters.vision import screens as vision
+from rogue_bot.adapters.vision.entry import entry_screen
+from rogue_bot.adapters.vision.screens import (
+    chest_prompt,
+    cursed_vendor,
+    dice_battle,
+    level_modifiers,
+    local,
+    revive_offer,
+    shop_path,
+    treasure_cards,
+    treasure_miner,
+)
+from rogue_bot.domain.modes import ENTRY_SCREENS
+
+
+def preview(frame):
+    return cv2.resize(frame, (636, 1386), interpolation=cv2.INTER_AREA)
+
+
+def changed(a, b):
+    diff = cv2.absdiff(a, b)
+    return (np.max(diff, axis=2) > 55).mean() > 0.09
+
+
+def shop_progress(before, after, action):
+    # The balance is rounded above 1000. Compare the stock digit or product names.
+    if action == "stat":
+        region = np.s_[420:450, 364:386]
+    elif action == "refresh":
+        region = np.s_[606:1140, 32:186]
+    else:
+        return False
+    diff = cv2.absdiff(before[region], after[region])
+    return (diff.max(axis=2) > 55).mean() > 0.035
+
+
+def button_changed(before, after, point):
+    x, y = [n * 2 for n in point]
+    area = np.s_[y - 20 : y + 20, x - 36 : x + 36]
+    return changed(before[area], after[area])
+
+
+def stale(latest, view, point, series, snapshot):
+    screen = view["screen"]
+    if screen in ENTRY_SCREENS:
+        return entry_screen(latest, series.level) != view
+    if screen == "revive":
+        return revive_offer(latest) != view
+    if screen == "vendor":
+        return cursed_vendor(latest) != view
+    if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
+        return vision.claim_reward(latest) != view
+    if screen == "dismiss" and view.get("reason") == "open chest":
+        return chest_prompt(latest) != view
+    if screen == "event" and view.get("reason") in {
+        "Pay Them",
+        "a deal you cannot refuse",
+        "the fairy prince",
+        "a disorienting vista",
+    }:
+        return local(latest) != view
+    if screen == "modifiers":
+        return not level_modifiers(latest)
+    if screen == "power_next":
+        from rogue_bot.adapters.vision.screens import power_next
+
+        return not power_next(latest)
+    if screen == "skills" and view.get("settled"):
+        # A third card can arrive after two matching animation frames.
+        offer = local(latest)
+        return not offer or offer.get("cards") != view["skills"]
+    if screen == "path" and "shop_side" in view and "side" not in view:
+        # Dice and arrows can still move while both route cards stay put.
+        return shop_path(latest, prefer_shop=series.prefer_shop) != view
+    if screen == "miner":
+        return treasure_miner(latest) != view
+    if screen == "minigame" and view.get("game") == "treasure":
+        return treasure_cards(latest) != view
+    if screen in {"dice", "claim", "dice_leave"}:
+        now = dice_battle(latest)
+        return not now or now["screen"] != screen or now.get("points") != view.get("points")
+    current = preview(latest)
+    if screen in {
+        "popup",
+        "event",
+        "camp",
+        "path",
+        "shop",
+        "anvil",
+        "skills",
+        "victory",
+        "defeat",
+        "minigame",
+    }:
+        if button_changed(snapshot, current, point):
+            return True
+        if screen in {"event", "camp", "path"}:
+            return changed(snapshot[740:], current[740:])
+    return changed(snapshot, current)

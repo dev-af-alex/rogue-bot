@@ -1,0 +1,145 @@
+"""The only write path for series history. A command without a receipt blocks automatic retries."""
+
+import json
+import os
+import sqlite3
+import time
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+SCHEMA = 1
+
+
+@contextmanager
+def reader(folder):
+    uri = (folder / "run.db").resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as db:
+        db.execute("BEGIN")
+        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
+            raise ValueError("Несовместимый журнал. Начни новую серию.")
+        yield db
+
+
+def open_journal(path):
+    db = sqlite3.connect(path, timeout=30)
+    try:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version != SCHEMA and (
+            version or db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        ):
+            raise ValueError("Несовместимый журнал. Выбери новую папку.")
+        if db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
+            raise RuntimeError("SQLite WAL mode unavailable")
+        if not version:
+            create_schema(db)
+        return db
+    except BaseException:
+        db.close()
+        raise
+
+
+def create_schema(db):
+    db.executescript(f"""
+            BEGIN;
+            CREATE TABLE log (ts REAL NOT NULL,frame TEXT UNIQUE,view TEXT NOT NULL,action TEXT, image_required INTEGER NOT NULL);
+            CREATE TABLE inputs (frame TEXT PRIMARY KEY, action TEXT NOT NULL, issued REAL NOT NULL, completed REAL);
+            CREATE TABLE timing (frame TEXT PRIMARY KEY, attempt, phase, capture, local, codex, verify, total);
+            CREATE TABLE ocr_timing (frame TEXT PRIMARY KEY, calls, hits, seconds);
+            CREATE TABLE calls (frame TEXT PRIMARY KEY, started, duration, screen);
+            CREATE TABLE call_details (frame TEXT PRIMARY KEY, metrics TEXT);
+            CREATE TABLE launches (ts,pid,requested);
+            CREATE TABLE settings (id INTEGER PRIMARY KEY,mode TEXT,level INTEGER);
+            PRAGMA user_version={SCHEMA};
+            COMMIT;
+        """)
+
+
+@dataclass(frozen=True)
+class Observation:
+    image: Path
+    view: dict
+    action: str | None
+    required: bool
+    attempt: int
+    phase: str
+    durations: tuple[float, float, float, float, float]
+    ocr: dict
+
+
+def bind_series(db, mode, level, count):
+    previous = db.execute("SELECT mode,level FROM settings WHERE id=1").fetchone()
+    if previous and previous != (mode, level):
+        raise ValueError("Mode or chapter differs from the saved series")
+    limit = db.execute("SELECT requested FROM launches LIMIT 1").fetchone()
+    if limit and count != limit[0]:
+        raise ValueError("Лимит отличается от сохранённой серии.")
+    if db.execute("SELECT 1 FROM inputs WHERE completed IS NULL").fetchone():
+        raise RuntimeError(
+            "Исход последней команды неизвестен. Проверь игру и подключись в новой серии."
+        )
+    db.execute("INSERT OR IGNORE INTO settings VALUES (1,?,?)", (mode, level))
+
+
+def launch(db, count, joined):
+    with db:
+        if joined:
+            db.execute(
+                "INSERT INTO log VALUES (?,NULL,?,'join',0)",
+                (time.time(), json.dumps({"screen": "join"})),
+            )
+        db.execute("INSERT INTO launches VALUES (?,?,?)", (time.time(), os.getpid(), count))
+
+
+def actions(db):
+    for raw, action in db.execute(
+        "SELECT view,action FROM log WHERE action IS NOT NULL ORDER BY rowid"
+    ):
+        yield json.loads(raw), action
+
+
+def begin_input(db, frame, action):
+    with db:
+        db.execute("INSERT INTO inputs VALUES (?,?,?,NULL)", (frame, action, time.time()))
+
+
+def cancel_input(db, frame):
+    with db:
+        db.execute("DELETE FROM inputs WHERE frame=? AND completed IS NULL", (frame,))
+
+
+def begin_call(db, frame):
+    with db:
+        db.execute("INSERT INTO calls VALUES (?,?,NULL,NULL)", (frame, time.time()))
+
+
+def end_call(db, frame, stats, duration, screen):
+    with db:
+        db.execute("INSERT INTO call_details VALUES (?,?)", (frame, json.dumps(stats)))
+        db.execute(
+            "UPDATE calls SET duration=?,screen=? WHERE frame=?", (duration, screen, frame)
+        )
+
+
+def append(db, event):
+    frame = event.image.name
+    now = time.time()
+    with db:
+        db.execute(
+            "INSERT INTO log VALUES (?,?,?,?,?)",
+            (now, frame, json.dumps(event.view), event.action, event.required),
+        )
+        db.execute(
+            "INSERT INTO timing VALUES (?,?,?,?,?,?,?,?)",
+            (frame, event.attempt, event.phase, *event.durations),
+        )
+        db.execute(
+            "INSERT INTO ocr_timing VALUES (?,?,?,?)",
+            (frame, event.ocr["calls"], event.ocr["hits"], event.ocr["seconds"]),
+        )
+        if event.action:
+            db.execute("UPDATE inputs SET completed=? WHERE frame=?", (now, frame))
+
+
+def has_history(db):
+    return db.execute("SELECT 1 FROM log LIMIT 1").fetchone() is not None
