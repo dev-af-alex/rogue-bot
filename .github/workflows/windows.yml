@@ -28,7 +28,7 @@ jobs:
         with:
           path: build/ocr
           key: windows-x64-ocr-${{ hashFiles('build-ocr.ps1') }}
-      - name: Compile Tesseract with static dependencies
+      - name: Compile Tesseract CLI and shared library
         if: steps.ocr.outputs.cache-hit != 'true'
         shell: pwsh
         run: ./build-ocr.ps1

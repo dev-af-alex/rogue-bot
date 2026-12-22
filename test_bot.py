@@ -399,15 +399,16 @@ class RunBudgetTest(unittest.TestCase):
     def test_stalled_screen_has_a_separate_limit(self):
         from unittest.mock import Mock, patch
 
-        from bot import MAX_FRAMES_WITHOUT_ACTION
+        from bot import MAX_IDLE_SECONDS
 
         run = self.make_run()
         run.step = Mock()
+        run.clock = Mock(side_effect=[0, 0, MAX_IDLE_SECONDS - 0.1, MAX_IDLE_SECONDS])
         with patch("bot.time.sleep"), self.assertRaisesRegex(
             RuntimeError, "Нет действий"
         ):
             run.play()
-        self.assertEqual(run.step.call_count, MAX_FRAMES_WITHOUT_ACTION)
+        self.assertEqual(run.step.call_count, 2)
 
 
 class LocalAnimationTest(unittest.TestCase):

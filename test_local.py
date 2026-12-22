@@ -421,6 +421,7 @@ class LocalRecognitionTest(unittest.TestCase):
 
     def test_limit_repeated_model_calls_even_if_dice_verification_fails(self):
         run = self.fallback_run()
+        run.clock = Mock(side_effect=range(20))
         dice = {"screen": "dice", "points": 4}
         with patch("bot.local", return_value=None), patch(
             "bot.inspect_game", return_value=dice
@@ -438,6 +439,7 @@ class LocalRecognitionTest(unittest.TestCase):
 
     def test_one_retry_before_fallback_and_reset_after_local_recognition(self):
         run = self.fallback_run()
+        run.clock = Mock(side_effect=range(20))
         revive = {"screen": "revive", "free_left": 1}
         with patch("bot.local", side_effect=[None, revive, None, None]), patch(
             "bot.inspect_game", return_value={"screen": "unknown"}
@@ -476,10 +478,11 @@ class LocalRecognitionTest(unittest.TestCase):
             self.assertFalse(run.stale(None, view, (237, 657)))
             self.assertTrue(run.stale(None, view, (237, 657)))
 
-    def test_long_board_movement_waits_three_frames_then_falls_back(self):
+    def test_long_board_movement_uses_elapsed_time_before_fallback(self):
         run = Run.__new__(Run)
         run.retry_reason = None
         run.partial_cards = None
+        run.clock = Mock(side_effect=[0, 0.05, 2.49, 2.5, 3])
         moving = {"screen": "retry", "reason": "moving"}
         for _ in range(3):
             self.assertEqual(run.recheck(moving)["screen"], "wait")

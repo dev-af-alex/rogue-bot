@@ -3,12 +3,15 @@
 import os
 import re
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 import miner
+from native_ocr import Engine
 from strategy import canonical
 
 LOCAL = Path(__file__).resolve().parent / ".ocr/usr"
@@ -28,7 +31,49 @@ def crop(frame, rect):
     return frame[y * 4 : bottom * 4, x * 4 : right * 4]
 
 
+_worker = threading.local()
+
+
+def reset_ocr_stats():
+    _worker.stats = dict(calls=0, hits=0, seconds=0.0)
+
+
+def ocr_stats():
+    if not hasattr(_worker, "stats"):
+        reset_ocr_stats()
+    return _worker.stats
+
+
 def read(frame, rect, threshold=180, green=False, *, multiline=False):
+    started = time.perf_counter()
+    stats = ocr_stats()
+    stats["calls"] += 1
+    try:
+        return _read(frame, rect, threshold, green, multiline)
+    finally:
+        stats["seconds"] += time.perf_counter() - started
+
+
+def ocr_engine():
+    if not hasattr(_worker, "engine"):
+        backend = os.getenv("ROGUE_OCR", "auto")
+        if backend not in ("auto", "native", "cli"):
+            raise ValueError("ROGUE_OCR must be auto, native or cli")
+        engine = None
+        if backend != "cli":
+            data = ENV.get("TESSDATA_PREFIX")
+            if data and OCR_CWD:
+                data = Path(OCR_CWD) / data
+            try:
+                engine = Engine(LOCAL, OCR, data)
+            except (OSError, AttributeError, RuntimeError):
+                if backend == "native":
+                    raise
+        _worker.engine = engine
+    return _worker.engine
+
+
+def _read(frame, rect, threshold, green, multiline):
     region = crop(frame, rect)
     mask = (
         np.min(region, axis=2)
@@ -39,6 +84,38 @@ def read(frame, rect, threshold=180, green=False, *, multiline=False):
         mask = region[:, :, 1]
     if threshold:
         mask = np.where(mask > threshold, 0, 255).astype("uint8")
+    # Cache only captions and names. Balances, prices and confirmations
+    # always go through recognition, even if the previous pixels match.
+    if rect not in CACHEABLE or mask.nbytes > 96000:
+        return recognize_mask(mask, multiline)
+    if not hasattr(_worker, "cache"):
+        _worker.cache = {}
+    cache = _worker.cache
+    key = (rect, mask.shape, threshold, green, multiline, mask.tobytes())
+    if key in cache:
+        ocr_stats()["hits"] += 1
+        return cache[key]
+    result = recognize_mask(mask, multiline)
+    if len(cache) >= 128:
+        del cache[next(iter(cache))]
+    cache[key] = result
+    return result
+
+
+CACHEABLE = {
+    (40, 640, 123, 670), (150, 632, 238, 657), (70, 197, 245, 232),
+    (76, 73, 242, 93), (76, 145, 242, 174), (80, 489, 235, 515),
+    (52, 91, 266, 126), (70, 43, 245, 80), (80, 88, 235, 146),
+    (40, 56, 279, 90), (50, 65, 272, 95), (32, 204, 290, 245),
+    *((85, y, 290, y + 21) for y in (307, 397, 487)),
+    *((89, y, 285, y + 20) for y in (266, 349, 432, 241, 324, 407, 490)),
+}
+
+
+def recognize_mask(mask, multiline):
+    engine = ocr_engine()
+    if engine:
+        return engine.read(mask, 6 if multiline else 7)
     png = cv2.imencode(".png", mask)[1]
     result = subprocess.run(
         [OCR, "stdin", "stdout", "--psm", "6" if multiline else "7"],
@@ -93,7 +170,11 @@ def shop(frame):
         label = read(frame, (143, 246, 213, 268))
         stat = next((key for key in ("HP", "ATK", "DEF") if key in label), None)
         if not stat:
-            return None
+            # Exclude the green upgrade arrow and the sides of the stat tile.
+            short = read(frame, (152, 248, 194, 266))
+            if short not in ("HP", "Max HP", "ATK", "DEF"):
+                return None
+            stat = "HP" if short == "Max HP" else short
     refresh = read(frame, (167, 654, 236, 678))
     # Insufficient funds turn the price red. Require white digits or FREE.
     price = read(frame, (190, 653, 225, 676))
@@ -421,7 +502,10 @@ def skill_offer(frame, header, retry_owned=None):
     ):
         if count == 1 and not any(names):
             title = read(frame, (89, 266, 285, 286), 185, green=True)
-            if title.strip(" )") == "Trash":
+            if title.strip(" )") == "Trash" or (
+                title.strip(" )|") == "Trash"
+                and read(frame, (89, 266, 200, 286), 185, green=True) == "Trash"
+            ):
                 return {"screen": "settling", "cards": ["Trash"]}
         if all(names[:count]):
             return {"screen": "settling", "cards": names[:count]}
@@ -487,9 +571,11 @@ def card_event(frame, title):
         ):
             side = "left"
     elif title == "the mysterious herb":
+        if not right:
+            right = read(frame, right_box, 150).lower()
         if (
             (left, right) == ("make tea", "eat it")
-            and a == "upgrade a random skill"
+            and a.replace(" ", "") == "upgradearandomskill"
             and b == "replace a random skill with another skill of a higher rarity"
         ):
             side = "left"
@@ -661,6 +747,23 @@ def moving_on_board(frame):
     )
 
 
+def claim_visible(frame):
+    # Cheap wake-up hint only. The gold ribbon must have a white footer.
+    for x in (51, 270):
+        b, g, r = frame[270 * 4, x * 4]
+        if b > 45 or g < 135 or r < 190:
+            return False
+    footer = crop(frame, (59, 626, 262, 662))[::4, ::4]
+    return (footer.min(axis=2) > 180).mean() > 0.04
+
+
+def claim_reward(frame):
+    if read(frame, (59, 626, 262, 662)).casefold() == "tap anywhere to claim":
+        offer = reward(frame)
+        if offer and "gained" in offer:
+            return {**offer, "reason": "tap anywhere to claim"}
+
+
 def lucky_treasure(frame):
     if "LUCKY TREASURE" not in read(frame, (32, 204, 290, 245)):
         return None
@@ -722,10 +825,29 @@ def power_next(frame):
     )
 
 
+def quick_dialog(frame, retry_owned):
+    # Color probes only select an OCR path. Require the same text confirmations.
+    def near(x, y, bgr):
+        return np.max(np.abs(frame[y * 4, x * 4].astype(int) - bgr)) < 18
+
+    if all(near(x, 213, [0, 168, 217]) for x in (51, 266)):
+        header = read(frame, (70, 197, 245, 232)).upper()
+        if header in ("LEVEL UP!", "POWER UP!"):
+            return skill_offer(frame, header, retry_owned)
+    if (near(40, 378, [79, 47, 59]) and near(271, 377, [79, 47, 59])
+            and near(193, 521, [140, 68, 87])
+            and "moment" in read(frame, (4, 360, 315, 395)).lower()
+            and "train" in read(frame, (175, 470, 252, 502), 0).lower()):
+        return {"screen": "camp"}
+    return None
+
+
 def local(frame, *, prefer_shop=False, retry_owned=None):
     revive = revive_offer(frame)
     if revive:
         return revive
+    if claim_visible(frame) and (claim := claim_reward(frame)):
+        return claim
     if automatic_play(frame):
         return {"screen": "wait"}
     crown = victory_crown(frame)
@@ -735,6 +857,9 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     # running OCR for unrelated map banners and minigames on every purchase.
     if silver_shop_layout(frame):
         return shop(frame) or shop(resample(frame))
+    dialog = quick_dialog(frame, retry_owned)
+    if dialog:
+        return dialog
     cards = treasure_cards(frame)
     if cards:
         return cards
@@ -759,7 +884,8 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         if title:
             return {"screen": "home", "chapter": title}
     if frame[-500::20, ::20].mean() < 12 and frame[0:500:20, ::20].mean() < 12:
-        return {"screen": "wait"}
+        # Lucky Treasure dims the whole board behind the claim dialog.
+        return claim_reward(frame) or {"screen": "wait"}
     dice = dice_state(frame)
     if dice and "30" in read(frame, (0, 378, 46, 403)):
         return {"screen": dice}

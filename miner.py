@@ -130,6 +130,14 @@ def choose_tile(board, picks):
     return GRID[int(scores.argmax())]
 
 
+def treasure_complete(board, cell):
+    color = board.revealed.get(tuple(cell))
+    if color not in SHAPES:
+        return False
+    width, height = SHAPES[color]
+    return list(board.revealed.values()).count(color) == width * height
+
+
 def center(cell):
     x, y = cell
     return round(39.5 + 39.8 * x), round(316.5 + 39.8 * y)

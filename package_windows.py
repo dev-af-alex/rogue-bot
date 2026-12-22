@@ -7,6 +7,7 @@ import tarfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
+import live
 from portable import VERSION, digest, download
 
 BUILD = Path("build")
@@ -16,6 +17,11 @@ CODEX = "rust-v0.179.0"
 CODEX_SOURCE = f"https://raw.githubusercontent.com/openai/codex/{CODEX}"
 MODEL_SOURCE = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0"
 INPUTS = {
+    live.NAME: (live.URL, live.SHA256),
+    "scrcpy-LICENSE": (
+        f"https://raw.githubusercontent.com/Genymobile/scrcpy/v{live.SERVER}/LICENSE",
+        "5e6597827749877cca06765747bf29ed9205ed5021c6aec1ad42373711bcda05",
+    ),
     "codex.tar.gz": (
         f"https://github.com/openai/codex/releases/download/{CODEX}/codex-package-x86_64-pc-windows-msvc.tar.gz",
         "8de841b1c6a3615a95f573ea20825d8b1f7f3c545a8dc6ebc5c1e0fcb0c1cf16",
@@ -55,10 +61,15 @@ def prepare():
         with tarfile.open(cache / "codex.tar.gz") as package:
             package.extractall(root / "codex", filter="data")
         (root / "ocr/tessdata").mkdir(parents=True)
-        shutil.copyfile(BUILD / "ocr/tesseract.exe", root / "ocr/tesseract.exe")
+        ocr = BUILD / "ocr"
+        if not any(ocr.glob("*tesseract*.dll")):
+            raise RuntimeError("Run build-ocr.ps1 to build the Tesseract DLL")
+        for binary in [ocr / "tesseract.exe", *ocr.glob("*.dll")]:
+            shutil.copyfile(binary, root / "ocr" / binary.name)
         shutil.copyfile(
             cache / "eng.traineddata", root / "ocr/tessdata/eng.traineddata"
         )
+        shutil.copyfile(cache / live.NAME, root / live.NAME)
         manifest = {}
         with ZipFile(
             BUNDLE / "tools.zip", "w", ZIP_DEFLATED, compresslevel=5
@@ -72,9 +83,14 @@ def prepare():
 
 
 def release():
+    from importlib.metadata import distribution
+
     licenses = DIST / "licenses"
     shutil.copytree(BUILD / "ocr/licenses", licenses / "ocr", dirs_exist_ok=True)
-    for name in ("LICENSE", "NOTICE", "ENG-LICENSE", "rg-LICENSE"):
+    (licenses / "PyAV-LICENSE.txt").write_text(
+        distribution("av").read_text("licenses/LICENSE.txt"), encoding="utf-8"
+    )
+    for name in ("LICENSE", "NOTICE", "ENG-LICENSE", "rg-LICENSE", "scrcpy-LICENSE"):
         shutil.copyfile(BUILD / "downloads" / name, licenses / name)
     shutil.copyfile("WINDOWS.md", DIST / "WINDOWS.md")
     if not (licenses / "ocr/tesseract.txt").is_file():

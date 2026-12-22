@@ -35,6 +35,7 @@ class CodexBoundaryTest(unittest.TestCase):
             run = Run(Path(folder), True, 1, phone=phone)
             try:
                 run.series.phase = "playing"
+                run.clock = Mock(side_effect=[0,1])
                 run.step()
                 run.step()
                 rows = run.db.execute(

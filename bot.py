@@ -11,7 +11,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from recording import Recorder
 import miner
+import vision
 from codex_bridge import Settings, inspect_game
 from modes import (
     ENTRY_SCREENS,
@@ -69,8 +71,9 @@ TAPS = {
 }
 FINISH = {"victory", "defeat"}
 # Long Elite fights generate many observations between decisions.
-FRAMES_PER_ATTEMPT = 800
-MAX_FRAMES_WITHOUT_ACTION = 120
+SECONDS_PER_ATTEMPT = 20 * 60
+MAX_IDLE_SECONDS = 120
+UNKNOWN_SECONDS = 6
 MAX_CODEX_PER_SCREEN = 2
 
 
@@ -283,6 +286,8 @@ def popup_point(view):
 
 def plan(view, series, owned, frame):
     screen = view["screen"]
+    if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
+        return "dismiss", (159, 540)  # Empty space below the reward.
     if screen == "modifiers" and series.mode != "elite":
         return None, None
     if screen in ENTRY_SCREENS:
@@ -338,15 +343,20 @@ def lock_phone(path):
 
 
 class Run:
+    recorder = None
+    clock = staticmethod(time.monotonic)
+
     def __init__(
         self, folder, allow_codex, count=1, *, phone=None, mode="adventure", level=82,
-        join=False,
+        join=False, recorder=None,
     ):
         if mode not in MODES or type(level) is not int or not 1 <= level <= 999:
             raise ValueError("Invalid mode or chapter")
         if count < 1:
             raise ValueError("Expected a positive --runs count")
         Path("runs").mkdir(exist_ok=True)
+        self.recorder = recorder or Recorder()
+        self.owns_phone = phone is None
         self.lock = lock_phone("runs/phone.lock")
         self.folder = folder
         folder.mkdir(parents=True, exist_ok=True)
@@ -354,6 +364,7 @@ class Run:
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS log (ts,frame,view,action);
             CREATE TABLE IF NOT EXISTS timing (frame TEXT PRIMARY KEY, attempt, phase, capture, local, codex, verify, total);
+            CREATE TABLE IF NOT EXISTS ocr_timing (frame TEXT PRIMARY KEY, calls, hits, seconds);
             CREATE TABLE IF NOT EXISTS calls (frame TEXT PRIMARY KEY, started, duration, screen);
             CREATE TABLE IF NOT EXISTS call_details (frame TEXT PRIMARY KEY, metrics TEXT);
             CREATE TABLE IF NOT EXISTS launches (ts,pid,requested);
@@ -371,9 +382,9 @@ class Run:
         self.series = Series(count, mode=mode, level=level)
         self.owned = set()
         self.previous = None
-        self.uncertain = 0
+        self.uncertain_since = None
         self.retry_reason = None
-        self.retry_count = 0
+        self.retry_since = None
         self.partial_cards = None
         self.home_seen = None
         self.allow_codex = allow_codex
@@ -406,6 +417,8 @@ class Run:
     def close(self):
         self.db.close()
         self.lock.close()
+        if self.owns_phone and getattr(self, "phone", None):
+            self.phone.close()
 
     def restore(self):
         for filename, raw, action in self.db.execute(
@@ -429,7 +442,7 @@ class Run:
 
     def apply(self, view, action):
         self.codex_snap = None
-        self.frames_without_action = 0
+        self.last_action = self.clock()
         self.series.apply(action, view.get("map_name"))
         if action == "home":
             self.owned.clear()
@@ -455,11 +468,12 @@ class Run:
         else:
             self.retry_reason = None
             return view
-        # Crossing several tiles can outlast two consecutive captures.
-        limit = 3 if reason in {"moving", "bandit dice"} else 1
-        self.retry_count = self.retry_count + 1 if self.retry_reason == reason else 1
-        self.retry_reason = reason
-        if self.retry_count > limit and not self.partial_cards:
+        now = self.clock()
+        if self.retry_reason != reason:
+            self.retry_reason = reason
+            self.retry_since = now
+        grace = 2.5 if reason in {"moving", "bandit dice"} else 0.75
+        if not self.partial_cards and now - self.retry_since >= grace:
             return None
         return {"screen": "wait", "reason": reason}
 
@@ -485,6 +499,9 @@ class Run:
             self.codex_calls = 0
         if self.codex_calls >= MAX_CODEX_PER_SCREEN:
             return {"screen": "unknown", "reason": "Codex limit on unchanged screen"}
+        if self.recorder:
+            self.recorder.keep()
+            self.recorder.update("codex")
         self.codex_calls += 1
         self.db.execute(
             "INSERT INTO calls VALUES (?,?,NULL,NULL)", (self.path.name, time.time())
@@ -518,6 +535,9 @@ class Run:
         return view
 
     def record(self, view, action=None):
+        if self.recorder:
+            self.recorder.observe(self.snap, view, action)
+        self.waiting = view.get("screen") == "wait"
         print(time.strftime("%H:%M:%S"), self.path.name, view, action, flush=True)
         attempt = (
             self.series.completed + 1
@@ -542,6 +562,11 @@ class Run:
                     time.monotonic() - self.start,
                 ),
             )
+            stats = vision.ocr_stats()
+            self.db.execute(
+                "INSERT INTO ocr_timing VALUES (?,?,?,?)",
+                (self.path.name, stats["calls"], stats["hits"], stats["seconds"]),
+            )
         if action:
             self.apply(view, action)
 
@@ -554,6 +579,8 @@ class Run:
             return revive_offer(latest) != view
         if screen == "vendor":
             return cursed_vendor(latest) != view
+        if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
+            return vision.claim_reward(latest) != view
         if screen == "dismiss" and view.get("reason") == "open chest":
             return chest_prompt(latest) != view
         if screen == "event" and view.get("reason") in {
@@ -607,19 +634,23 @@ class Run:
         return changed(self.snap, current)
 
     def step(self):
+        self.wait_point = None
+        self.spinning = False
+        vision.reset_ocr_stats()
         self.start = time.monotonic()
         self.codex_time = self.verify_time = 0
         frame = self.phone.frame()
         self.capture_time = time.monotonic() - self.start
         self.snap = preview(frame)
         self.path = self.folder / f"{time.time_ns()}.png"
-        if not cv2.imwrite(str(self.path), self.snap):
-            raise OSError("Unable to save frame")
+        if self.recorder:
+            self.recorder.capture(self.path, self.snap)
         view = self.recognize(frame)
         screen = view["screen"]
         if screen != "home":
             self.home_seen = None
         if screen == "wait":
+            self.uncertain_since = None
             self.record(view)
             return
         action, point = plan(view, self.series, self.owned, frame)
@@ -640,12 +671,27 @@ class Run:
                 raise RuntimeError(
                     "Не удалось подтвердить стоимость и множитель Elite."
                 )
-            self.uncertain += 1
-            if self.uncertain >= 4:
+            now = self.clock()
+            if self.uncertain_since is None:
+                self.uncertain_since = now
+            elif now - self.uncertain_since >= UNKNOWN_SECONDS:
                 reason = view.get("reason") or view.get("error") or screen
-                raise RuntimeError(f"Unrecognized decision after four frames: {reason}")
+                raise RuntimeError(f"Нет уверенного решения за {UNKNOWN_SECONDS} с: {reason}")
             return
-        self.uncertain = 0
+        self.uncertain_since = None
+        # Treasure Miner accepts no input while the reveal/reward animation
+        # runs, even though its footer and the next tile are already visible.
+        if screen == "miner" and self.previous:
+            last, _, prior = self.previous
+            age = self.clock() - self.last_action
+            grace = {"dig": 0.85, "dismiss": 1.4}.get(last, 0)
+            if last == "dig" and age < 3 and view["picks"] < prior["picks"]:
+                board, _ = miner.scan(frame)
+                if miner.treasure_complete(board, prior["cell"]):
+                    grace = 3  # Wait for the delayed treasure overlay.
+            if age < grace:
+                self.record({"screen": "wait", "reason": "miner animation"})
+                return
         if screen == "revive" and self.previous and self.previous[2] == view:
             self.record({"screen": "wait", "reason": "revive animation"})
             return
@@ -669,6 +715,14 @@ class Run:
             return
         if (self.folder / "pause").exists() or (self.folder / "stop").exists():
             return
+        # A faster scan can still see the previous button during an animation.
+        if self.previous and self.clock() - self.last_action < 1.5:
+            old_action, old_snap, old_view = self.previous
+            if old_action == action and old_view == view and not shop_progress(old_snap, self.snap, action):
+                self.record({"screen": "wait", "reason": "transition"})
+                return
+        if self.recorder:
+            self.recorder.keep()
         if action in SCROLL:
             if self.series.scrolls >= 40 or (
                 self.previous and self.previous[2] == view
@@ -700,29 +754,67 @@ class Run:
                     self.record(view)
                     raise RuntimeError(f"No transition after {action}")
         self.previous = action, self.snap, view
+        self.wait_point = point
+        self.spinning = action == "spin"
         self.phone.tap(point, action == "roll")
         self.record(view, action)
 
+    def reward_visible(self, frame):
+        if self.recorder:
+            self.recorder.animation(self.folder, frame)
+        return vision.claim_visible(frame)
+
     def play(self):
-        self.frames_without_action = 0
-        for _ in range(FRAMES_PER_ATTEMPT * self.series.limit):
-            while (self.folder / "pause").exists() and not (
-                self.folder / "stop"
-            ).exists():
+        try:
+            self._play()
+        except Exception as exc:
+            if self.recorder:
+                try:
+                    self.recorder.flush()
+                except OSError as error:
+                    exc.add_note(f"Cannot save error context: {error}")
+            raise
+
+    def _play(self):
+        self.last_action = self.clock()
+        deadline = self.last_action + SECONDS_PER_ATTEMPT * self.series.limit
+        stop = self.folder / "stop"
+        pause = self.folder / "pause"
+        while not stop.exists():
+            if pause.exists():
+                paused = self.clock()
+                while pause.exists() and not stop.exists():
+                    time.sleep(0.1)
+                elapsed = self.clock() - paused
+                if self.recorder:
+                    self.recorder.reset()
+                self.last_action += elapsed
+                deadline += elapsed
                 self.series.selected = False
-                time.sleep(0.5)
-            if (self.folder / "stop").exists():
-                return
-            self.frames_without_action += 1
+                self.retry_reason = self.partial_cards = self.uncertain_since = None
+                self.home_seen = None
+                continue
+            now = self.clock()
+            if now >= deadline:
+                raise RuntimeError("Превышено время серии.")
+            if now - self.last_action >= MAX_IDLE_SECONDS:
+                raise RuntimeError(f"Нет действий {MAX_IDLE_SECONDS} с. Проверь экран игры.")
+            self.waiting = None
             self.step()
-            if self.series.phase == "done":
+            if self.series.phase == "done" or stop.exists():
                 return
-            if self.frames_without_action >= MAX_FRAMES_WITHOUT_ACTION:
-                raise RuntimeError(
-                    f"Нет действий {MAX_FRAMES_WITHOUT_ACTION} кадров подряд. Проверь экран игры."
+            if self.waiting is None or pause.exists():
+                continue
+            if self.spinning:
+                # The reels took about seven seconds in the recorded game.
+                # Watch pixels instead of invoking OCR on every intermediate screen.
+                self.phone.wait_for_signal(
+                    self.reward_visible, lambda: pause.exists() or stop.exists(), timeout=9
                 )
-            time.sleep(0.65)
-        raise RuntimeError("Frame budget exceeded")
+            else:
+                self.phone.wait_for_update(
+                    self.wait_point, self.waiting, self.clock() - self.last_action
+                )
 
 
 if __name__ == "__main__":
@@ -731,14 +823,20 @@ if __name__ == "__main__":
         "--run", type=Path, default=Path("runs") / time.strftime("%Y%m%d-%H%M%S")
     )
     parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--capture", choices=["scrcpy", "adb"])
     parser.add_argument("--codex", action="store_true")
     parser.add_argument("--join", action="store_true", help="Include the ongoing run as attempt 1")
     parser.add_argument("--mode", choices=MODES, default="adventure")
+    parser.add_argument("--frames", choices=("all", "context", "decisions"), default="context")
+    parser.add_argument("--context-seconds", type=int, default=12)
     parser.add_argument("--level", type=int, default=82)
     args = parser.parse_args()
+    if args.capture:
+        os.environ["ROGUE_CAPTURE"] = args.capture
     run = None
     try:
-        run = Run(args.run, args.codex, args.runs, mode=args.mode, level=args.level, join=args.join)
+        run = Run(args.run, args.codex, args.runs, mode=args.mode, level=args.level, join=args.join,
+                  recorder=Recorder(args.frames, args.context_seconds))
         run.play()
     except Exception as exc:
         log_failure(args.run, "play" if run else "startup", exc)

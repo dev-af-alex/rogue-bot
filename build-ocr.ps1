@@ -1,10 +1,10 @@
-# Build the CLI without URL fetching, archive downloads or training tools.
+# Build the C API and CLI without URL fetching, archive downloads or training tools.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $revision = '27c5bb0a5135fc82649f2634cf0488342fd3b058'
 $root = Join-Path $PSScriptRoot 'build/vcpkg'
 $target = Join-Path $PSScriptRoot 'build/ocr'
-$triplet = 'x64-windows-static'
+$triplet = 'x64-windows'
 function Run-Native($program, [string[]]$arguments) {
     & $program @arguments
     if ($LASTEXITCODE -ne 0) { throw "$program exited with $LASTEXITCODE" }
@@ -19,6 +19,10 @@ Run-Native "$root/vcpkg.exe" @('install', "tesseract[core]:$triplet", '--classic
 $installed = Join-Path $root "installed/$triplet"
 New-Item -ItemType Directory -Force -Path "$target/licenses" | Out-Null
 Copy-Item "$installed/tools/tesseract/tesseract.exe" "$target/tesseract.exe"
+# The pinned vcpkg build supplies the engine and its runtime dependencies.
+Copy-Item "$installed/bin/*.dll" -Destination $target -Force
+if (!(Test-Path "$target/*tesseract*.dll")) { throw "Tesseract DLL missing" }
+
 Get-ChildItem "$installed/share" -Directory | ForEach-Object {
     if (Test-Path "$($_.FullName)/copyright") {
         Copy-Item "$($_.FullName)/copyright" "$target/licenses/$($_.Name).txt"

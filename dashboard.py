@@ -9,11 +9,13 @@ from dataclasses import asdict
 from pathlib import Path
 from threading import Lock, Thread
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import live
+from recording import Recorder, Retention
 from bot import Run, log_failure
 from modes import MODES, entry_screen
 from phone import Phone
@@ -25,6 +27,8 @@ from preflight import check_login, check_ocr
 class Options(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mode: str
+    frames: Retention = "context"
+    context_seconds: int = Field(default=12, ge=1, le=60)
     join: bool = False
     local_only: bool = True
     runs: int = Field(default=1, ge=1, le=999)
@@ -61,12 +65,13 @@ class Controller:
         self.status = "idle"
         self.error = None
         self.options = None
+        self.recorder = None
 
     @property
     def active(self):
         return self.status in {"checking", "running", "stopping"}
 
-    def start(self, options, *, resume_id=None, local_only=True):
+    def start(self, options, *, resume_id=None, local_only=True, frames=None, context_seconds=None):
         with self.lock:
             if self.active:
                 raise HTTPException(409, "Серия уже запущена.")
@@ -79,11 +84,18 @@ class Controller:
                 if not folder or folder.name != resume_id or not (options := saved_options(folder)):
                     raise HTTPException(409, "Нет незавершённого забега.")
                 options.local_only = local_only
+                if frames is not None:
+                    options.frames = frames
+                if context_seconds is not None:
+                    options.context_seconds = context_seconds
             else:
                 folder = self.root / (
                     time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns() % 1000000)
                 )
                 folder.mkdir(parents=True)
+            (folder / "recording.json").write_text(
+                options.model_dump_json(include={"frames", "context_seconds"}), encoding="utf-8"
+            )
             self.folder = folder
             self.status = "checking"
             self.error = None
@@ -92,7 +104,7 @@ class Controller:
                    kwargs={"resume": resume_id is not None}, daemon=True).start()
 
     def _worker(self, folder, options, *, resume=False):
-        run = None
+        run = phone = None
         error = None
         try:
             if not options.local_only:
@@ -105,6 +117,7 @@ class Controller:
                 if self.status == "stopping":
                     return
                 self.status = "running"
+            self.recorder = Recorder(options.frames, options.context_seconds)
             run = Run(
                 folder,
                 not options.local_only,
@@ -113,6 +126,7 @@ class Controller:
                 level=options.level,
                 phone=phone,
                 join=options.join and not resume,
+                recorder=self.recorder,
             )
             if resume:
                 menu = entry_screen(phone.frame(), options.level)
@@ -139,7 +153,10 @@ class Controller:
         finally:
             if run:
                 run.close()
+            if phone:
+                phone.close()
             with self.lock:
+                self.recorder = None
                 self.error = error
                 self.status = (
                     "error"
@@ -167,6 +184,7 @@ class Controller:
         with self.lock:
             return (
                 dict(
+                    progress=self.recorder.snapshot() if self.recorder and self.status == "running" else None,
                     status=self.status,
                     error=self.error,
                     active=self.active,
@@ -212,7 +230,15 @@ def saved_options(folder):
                 ORDER BY launches.ts DESC LIMIT 1
             """).fetchone()
             if row:
-                return Options(mode=row[0], level=row[1], runs=row[2], join=bool(row[3]))
+                options = Options(mode=row[0], level=row[1], runs=row[2], join=bool(row[3]))
+                config = folder / "recording.json"
+                try:
+                    settings = json.loads(config.read_text(encoding="utf-8"))
+                    options = Options(**{**options.model_dump(), "frames": settings["frames"],
+                                         "context_seconds": settings["context_seconds"]})
+                except (KeyError, TypeError, OSError, ValueError):
+                    pass
+                return options
     except (sqlite3.Error, ValueError):
         return None
 
@@ -276,13 +302,12 @@ def state():
     return data
 
 
-@app.get("/frame")
-def frame():
-    folder = control.folder or latest_folder()
-    latest = max(folder.glob("*.png"), default=None) if folder else None
-    if not latest:
-        raise HTTPException(404)
-    return FileResponse(latest, headers={"Cache-Control": "no-store"})
+@app.post("/live")
+async def video(request: Request):
+    validate_origin(request)
+    if live.viewer.locked():
+        raise HTTPException(409, "Трансляция уже открыта в другой вкладке.")
+    return live.response()
 
 
 @app.post("/start")
@@ -293,9 +318,14 @@ def start(options: Options, request: Request):
 
 
 @app.post("/resume/{run_id}")
-def resume(run_id: str, request: Request, local_only: bool = True):
+def resume(
+    run_id: str, request: Request, local_only: bool = True,
+    frames: Retention | None = None,
+    context_seconds: int | None = Query(None, ge=1, le=60),
+):
     validate_origin(request)
-    control.start(None, resume_id=run_id, local_only=local_only)
+    control.start(None, resume_id=run_id, local_only=local_only,
+                  frames=frames, context_seconds=context_seconds)
     return {"ok": True}
 
 

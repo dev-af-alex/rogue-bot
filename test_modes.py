@@ -7,6 +7,7 @@ from modes import (
     challenge_move,
     challenge_screen,
     elite_dialog,
+    energy_balance,
     map_name_from_title,
 )
 
@@ -39,6 +40,13 @@ class EliteFlowTest(unittest.TestCase):
             self.series.apply("victory")
         self.assertEqual(self.act(listing)[0], "back")
         self.assertEqual(self.act(lobby)[0], "done")
+
+    def test_energy_retry_requires_matching_balance_and_numeric_capacity(self):
+        for retry, expected in (("5577/44", 5577), ("5577/bb", None), ("577/44", None)):
+            with patch("modes.read", side_effect=["5577/b4", retry]):
+                self.assertEqual(energy_balance(None), expected)
+        with patch("modes.read", side_effect=["14/44"]):
+            self.assertEqual(energy_balance(None), 14)
 
     def test_dialog_must_follow_verified_row(self):
         self.assertEqual(self.act({"screen": "elite", "cost": 15})[0], "cancel")

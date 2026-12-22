@@ -45,6 +45,9 @@ def main():
     from dashboard import app, index
 
     if args.self_test:
+        import av
+
+        av.CodecContext.create("h264", "r")
         if not Path(index().path).is_file():
             raise FileNotFoundError("index.html")
         from portable import is_portable, prepare_tools
@@ -54,6 +57,8 @@ def main():
         if is_portable():
             prepare_tools()
             check_ocr()
+            if vision.ocr_engine() is None:
+                raise RuntimeError("Native Tesseract unavailable")
             check_cli()
             import cv2
             import numpy as np
@@ -69,7 +74,10 @@ def main():
     url = "http://127.0.0.1:8765"
     print("Rogue Bot", url, flush=True)
     server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=8765, access_log=False)
+        uvicorn.Config(
+            app, host="127.0.0.1", port=8765, access_log=False,
+            timeout_graceful_shutdown=5,
+        )
     )
     if not args.no_browser:
         import time

@@ -46,9 +46,14 @@ input{display:block;width:100%;margin-top:7px;min-height:48px;border-radius:10px
 #error{margin:14px 0 0;overflow-wrap:anywhere}
 [hidden]{display:none!important}
 .phone{overflow:hidden;position:relative;display:grid;place-items:center;aspect-ratio:318/693;border-radius:22px;border:1px solid #3c4656;box-shadow:0 12px 30px #0003;background:radial-gradient(ellipse at 50% 45%,#212f39,#141922 70%);text-align:center}
-.phone img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+.phone canvas{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
 #placeholder{padding:18px;color:var(--soft);font-size:14px}
 #placeholder svg{width:55px;display:block;margin:0 auto 18px;color:#69838b}
+#caption.live{color:var(--mint)}
+#caption.live:before{content:"● ";font-size:11px}
+.videoControls{display:flex;justify-content:center;gap:6px;margin-top:12px}
+.videoControls button{padding:9px;font-size:13px}
+#phone:fullscreen{background:#000;object-fit:contain}
 #caption{display:block;text-align:center;margin-top:9px}
 .metrics{display:flex;gap:16px;margin:15px 0 25px}
 .metrics div{flex:1;border:1px solid var(--line);background:#1b2029;border-radius:12px;padding:12px}
@@ -79,7 +84,7 @@ a{color:var(--mint);text-underline-offset:3px}
 @media(max-width:630px){.step{grid-template-columns:30px 1fr;gap:10px}.step button{grid-column:2;justify-self:start}#wizard{margin-top:0}#finish{padding:12px}.row{flex-wrap:wrap}.step span{width:30px;height:30px}#status{max-width:130px}#settings{padding:7px}.brand{gap:6px}header{gap:5px}}
 #analytics{margin-top:24px;min-width:0}
 #analytics .row{flex-wrap:wrap}
-#scope{font:inherit;background:#101319;color:inherit;padding:9px;border:1px solid #424953;border-radius:9px;max-width:100%}
+#scope,#frames{font:inherit;background:#101319;color:inherit;padding:9px;border:1px solid #424953;border-radius:9px;max-width:100%}
 #insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
 #analytics summary{cursor:pointer;font-weight:650;padding:14px 0}
 #analytics details{border-top:1px solid var(--line)}
@@ -94,6 +99,13 @@ a{color:var(--mint);text-underline-offset:3px}
 #analytics h3{margin:18px 0 6px;font-size:15px}
 #analytics .barCell{background:linear-gradient(90deg,#78e7c124 var(--share),transparent 0)}
 #game[hidden]+#analytics{display:none}
+#frames{width:100%;margin:6px 0}
+#storage{margin-top:16px}
+#window{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:12px}
+#contextSeconds{width:84px;min-height:36px;margin:0}
+#activity{color:var(--mint);background:#142924;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:14px}
+#stall{color:#ffd786;border:1px solid #795823;background:#302519;border-radius:12px;padding:12px;margin-bottom:12px}
+#notify{font-size:13px;width:100%;margin-top:12px;padding:8px}
 </style>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true">
 <symbol id="star" viewBox="0 0 48 48"><path d="M24 3 31 16 46 19 35 30 37 45 24 38 11 45 13 30 2 19 17 16Z" fill="currentColor"/><path d="M24 3V25L2 19 17 16ZM24 25 37 45 35 30 46 19Z" fill="#fff" opacity=".42"/><path d="M24 25 11 45 24 38 37 45Z" fill="#9d5406" opacity=".35"/></symbol>
@@ -131,6 +143,16 @@ a{color:var(--mint);text-underline-offset:3px}
 <label id="joinField" hidden style="display:block;margin:14px 0"><input type="checkbox" id="join" style="display:inline;width:18px;min-height:18px;vertical-align:middle;accent-color:var(--mint)"> Забег уже идёт</label>
 <label style="display:block"><input type="checkbox" checked id="localOnly" style="display:inline;width:18px;min-height:18px;vertical-align:middle;accent-color:var(--mint)"> Без Codex</label>
 <small>При неясном экране бот повторит распознавание и остановится. Сними галочку, чтобы разрешить отправку кадров в Codex.</small>
+<div id="storage">
+<label for="frames">Сохранение кадров</label>
+<select id="frames">
+<option value="context">Решения и ошибки</option>
+<option value="decisions">Только решения</option>
+<option value="all">Все кадры анализа</option>
+</select>
+<small id="storageHint"></small>
+<label id="window">До ошибки, секунд<input id="contextSeconds" type="number" min="1" max="60" required value="12"></label>
+</div>
 <div class="row total"><span>Расход за серию</span><span id="total"></span></div>
 <button id="resume" type="button" hidden style="width:100%;margin-bottom:10px"></button>
 <button id="start" class="primary" type="submit" disabled>Запустить серию</button>
@@ -138,7 +160,16 @@ a{color:var(--mint);text-underline-offset:3px}
 <p id="error" role="alert" hidden></p>
 <p id="help">Открой Adventure на телефоне. Скрой уведомления перед запуском.</p>
 </form>
-<section><div class="phone"><div id="placeholder"><svg viewBox="0 0 50 50"><use href="#blade"/></svg>Здесь появится экран телефона</div><img id="phone" hidden alt="Последний кадр игры"></div><small id="caption">Ожидание запуска</small></section>
+<section>
+<div id="stall" role="alert" hidden></div>
+<div id="activity" hidden></div>
+<div class="phone"><div id="placeholder"><svg viewBox="0 0 50 50"><use href="#blade"/></svg>Экран телефона
+<small style="display:block;margin-top:8px">Виден весь экран, включая уведомления. Без звука и управления.</small></div>
+<canvas id="phone" hidden aria-label="Прямая трансляция экрана телефона"></canvas></div>
+<div class="videoControls"><button id="watch" type="button">Включить трансляцию</button>
+<button id="expand" type="button" disabled title="На весь экран" aria-label="На весь экран"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5"/></svg></button></div>
+<small id="caption" role="status">Трансляция выключена</small>
+<button type="button" id="notify" hidden>Включить уведомления о зависании</button></section>
 <aside><h2 id="summary">Серия</h2><div class="metrics"><div><small>Забеги</small><strong id="starts">—</strong></div><div><small>Вызовы Codex</small><strong id="calls">—</strong></div></div>
 <h2>Журнал действий</h2><div id="history"></div></aside>
 </div>
@@ -164,7 +195,109 @@ a{color:var(--mint);text-underline-offset:3px}
 const $=id=>document.getElementById(id);
 const labels={revive_video:'Воскрешение через Free',revive:'Бесплатное воскрешение',close_notice:'Закрыть рекламу события',modifiers:'Принять модификаторы уровня',done:'Серия завершена',close:'Закрыть окно',spin:'Вращение',anvil:'Забрать у кузнеца',popup:'Всплывающее окно',minigame:'Мини-игра',home:'Старт',camp:'Тренировка',roll:'Автоброски',wait:'Бой или анимация',victory:'Победа',defeat:'Поражение',stat:'Улучшение',refresh:'Обновление магазина',exit:'Выход из магазина',reroll:'Обновление навыков',dismiss:'Продолжить',claim:'Забрать награду',left:'Левый вариант',right:'Правый вариант',skills:'Выбор навыка',shop:'Магазин',path:'Развилка',event:'Событие',throw:'Бросок',stand:'Остановиться',miner:'Treasure Miner',dig:'Копать',leave:'Выйти из шахты',dice:'Dice Battle',dice_leave:'Выйти из Dice Battle',toggle:'Сменить режим',challenge:'Star Challenge',ready:'Выбрать главу',increase:'Увеличить награду',back:'К главному экрану',cancel:'Повторить выбор главы',later:'К следующим главам',earlier:'К предыдущим главам'};
 const states={idle:'Готов к запуску',checking:'Проверка подключения',running:'Серия запущена',stopping:'Остановка…',done:'Серия завершена',stopped:'Серия остановлена',error:'Требуется внимание'};
-let modes={},choice='elite',paused=false,frame=null,busy=false,active=false;
+let modes={},choice='elite',paused=false,busy=false,active=false;
+const screenCanvas=$('phone'), paint=screenCanvas.getContext('2d',{alpha:false});
+let watching=false, connection, retryTimer;
+function videoStatus(message,live=false){
+ screenCanvas.hidden=!live;
+ $('placeholder').hidden=live;
+ $('caption').textContent=message;
+ $('caption').classList.toggle('live',live);
+ $('expand').disabled=!live;
+}
+function stopVideo(message='Трансляция выключена'){
+ watching=false;
+ clearTimeout(retryTimer);
+ connection?.abort();
+ $('watch').textContent='Включить трансляцию';
+ screenCanvas.width=0;
+ videoStatus(message);
+ if(document.fullscreenElement===screenCanvas)document.exitFullscreen();
+}
+function showFrame(frame){
+ try{
+  if(screenCanvas.width!==frame.displayWidth||screenCanvas.height!==frame.displayHeight){
+   screenCanvas.width=frame.displayWidth;
+   screenCanvas.height=frame.displayHeight;
+  }
+  paint.drawImage(frame,0,0);
+  if(screenCanvas.hidden)videoStatus('В эфире · '+frame.displayWidth+' × '+frame.displayHeight,true);
+ }finally{frame.close()}
+}
+// HTTP chunks can split the length field or contain several complete frames.
+async function* accessUnits(body){
+ const reader=body.getReader();
+ let buffer=new Uint8Array(0);
+ try{
+  while(true){
+   const {done,value}=await reader.read();
+   if(done)return;
+   const bytes=new Uint8Array(buffer.length+value.length);
+   bytes.set(buffer);bytes.set(value,buffer.length);
+   buffer=bytes;
+   while(buffer.length>=4){
+    const header=new DataView(buffer.buffer,buffer.byteOffset).getUint32(0);
+    const size=header&0x7fffffff;
+    if(!size||size>8388608)throw Error('Invalid video packet');
+    if(buffer.length<4+size)break;
+    yield {type:header>>>31?'key':'delta',data:buffer.subarray(4,4+size)};
+    buffer=buffer.subarray(4+size);
+   }
+  }
+ }finally{await reader.cancel().catch(()=>{})}
+}
+function avcCodec(data){
+ // The SPS after an Annex B start code carries profile, constraints and level.
+ for(let i=3;i<data.length-3;i++){
+  if(data[i-3]===0&&data[i-2]===0&&data[i-1]===1&&(data[i]&31)===7){
+   return 'avc1.'+Array.from(data.subarray(i+1,i+4),x=>x.toString(16).padStart(2,'0')).join('');
+  }
+ }
+ throw Error('Missing H.264 configuration');
+}
+async function startVideo(){
+ if(!window.VideoDecoder)return stopVideo('Для просмотра открой панель в Chrome или Edge с поддержкой H.264.');
+ watching=true;
+ $('watch').textContent='Отключить трансляцию';
+ videoStatus('Подключение к телефону…');
+ const session=connection=new AbortController();
+ let decoder,decoded=false;
+ try{
+  const res=await fetch('/live',{method:'POST',signal:session.signal});
+  if(res.status===409)return stopVideo('Трансляция открыта в другой вкладке.');
+  if(!res.ok)throw Error('HTTP '+res.status);
+  decoder=new VideoDecoder({
+   output(frame){
+    if(session.signal.aborted)return frame.close();
+    decoded=true;
+    showFrame(frame);
+   },
+   error(){if(!session.signal.aborted)stopVideo('Не удалось декодировать H.264. Попробуй Chrome или Edge.')}
+  });
+  for await(const packet of accessUnits(res.body)){
+   if(decoder.state==='unconfigured'){
+    if(packet.type!=='key')continue;
+    decoder.configure({codec:avcCodec(packet.data),optimizeForLatency:true});
+   }
+   if(decoder.decodeQueueSize>12)throw Error('Decoder behind');
+   decoder.decode(new EncodedVideoChunk({...packet,timestamp:Math.round(performance.now()*1000)}));
+  }
+ }catch(error){
+  if(!session.signal.aborted)console.warn('scrcpy',error);
+ }finally{
+  if(decoder&&decoder.state!=='closed')decoder.close();
+  if(!session.signal.aborted){
+   session.abort();
+   videoStatus(decoded?'Связь потеряна. Переподключение…':'Проверь USB и доступ к scrcpy. Повтор через 5 с.');
+   retryTimer=setTimeout(startVideo,decoded?1500:5000);
+  }
+ }
+}
+$('watch').onclick=()=>watching?stopVideo():startVideo();
+$('expand').hidden=!document.fullscreenEnabled;
+$('expand').onclick=()=>screenCanvas.requestFullscreen();
+window.addEventListener('pagehide',()=>stopVideo());
+
 function selectMode(id){
  choice=id;
  for(const node of $('choices').children) node.setAttribute('aria-pressed',String(node.dataset.mode===id));
@@ -190,8 +323,63 @@ function drawOptions(){
  $('level').value=modes.elite.default_level;selectMode(choice);
 }
 function displayError(message){$('error').hidden=!message;$('error').textContent=message||''}
+const storageHints={
+ context:'Кадры решений и последние секунды перед ошибкой или зависанием.',
+ decisions:'Решения, спорные кадры и кадр сбоя. Без предыстории.',
+ all:'Каждый проверенный кадр. Может занять несколько гигабайт.'
+};
+function storageSettings(){
+ const mode=$('frames').value;
+ $('storageHint').textContent=storageHints[mode];
+ $('window').hidden=mode!=='context';
+ $('frames').disabled=active||busy;
+ $('contextSeconds').disabled=active||busy||mode!=='context';
+}
+$('frames').onchange=storageSettings;
+storageSettings();
+const activityNames={...labels,starting:'Получаю первый кадр',spin:'Lucky Treasure · жду награду',
+ 'lucky treasure animation':'Lucky Treasure · вращение','treasure animation':'Открытие сокровища',
+ 'miner animation':'Открытие клетки','dice animation':'Бросок кубика','victory animation':'Завершение боя',
+ 'revive animation':'Воскрешение',loading:'Загрузка',dealing:'Раздача карт',transition:'Смена экрана',
+ stale:'Перепроверяю экран',unknown:'Повторяю распознавание',codex:'Жду ответ Codex',
+ 'auto combat':'Автобой',intro:'Начало забега',elite:'Выбор награды Elite',home:'Главное меню'};
+let notified=false,configuredRun=null;
+const title=document.title;
+function notificationControl(){
+ $('notify').hidden=!('Notification' in window)||Notification.permission==='denied';
+ if(!$('notify').hidden)$('notify').textContent=localStorage.stallAlerts==='on'&&Notification.permission==='granted'?'Отключить уведомления о зависании':'Включить уведомления о зависании';
+}
+$('notify').onclick=async()=>{
+ if(localStorage.stallAlerts==='on'&&Notification.permission==='granted')localStorage.stallAlerts='off';
+ else if(await Notification.requestPermission()==='granted')localStorage.stallAlerts='on';
+ notificationControl();
+};
+notificationControl();
+function progress(s){
+ const p=s.paused?null:s.progress;
+ $('activity').hidden=!p;
+ if(p)$('activity').textContent=(activityNames[p.state]||'Проверяю экран')+' · '+p.elapsed+' с';
+ let warning='';
+ if(p?.warning==='static')warning='Экран почти не меняется уже '+p.unchanged+' с. Проверь игру.';
+ if(p?.warning==='heartbeat')warning='Нет обновлений от бота '+p.silence+' с. Проверь подключение и журнал.';
+ $('stall').hidden=!warning;
+ if($('stall').textContent!==warning)$('stall').textContent=warning;
+ document.title=warning?'⚠ Проверь бота · Rogue Bot':title;
+ if(warning&&!notified&&'Notification' in window&&Notification.permission==='granted'&&localStorage.stallAlerts==='on'){
+  try{new Notification('Rogue Bot',{body:warning,tag:'rogue-stall'})}catch{}
+ }
+ notified=!!warning;
+}
 function render(s){
  active=s.active;paused=s.paused;$('settings').disabled=active;
+ progress(s);
+ const config=active?s.options:s.saved;
+ if(config&&configuredRun!==s.run){
+  configuredRun=s.run;
+  $('frames').value=config.frames||'context';
+  $('contextSeconds').value=config.context_seconds||12;
+ }
+ storageSettings();
  $('joinField').hidden=!s.can_join;
  $('join').disabled=active||busy;
  $('localOnly').disabled=active||busy;
@@ -199,7 +387,10 @@ function render(s){
  $('resume').hidden=active||!s.saved;
  if(s.saved){
   $('resume').textContent='Продолжить прежнюю серию · '+s.saved.mode+' · '+s.stats.starts+' / '+s.saved.runs;
-  $('resume').onclick=()=>command('/resume/'+encodeURIComponent(s.run)+'?local_only='+$('localOnly').checked);
+  $('resume').onclick=()=>{
+   if(!$('contextSeconds').reportValidity())return;
+   command('/resume/'+encodeURIComponent(s.run)+'?local_only='+$('localOnly').checked+'&frames='+$('frames').value+'&context_seconds='+contextSeconds());
+  };
  }
  if(active&&s.options){$('join').checked=!!s.options.join;$('runs').value=s.options.runs;$('level').value=s.options.level;selectMode(s.options.mode)}
  $('start').hidden=active;$('controls').hidden=!active;$('start').disabled=busy;
@@ -210,8 +401,6 @@ function render(s){
  displayError(s.error);
  $('starts').textContent=s.stats?s.stats.starts+' / '+s.stats.limit:'—';$('calls').textContent=s.stats?.calls??'—';
  $('summary').textContent=active?'Текущая серия':s.run?'Последняя серия':'Серия';
- $('caption').textContent=s.frame?(active?'Экран телефона':'Последний кадр'):'Ожидание запуска';
- if(frame!==s.frame){frame=s.frame;$('phone').hidden=!frame;$('placeholder').hidden=!!frame;if(frame)$('phone').src='/frame?v='+encodeURIComponent(frame)}
  const rows=s.history.filter(row=>row[2]).map(([ts,v,action])=>{
    const row=document.createElement('article'),time=document.createElement('time'),body=document.createElement('div'),detail=document.createElement('small');
    time.textContent=ts;body.textContent=action==='join'?'Подключение к забегу':(labels[action]||action)+(action==='stat'?' '+v.stat:'');
@@ -299,7 +488,8 @@ async function command(url,payload){
  busy=false;await refresh()
 }
 $('join').onchange=renderPrice;
-$('setup').onsubmit=e=>{e.preventDefault();if(!active)command('/start',{mode:choice,local_only:$('localOnly').checked,runs:$('runs').valueAsNumber,level:$('levelField').hidden?82:$('level').valueAsNumber,...($('join').checked?{join:true}:{})})};
+function contextSeconds(){return $('frames').value==='context'?$('contextSeconds').valueAsNumber:12}
+$('setup').onsubmit=e=>{e.preventDefault();if(!active)command('/start',{mode:choice,frames:$('frames').value,context_seconds:contextSeconds(),local_only:$('localOnly').checked,runs:$('runs').valueAsNumber,level:$('levelField').hidden?82:$('level').valueAsNumber,...($('join').checked?{join:true}:{})})};
 $('pause').onclick=()=>command('/pause/'+!paused);
 $('stop').onclick=()=>command('/stop');
 $('level').oninput=$('runs').oninput=renderPrice;
@@ -311,7 +501,7 @@ function openGame(portable){
 }
 function drawSetup(s){
  if(!s.enabled||(!manualSetup&&!s.busy&&s.completed&&s.ready))return openGame(s.enabled);
- clearInterval(gameTimer);gameTimer=null;
+ clearInterval(gameTimer);gameTimer=null;stopVideo();
  $('wizard').hidden=false;$('game').hidden=true;$('settings').hidden=true;$('status').hidden=true;
  const steps={tools:s.ocr&&s.cli,login:s.login,adb:s.adb,device:s.device};
  const count=Object.values(steps).filter(Boolean).length;

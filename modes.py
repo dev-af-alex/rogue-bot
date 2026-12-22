@@ -22,9 +22,18 @@ SCROLL = {"earlier", "later"}
 
 
 def energy_balance(frame):
-    label = read(frame, (138, 49, 187, 69))
-    match = re.fullmatch(r"(\d+)\s*/\s*\d+", label)
-    return int(match[1]) if match else None
+    rect = (138, 49, 187, 69)
+    label = read(frame, rect)
+    # Compression can turn the capacity "44" into "b4". Keep the
+    # original balance and require a complete numeric reading on retry.
+    balance, separator, capacity = (part.strip() for part in label.partition("/"))
+    if not separator or not balance.isdecimal():
+        return None
+    if not capacity.isdecimal():
+        retry = re.fullmatch(r"(\d+)\s*/\s*\d+", read(frame, rect, 0))
+        if not retry or retry[1] != balance:
+            return None
+    return int(balance)
 
 
 def button_color(frame, x, y):

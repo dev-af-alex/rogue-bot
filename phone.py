@@ -1,8 +1,10 @@
 """ADB access bound to a single phone with Rogue Legend in the foreground."""
 
 import gzip
+import os
 import shutil
 import subprocess
+import time
 import zlib
 
 import cv2
@@ -18,8 +20,28 @@ def adb_executable():
     return PORTABLE_ADB or shutil.which("adb")
 
 
+def visual_change(before, current, point=None):
+    # Sparse samples avoid resizing and OCR on every intermediate video frame.
+    def differs(a, b, fraction):
+        diff = cv2.absdiff(a, b)
+        return diff is not None and (diff.max(axis=2) > 48).mean() > fraction
+
+    if point:
+        x, y = (v * 4 for v in point)
+        box = np.s_[max(0, y - 44) : y + 44 : 4, max(0, x - 70) : x + 70 : 4]
+        if differs(before[box], current[box], 0.07):
+            return True
+    return differs(before[::16, ::16], current[::16, ::16], 0.035)
+
+
 class Phone:
-    def __init__(self):
+    def __init__(self, capture=None):
+        self.mode = capture or os.getenv("ROGUE_CAPTURE", "scrcpy")
+        if self.mode not in ("adb", "scrcpy"):
+            raise ValueError("ROGUE_CAPTURE must be scrcpy or adb")
+        self.source = self.last = None
+        self.before_input = None
+        self.after_input = 0
         self.compress = True
         self.executable = adb_executable()
         if not self.executable:
@@ -39,7 +61,72 @@ class Phone:
             raise RuntimeError("Rogue Legend not in foreground")
 
     def frame(self):
+        requested = time.monotonic()
         self.verify()
+        if self.mode == "scrcpy":
+            import capture
+
+            if self.source is None:
+                self.source = capture.acquire(self.serial)
+            self.last = self.source.frames.read(max(self.after_input, requested))
+            if time.monotonic() - requested > 0.5:
+                self.verify()
+            return self.last.image
+        return self.screenshot()
+
+    def wait_for_signal(self, visible, cancelled, timeout):
+        """Watch the video only. A signal always requires a new verified frame."""
+        reference = self.before_input
+        self.before_input = None
+        if not self.source or reference is None:
+            return
+        after = self.after_input
+        deadline = time.monotonic() + timeout
+        while (remaining := deadline - time.monotonic()) > 0 and not cancelled():
+            latest = self.source.frames.wait_update(after, min(remaining, 0.2))
+            if latest is None:
+                continue
+            if latest.generation != reference.generation or visible(latest.image):
+                return
+            after = latest.timestamp
+
+    def wait_for_update(self, point, waiting, idle):
+        if not self.source:  # ADB diagnostics already block for a full capture.
+            return
+        reference = self.before_input or self.last
+        sent = self.before_input is not None
+        self.before_input = None
+        if reference is None:
+            return
+        now = time.monotonic()
+        # Animated battles need only a few checks per second. A static page
+        # still gets a periodic full scan, including small text-only changes.
+        after = max(self.after_input, now + (0.18 if waiting else 0))
+        deadline = now + (0.55 if sent else min(0.60, 0.25 + 0.07 * idle))
+        candidate = None
+        while (remaining := deadline - time.monotonic()) > 0:
+            latest = self.source.frames.wait_update(after, remaining)
+            if latest is None or latest.generation != reference.generation:
+                return
+            after = latest.timestamp
+            if not visual_change(reference.image, latest.image, point):
+                candidate = None
+                continue
+            if not sent or (
+                candidate is not None
+                and not visual_change(candidate, latest.image, point)
+            ):
+                return
+            candidate = latest.image
+
+    def close(self):
+        if self.source:
+            import capture
+
+            capture.release(self.source)
+            self.source = self.last = self.before_input = None
+
+    def screenshot(self):
         raw = self.raw_capture()
         if len(raw) == 1272 * 2772 * 4 + 16 and tuple(np.frombuffer(raw, "<u4", 3)) == (
             1272,
@@ -68,15 +155,22 @@ class Phone:
             self.verify()
         return self.adb("exec-out", "screencap")
 
-    def tap(self, point, hold):
+    def send_input(self, *args):
         self.verify()
+        if self.mode == "scrcpy":
+            if not self.source:
+                raise RuntimeError("Нет активного видеопотока scrcpy.")
+            self.source.frames.guard(self.last)
+        self.adb("shell", "input", *args)
+        self.before_input = self.last
+        self.after_input = time.monotonic() + 0.15
+        self.last = None
+
+    def tap(self, point, hold):
         x, y = [str(n * 4) for n in point]
         args = ["swipe", x, y, x, y, "1250"] if hold else ["tap", x, y]
-        self.adb("shell", "input", *args)
+        self.send_input(*args)
 
     def scroll_chapters(self, direction):
-        self.verify()
         start, end = {"earlier": (250, 555), "later": (555, 250)}[direction]
-        self.adb(
-            "shell", "input", "swipe", "264", str(start * 4), "264", str(end * 4), "600"
-        )
+        self.send_input("swipe", "264", str(start * 4), "264", str(end * 4), "600")

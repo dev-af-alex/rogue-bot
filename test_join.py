@@ -33,6 +33,7 @@ class JoinTest(unittest.TestCase):
             patch("bot.local", return_value=None),
             patch("bot.inspect_game") as model,
         ):
+            run.clock = Mock(side_effect=range(10))
             run.snap = None
             for _ in range(6):
                 view = run.recognize(self.phone.frame())

@@ -5,10 +5,10 @@ set "PYTHONUTF8=1"
 if not exist ".venv\Scripts\python.exe" (
   py -3.14 -m venv .venv || goto failed
 )
-if not exist ".venv\rogue-installed" (
+if not exist ".venv\rogue-installed-av19" (
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto failed
   ".venv\Scripts\python.exe" -m unittest || goto failed
-  echo ok> ".venv\rogue-installed"
+  echo ok> ".venv\rogue-installed-av19"
 )
 ".venv\Scripts\python.exe" launcher.py || goto failed
 pause
