@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from rogue_bot.adapters.device import scrcpy
+from rogue_bot.bootstrap.messages import Message, error_message
 
 log = logging.getLogger(__name__)
 MAX_AGE = 0.35
@@ -28,9 +29,7 @@ class VideoFrame:
 def game_image(frame):
     # scrcpy rounds the major axis down to a multiple of eight.
     if frame.width != 1272 or frame.height not in (2768, 2772):
-        raise RuntimeError(
-            f"scrcpy: получено {frame.width}×{frame.height}. Нужен портретный экран 1272×2772."
-        )
+        raise RuntimeError(Message("frame_size", width=frame.width, height=frame.height))
     image = frame.to_ndarray(format="bgr24")
     if frame.height != 2772:
         image = cv2.resize(image, (1272, 2772), interpolation=cv2.INTER_LANCZOS4)
@@ -68,7 +67,7 @@ class FrameBuffer:
                 )
 
             if not self.changed.wait_for(ready, timeout):
-                raise RuntimeError("Нет свежего кадра scrcpy. Проверь USB и экран телефона.")
+                raise RuntimeError(Message("no_frame"))
             if self.error:
                 raise RuntimeError(self.error)
             return self.latest
@@ -95,7 +94,7 @@ class FrameBuffer:
                 or now - self.latest.timestamp > MAX_AGE
                 or now - decision.timestamp > 2
             ):
-                raise RuntimeError("Кадр scrcpy устарел. Нажатие отменено.")
+                raise RuntimeError(Message("stale_frame"))
 
 
 class Viewer:
@@ -160,7 +159,7 @@ class Source:
             asyncio.run(self.produce())
         except Exception as exc:
             log.exception("scrcpy unavailable")
-            self.frames.reset(f"Ошибка scrcpy: {exc}")
+            self.frames.reset(Message("scrcpy_error", error=error_message(exc)))
         finally:
             self.running = False
 
@@ -191,9 +190,7 @@ class Source:
                     return
                 failures += 1
                 if failures >= 3:
-                    raise RuntimeError(
-                        "Потерян видеопоток. Проверь подключение телефона."
-                    ) from exc
+                    raise RuntimeError(Message("stream_lost")) from exc
                 log.warning("Reconnecting scrcpy: %s", exc)
                 await asyncio.sleep(0.5)
 
@@ -209,7 +206,7 @@ def acquire(serial, viewer=None):
             _source = Source(serial)
         source = _source
         if source.serial != serial:
-            raise RuntimeError("Трансляция привязана к другому телефону.")
+            raise RuntimeError(Message("stream_device"))
         if viewer:
             source.viewer = viewer
         else:

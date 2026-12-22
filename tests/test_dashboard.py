@@ -9,6 +9,7 @@ from starlette.requests import Request
 
 from rogue_bot.application.controller import Controller, SessionConflict
 from rogue_bot.bootstrap.config import Options
+from rogue_bot.bootstrap.messages import Message
 from rogue_bot.interfaces.dashboard import validate_origin
 
 
@@ -45,12 +46,19 @@ class DashboardTest(unittest.TestCase):
         ):
             folder = Path(d)
             controller = Controller(folder)
-            login.side_effect = [RuntimeError("Нет доступа"), None]
+            login.side_effect = [RuntimeError(Message("codex_login")), None]
             run.return_value.play.side_effect = RuntimeError("No transition")
-            for stage, reason in [("startup", "Нет доступа"), ("play", "No transition")]:
+            for stage, reason, displayed in [
+                (
+                    "startup",
+                    "Run codex login",
+                    "Выполни codex login и выбери вход через ChatGPT.",
+                ),
+                ("play", "No transition", "No transition"),
+            ]:
                 controller._worker(folder, Options(mode="adventure", local_only=False))
                 self.assertEqual(controller.status, "error")
-                self.assertEqual(controller.error, reason)
+                self.assertEqual(controller.error, displayed)
                 log = (folder / "errors.log").read_text(encoding="utf-8")
                 self.assertIn(stage, log)
                 self.assertIn(reason, log)

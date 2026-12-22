@@ -207,7 +207,7 @@ class EventLoopTest(unittest.TestCase):
             for _ in range(6):
                 self.run.step()
             self.run.clock.return_value = UNKNOWN_SECONDS
-            with self.assertRaisesRegex(RuntimeError, "Нет уверенного"):
+            with self.assertRaisesRegex(RuntimeError, "No confident decision"):
                 self.run.step()
         self.phone.tap.assert_not_called()
 

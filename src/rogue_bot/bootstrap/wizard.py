@@ -5,6 +5,7 @@ from threading import Lock, Thread
 from zipfile import BadZipFile
 
 from rogue_bot.adapters.codex import codex_environment, codex_executable
+from rogue_bot.bootstrap.messages import panel_error
 from rogue_bot.bootstrap.portable import (
     VERSION,
     check_device,
@@ -90,7 +91,7 @@ class Wizard:
             else:
                 self.inspect(action)
         except RuntimeError as exc:
-            self.error = str(exc)
+            self.error = panel_error(exc)
         except OSError, ValueError, BadZipFile, KeyError, subprocess.SubprocessError:
             self.error = {
                 "login": "Не удалось войти. Повтори вход в браузере.",

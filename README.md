@@ -1,110 +1,112 @@
 # Rogue Bot
 
-Серии забегов в английской версии Rogue Legend на Android. Проверенный профиль экрана — 1272×2772, портретный режим. Локальное распознавание работает без учётной записи. Codex подключается по желанию.
+Automate a series of runs in the English version of Rogue Legend on Android. The tested screen size is 1272×2772 in portrait mode. Local recognition works without an account. Codex fallback is optional.
 
-[Для разработчиков](docs/development.md) · [Карта проекта для ИИ-агента](AGENTS.md) · [Конфигурация](docs/config.example.toml)
+[Developer guide](docs/development.md) · [Agent guide](AGENTS.md) · [Example configuration](docs/config.example.toml)
 
 ## Windows
 
-[Скачать Portable ZIP](https://github.com/dev-af-alex/rogue-bot/releases/latest). Распакуй архив **RogueBot-v…-windows-x64.zip** целиком и запусти **RogueBot.exe**. Мастер проверит Tesseract и поможет скачать ADB с сайта Google и подключить телефон. Для готовой сборки Python и Node.js устанавливать не нужно.
+[Download the Portable ZIP](https://github.com/dev-af-alex/rogue-bot/releases/latest). Extract **RogueBot-v…-windows-x64.zip** in full and run **RogueBot.exe**. Setup checks Tesseract, helps download ADB from Google and connects your phone. Portable runs without a separate Python or Node.js installation.
 
-[Установка, запуск и сборка для Windows x64](WINDOWS.md). В исходниках точка входа — `Start.cmd`. Локальная сборка — `Build.cmd`.
+See [Windows x64 setup, usage and builds](WINDOWS.md). Use `Start.cmd` to run from source and `Build.cmd` to build locally.
 
-## Запуск серии
+## Start a series
 
-Для запуска из исходников нужны uv, Python 3.14, ADB и Tesseract с английским языком. Выполни `uv sync --locked` в корне проекта. [Установка и проверка в Linux](#установка-и-проверка-в-linux).
+To run from source, install uv, Python 3.14, ADB and Tesseract with English language data. Run `uv sync --locked` from the repository root. See [Linux setup and checks](#linux-setup-and-checks).
 
-На телефоне открой Adventure и скрой уведомления. В Windows запусти `RogueBot.exe` или `Start.cmd`. В Linux из каталога проекта с готовым окружением выполни команду
+Open Adventure on your phone and hide notifications. On Windows, run `RogueBot.exe` or `Start.cmd`. On Linux, run the following command from the project directory after setup.
 
 ```bash
 uv run --locked rogue-panel
 ```
 
-[Панель запуска](http://127.0.0.1:8765) откроется в браузере. Выбери режим, укажи число забегов, проверь суммарный расход энергии и нажми **Запустить серию**. До этого момента программа не управляет телефоном.
+The [dashboard](http://127.0.0.1:8765) opens in your browser. The controls are in Russian, with their labels shown here in parentheses. Select a mode, enter the number of runs, review the total energy cost and click **Start series** (Запустить серию). The bot waits until then to send input to the phone.
 
-- **Elite** — по умолчанию глава 82. Бот включает Elite переключателем справа от START, открывает Star Challenge, ищет нужный номер и нажимает READY именно на этой карточке. Затем он доводит множитель до 3× Reward и проверяет цену ×15 и недоступность кнопки «+». Если игра уже запомнила максимум, бот сразу проверяет его. Если не удаётся подтвердить выбор или энергии меньше 15, забег не запускается. После старта бот распознаёт окно Level Modifiers и нажимает Continue. Перед каждой следующей попыткой бот снова выбирает заданную главу. Три старта стоят 45 энергии.
-- **Adventure** — 5 энергии за старт. Бот запускает текущую главу. Если игра переключила главу после победы, следующая попытка пройдёт на новой.
+- **Elite** defaults to chapter 82. The bot toggles Elite to the right of START, opens Star Challenge, finds the requested chapter and taps READY on its card. It raises the multiplier to 3× Reward or checks the saved maximum. It verifies the ×15 price and that the + button is disabled. If verification fails or energy is below 15, the run cannot start. After launch it taps Continue in Level Modifiers. It reselects the same chapter before each attempt. Three starts cost 45 energy.
+- **Adventure** costs 5 energy per start. The bot plays the current chapter. If the game advances after a win, the next run uses the new chapter.
 
-Панель показывает журнал действий, число стартов и вызовов Codex. Кнопки паузы и остановки управляют запущенной из панели серией. Уже начатые автоброски и бои в игре продолжаются. Закрытие вкладки оставляет программу работающей. Для завершения останови серию и нажми Ctrl+C в терминале программы.
+The dashboard shows the action log, starts and Codex calls. Pause and Stop control the series launched from the dashboard. Automatic rolls and battles already in progress continue in the game. Closing the tab leaves the bot running. To quit, stop the series and press Ctrl+C in the terminal.
 
-### Трансляция экрана
+### Live view
 
-В Chrome или Edge нажми **Включить трансляцию**. Просмотр работает и без запуска серии. Виден весь экран телефона, включая уведомления. Кнопка справа разворачивает видео на весь экран. Чтобы завершить просмотр, нажми **Отключить трансляцию** или закрой вкладку. Остановка серии сама по себе трансляцию не выключает.
+In Chrome or Edge, click **Start stream** (Включить трансляцию). You can watch without starting a series. **The entire phone screen is visible, including notifications.** The button on the right opens full screen. Click **Stop stream** (Отключить трансляцию) or close the tab to stop viewing. Stopping a series leaves live view on.
 
-Для просмотра нужна одна вкладка с поддержкой WebCodecs и H.264. При первом запуске просмотра или распознавания из исходников программа скачает [scrcpy-server 3.3.4](https://github.com/Genymobile/scrcpy/releases/tag/v3.3.4) в `downloads` в каталоге данных и проверит SHA-256. В Windows Portable сервер входит в комплект. Установка настольной программы scrcpy не требуется.
+Use one tab with WebCodecs and H.264 support. When running from source, the first live view or recognition session downloads [scrcpy-server 3.3.4](https://github.com/Genymobile/scrcpy/releases/tag/v3.3.4) to `downloads` in the data directory and verifies SHA-256. Windows Portable includes the server. The scrcpy desktop app is optional.
 
-### Источник кадров
+### Frame capture
 
-По умолчанию бот и панель в одном процессе используют общий видеопоток scrcpy без звука и управления. Серия сама включает захват, даже если просмотр выключен. Когда серия завершена и просмотр закрыт, программа освобождает подключение. Запуск из терминала работает без панели.
+By default, the bot and dashboard share one scrcpy video stream per process with audio and control disabled. Starting a series activates capture even with live view off. The connection closes once both the series and live view end. The CLI works independently of the dashboard.
 
-В Lucky Treasure после SPIN бот ждёт появления награды в видеопотоке до 9 секунд без OCR промежуточных кадров. Он нажимает на пустое место под наградой только после проверки текста. Если сигнал не появился, возобновляется обычное распознавание.
+After SPIN in Lucky Treasure, the bot watches the stream for a reward for up to 9 seconds, skipping OCR on intermediate frames. It taps the empty space below the reward only after verifying the text. If no signal appears, normal recognition resumes.
 
-Бот декодирует H.264 через PyAV. Настройки потока — до 20 кадров в секунду и 16 Мбит/с. Для экрана 1272×2772 кодировщик может выдать 1272×2768. Перед анализом программа восстанавливает высоту 2772 с интерполяцией Lanczos. Другие размеры отклоняются. Бот ждёт свежий кадр для каждого шага и отдельный кадр для проверки перед действием. После разрыва связи накопленные данные сбрасываются. Если свежий кадр получить не удалось, серия останавливается. Через ADB бот проверяет активное приложение, нажимает кнопки и прокручивает экран.
+PyAV decodes H.264 at up to 20 fps and 16 Mbps. For a 1272×2772 screen, the encoder may output 1272×2768. The bot restores the height to 2772 with Lanczos interpolation before analysis and rejects other sizes. Each step needs a fresh frame plus a separate frame for pre-input verification. A disconnect clears buffered data. If a fresh frame is unavailable, the series stops. ADB checks the foreground app, taps and scrolls.
 
-Видеопоток не записывается и не передаётся в Codex. Для журнала и резервного распознавания бот использует отдельные кадры 636×1386. Для диагностики можно получать снимки через ADB. В Linux запусти панель командой `ROGUE_CAPTURE=adb uv run --locked rogue-panel` или добавь `--capture adb` к команде `rogue-bot`. Эта настройка действует только на распознавание. Автоматического перехода на скриншоты при ошибке нет.
+The bot never records the video stream or sends it to Codex. Logs and fallback recognition use individual 636×1386 frames. For diagnostics on Linux, run `ROGUE_CAPTURE=adb uv run --locked rogue-panel` or add `--capture adb` to `rogue-bot`. This switches recognition alone to ADB screenshots. Capture failures never trigger an automatic switch.
 
-### Статус и сохранение кадров
+### Status and frame retention
 
-Над трансляцией видны текущий этап и время на нём. Через 15 с почти неподвижного изображения или отсутствия обновлений от бота панель показывает предупреждение и меняет заголовок вкладки. Для системных уведомлений нажми **Включить уведомления о зависании** и разреши их браузеру. Вкладка должна оставаться открытой. Во время паузы предупреждения отключены. Предупреждение само по себе не запускает нажатий и не останавливает серию.
+The dashboard shows the current stage and elapsed time above the video. After 15 seconds of little screen movement or no bot updates, it displays a warning and changes the tab title. For desktop alerts, click **Enable stall notifications** (Включить уведомления о зависании), grant browser permission and keep the tab open. Pausing disables alerts. Warnings alone never trigger taps or stop the series.
 
-Перед стартом или продолжением выбери режим в поле **Сохранение кадров**.
+Before starting or resuming, choose **Frame retention** (Сохранение кадров).
 
-| Режим | Что останется в папке серии |
-|---|---|
-| Решения и ошибки | По умолчанию сохраняются решения и последние 12 с перед сбоем или предупреждением о неподвижном экране. Можно задать от 1 до 60 с. |
-| Только решения | Кадры действий, перепроверок с изменившимся экраном, неясных экранов, обращений к Codex и самого сбоя. |
-| Все кадры анализа | Все кадры, переданные в основной цикл распознавания. |
+| Mode | CLI | Saved frames |
+|---|---|---|
+| Decisions and errors (Решения и ошибки) | `--frames context --context-seconds 12` | Default. Decision frames plus the last 12 seconds before a failure or frozen screen warning. Adjustable from 1 to 60 seconds. |
+| Decisions only (Только решения) | `--frames decisions` | Actions, verification frames showing a changed screen, uncertain screens, Codex calls and the failure itself. |
+| All analyzed frames (Все кадры анализа) | `--frames all` | Every frame passed to the main recognition loop. |
 
-Все режимы сохраняют полный журнал событий и замеров в SQLite. Поле `frame` служит идентификатором наблюдения. В экономных режимах для обычного ожидания PNG на диске может отсутствовать. Для разбора сопоставляй имена сохранённых PNG с журналом по этому полю. Дополнительные кадры крутки Lucky Treasure имеют метку времени в имени и сохраняются с частотой до двух в секунду без отдельной записи OCR.
+All modes keep complete event and timing logs in SQLite. Use the observation ID (`frame`) to match PNG filenames to log entries. Selective modes may omit PNGs for routine waits. Extra Lucky Treasure spin frames have timestamps in their filenames. The bot saves up to two per second without separate OCR entries.
 
-В режиме с предысторией бот держит в оперативной памяти кадры за выбранное число секунд. При аварийном завершении процесса или выключении ПК буфер может быть потерян. Смена режима не удаляет файлы прежних серий. В терминале доступны `--frames context --context-seconds 12`, `--frames decisions` и `--frames all`.
+Context mode buffers recent frames in memory for the selected interval. A crash or power loss can discard this buffer. Changing modes preserves files from earlier series.
 
-### OCR и ожидание изменений
+### OCR and screen changes
 
-Бот загружает английскую модель Tesseract один раз на рабочий поток. Если библиотека недоступна, режим по умолчанию использует консольный Tesseract. Переменная `ROGUE_OCR=native` требует нативную библиотеку, `ROGUE_OCR=cli` включает консольный вариант. Кеш на 128 записей используется только для выбранных подписей и названий при точном совпадении пикселей после предобработки. Цены, баланс и подтверждения проверяются заново.
+The bot loads the English Tesseract model once per worker thread. By default, it falls back to the Tesseract CLI if the native library is unavailable. Set `ROGUE_OCR=native` to require the library or `ROGUE_OCR=cli` to force the CLI. A 128-entry cache covers selected labels and names only when preprocessed pixels match exactly. The bot always rechecks prices, balances and confirmations.
 
-При захвате через scrcpy после нажатия бот ждёт как минимум 150 мс, затем ищет изменение и стабилизацию экрана. При динамичном бое проверяет кадры с интервалом от 180 мс. При статичном экране периодически повторяет анализ. Перед нажатием сохраняется отдельная проверка свежего кадра. Время следующей проверки зависит от анимации и длительности анализа.
+After a tap, scrcpy capture waits at least 150 ms for the screen to change and settle. During animated battles, checks are at least 180 ms apart. Static screens get periodic scans. Animation and analysis time affect the next check. Every tap still requires a separate fresh frame.
 
-В журнале `run.db` таблица `ocr_timing` хранит число запросов к OCR (`calls`), попаданий в кеш (`hits`) и суммарное время чтения в секундах (`seconds`) для каждого записанного кадра, включая перепроверку. Соединяй с таблицей `timing` по `frame`. Время OCR уже входит в замеры этапов. [Как сравнивать замеры](docs/development.md#как-сравнивать-замеры).
+In `run.db`, `ocr_timing` records OCR requests (`calls`), cache hits (`hits`) and total reading time (`seconds`) per logged frame, including verification. Join it to `timing` on `frame`. Stage times already include OCR. See [Comparing timings](docs/development.md#comparing-timings).
 
-### Распознавание без Codex
+### Local recognition
 
-По умолчанию в панели включён режим **Без Codex**. При старте и продолжении серии бот использует только локальное распознавание. При повторяющихся неясных кадрах серия остановится, последний кадр и журнал останутся в папке серии. Для резервного распознавания моделью сними галочку перед запуском или продолжением. В Portable кнопка «Войти» в настройке доступна отдельно. Вход нужен только для резервного распознавания. В командной строке бот работает локально, если не указан `--codex`.
+**Without Codex** (Без Codex) is checked by default. Starting or resuming uses only local recognition. Repeated uncertain frames stop the series and leave the last frame and log in its directory. To allow fallback, clear the checkbox before starting or resuming. Portable offers **Sign in** (Войти) separately in setup. Only fallback requires sign-in. The CLI runs locally unless you pass `--codex`.
 
-### Подключение во время игры
+### Join or resume a run
 
-Если забег начат вручную, выбери его режим, отметь **Забег уже идёт** и нажми **Подключиться к забегу**. Текущий забег входит в лимит. При числе забегов 1 бот закончит только текущий, при 3 запустит ещё два. В командной строке для этого есть `--join` с новой папкой. Навыки до подключения неизвестны. В таблице забег помечен «с середины», влияет на замеры кадров и исключён из сводки побед, навыков и длительности.
+To join a run you started manually, select its mode, check **Run in progress** (Забег уже идёт) and click **Join run** (Подключиться к забегу). The current run counts toward the limit. A limit of 1 finishes just that run. A limit of 3 adds two more. In the CLI, use `--join` with a new directory. Earlier skills are unknown. The table marks the run as partial (с середины). It counts toward frame timings but is excluded from win, skill and duration summaries.
 
-Если последняя серия прервалась, открой на телефоне тот же забег. Если бот уже записал результат, открой меню игры. Нажми **Продолжить прежнюю серию**. Бот восстановит режим, лимит и навыки из журнала.
+To resume an interrupted series, reopen the same run on your phone. If the bot already logged its result, open the game menu. Click **Resume previous series** (Продолжить прежнюю серию). The bot restores the mode, limit and skills from the log.
 
-## Аналитика забегов
+## Run analytics
 
-Под журналом действий панель раз в 15 секунд обновляет данные из 30 последних папок серий по имени. Выбери главу для сравнения билдов в одинаковых условиях или отдельную серию для проверки изменений бота. Панель и CLI по умолчанию используют общий каталог серий.
+Every 15 seconds, the dashboard refreshes analytics below the action log using the 30 latest series directories sorted by name. Filter by chapter to compare builds under similar conditions or select one series to review bot changes. The dashboard and CLI share the series directory by default.
 
-В таблице забегов видны навыки по журналу бота, покупки характеристик в магазине и время от старта до результата, включая паузы. Записи без старта пропускаются. Забеги без результата участвуют в замерах обработки кадров. Для доли побед и медианы длительности нужны завершённые забеги.
+The run table shows logged skills, shop stat purchases and time from start to result, including pauses. It skips entries without a start. Unfinished runs contribute to frame timings. Win rate and median duration require completed runs.
 
-В таблице навыков сравниваются результаты с навыком в итоговом билде и без него. Повторы не увеличивают число забегов, утраченные навыки исключаются. Прочерк означает отсутствие наблюдений. Маленькая выборка и совместный выбор нескольких навыков могут искажать сравнение.
+The skill table compares results with and without each skill in the final build. Each run counts once per skill. Lost skills are excluded. A dash means no observations. Small samples and skills often chosen together can skew comparisons.
 
-В разделе скорости отсортируй приоритеты по суммарному времени этапов и экранов. Для редких задержек смотри P95. Время кадра включает захват, локальный анализ, обращение к Codex, проверку и прочие операции внутри шага. Паузы между шагами и возврат в меню не учитываются. Для проверки и Codex учитываются только кадры с соответствующим замером. Таблица ответов Codex отдельно учитывает вызовы без завершённого кадра.
+Use total time by stage and screen to prioritize performance work. Check P95 for occasional delays. Frame time includes capture, local analysis, Codex, verification and other work within a step. It excludes time between steps and the return to the menu. Codex and verification statistics include only frames with those measurements. The Codex response table also counts calls without a completed frame.
 
-## Настройки и данные
+## Settings and data
 
-Путь к данным показывает `uv run --locked rogue-doctor --offline`. В Windows это `%LOCALAPPDATA%\RogueBot`, в Linux — `$XDG_DATA_HOME/rogue-bot` или `~/.local/share/rogue-bot`. Журналы и кадры хранятся в подкаталоге `series`. При неопределённом результате последнего нажатия продолжение блокируется. Проверь игру и подключись к уже начатому забегу в новой серии.
+Run `uv run --locked rogue-doctor --offline` to find the data directory. Windows uses `%LOCALAPPDATA%\RogueBot`. Linux uses `$XDG_DATA_HOME/rogue-bot` or `~/.local/share/rogue-bot`. Logs and frames live under `series`. If the outcome of the last tap is unknown, the bot blocks resuming. Check the game and join the active run in a new series.
 
-Скопируй [пример](docs/config.example.toml) в `config.toml` в каталоге данных. Приоритет настроек от низшего к высшему — встроенные значения, TOML, переменные `ROGUE_*`, явно заданные флаги CLI или поля формы. Например, `ROGUE_FRAMES=decisions` меняет режим записи. Разрешение на отправку кадров в файл не записывается. После изменения настроек перезапусти панель.
+Copy the [example](docs/config.example.toml) to `config.toml` in the data directory. In order of increasing priority, settings come from built-in defaults, TOML, `ROGUE_*` environment variables, then explicit CLI flags or form fields. For example, `ROGUE_FRAMES=decisions` changes frame retention. The config file never stores permission to send frames. Restart the dashboard after editing settings.
 
-## Запуск из терминала
+## Command line
 
-Для трёх забегов Elite или одного Adventure используй соответствующую команду
+Choose the first command for three Elite runs or the second for one Adventure run.
 
 ```bash
 uv run --locked rogue-bot --mode elite --level 82 --runs 3
 uv run --locked rogue-bot --mode adventure
 ```
 
-Лимит учитывает победы и поражения. Бот выбирает бесплатное Continue, закрывает распознанные окна и возвращается в меню. Набор навыков очищается при каждом старте. При запуске или продолжении серии бот задаёт общий бюджет времени из расчёта 20 минут на каждую запрошенную попытку. После 120 секунд без действия или 6 секунд подряд без уверенного решения бот останавливается. Ручная пауза не расходует бюджет. При возобновлении указывай прежние режим, главу, общий лимит и папку. Для новой серии используй новую папку. Серию с записью `done` продолжить нельзя.
+Wins and losses both count toward the limit. The bot selects the free Continue option, dismisses recognized dialogs and returns to the menu. Each start resets the skill set.
 
-Для отчёта и проверки решений укажи в переменной `RUN` полный путь к папке серии с `run.db`.
+Starting or resuming sets a total time budget of 20 minutes per requested attempt. The bot stops after 120 seconds without an action or 6 consecutive seconds without a confident decision. Manual pauses suspend the budget. To resume, reuse the mode, chapter, total limit and directory. Use a new directory for a new series. A `done` entry prevents resuming.
+
+For reports and decision checks, set `RUN` to the full path of the series directory containing `run.db`.
 
 ```bash
 uv run --locked rogue-report "$RUN"
@@ -112,39 +114,39 @@ uv run --locked rogue-report "$RUN" --attempt 1
 uv run --locked rogue-replay "$RUN"
 ```
 
-Команда `rogue-replay` сверяет решения по журналу без ADB, сети и OCR. Параметр `--ocr` дополнительно проверяет доступные снимки. Уменьшение снимков может влиять на распознавание.
+`rogue-replay` checks logged decisions without ADB, network access or OCR. Add `--ocr` to check available screenshots too. Downscaling may affect recognition.
 
-Отчёт измеряет время от старта или подключения к забегу до подтверждения результата. Вызовы Codex считаются по запускам CLI, включая неудачные попытки. В таблице `calls` фиксируется начало вызова до ожидания ответа, в `timing` — время захвата, локального распознавания, модели и проверки перед нажатием. Возврат в меню учитывается отдельно.
+The report measures time from starting or joining a run until its result is confirmed. Codex calls count CLI launches, including failed attempts. The `calls` table records the start before waiting for a response. The `timing` table records capture, local recognition, model and pre-input verification times. The return to the menu is timed separately.
 
-Чтобы прервать серию, нажми Ctrl+C. Для продолжения открой игру и укажи папку серии. Так можно продолжить серию из трёх попыток Elite.
+Press Ctrl+C to interrupt a series. To resume, open the game and pass the series directory. This example resumes a three-run Elite series.
 
 ```bash
 uv run --locked rogue-bot --mode elite --level 82 --runs 3 --run "$RUN"
 ```
 
-Восстановление опирается на записанные действия. Если ты вручную выбрал навыки, журнал об этом не узнает. При смене приложения, потере ADB, повторе одной команды без перехода или нескольких неопознанных кадрах проверь последний снимок перед перезапуском.
+Recovery uses logged actions. Skills you chose manually are missing from the log. Check the last screenshot before restarting if the foreground app changed, ADB disconnected, a command repeated without a transition or several frames went unrecognized.
 
-## Воскрешение и возврат в меню
+## Reviving and returning to the menu
 
-В Adventure и Elite бот проверяет окно Revive Now! локально. Одиночную кнопку Revive он нажимает при положительном остатке Free Revives left today. В окне с двумя кнопками бот нажимает правую оранжевую Free с фиолетовым значком видео. При действующем пропуске игра пропускает рекламу автоматически. Бот не проверяет наличие пропуска, поэтому без него может открыться реклама.
+In Adventure and Elite, the bot checks **Revive Now!** locally. It taps a single Revive button only when **Free Revives left today** is positive. With two buttons, it taps the orange **Free** button on the right with a purple video icon. The game skips ads with an active pass. The bot does not check for a pass, so an ad may play.
 
-Перед нажатием бот повторно проверяет предложение на свежем кадре. Кнопку за кристаллы он не использует. Если бесплатный вариант не подтверждён, бот ждёт.
+Before tapping, the bot rechecks the offer on a fresh frame. It never spends gems on a revive. If it cannot verify a free option, it waits.
 
-После результата и перед следующим стартом бот закрывает уведомления событий по надписи Tap anywhere to close внизу экрана. В окне Album Ending Soon! он ждёт появления этой надписи и нажимает на неё. Кнопку Go Now бот пропускает.
+Between a result and the next start, the bot dismisses event notices using **Tap anywhere to close** at the bottom. In **Album Ending Soon!**, it waits for this prompt and taps it, skipping **Go Now**.
 
-## Настройка Codex и проверка скорости
+## Codex setup and benchmarking
 
-При запуске из исходников программа ищет Codex CLI в `PATH`. Для резервного распознавания установи CLI и войди через ChatGPT. Проверить подключение можно командой `uv run --locked rogue-doctor --codex`. Windows Portable включает версию CLI, указанную в [скрипте упаковки](packaging/package_windows.py).
+When running from source, install Codex CLI on `PATH` and sign in through ChatGPT for fallback recognition. Check the connection with `uv run --locked rogue-doctor --codex`. Windows Portable bundles the CLI version specified in the [packaging script](packaging/package_windows.py).
 
-Настройки считываются при запуске серии. Их можно задать в PowerShell до запуска `Start.cmd`. При распознавании CLI игнорирует личный конфиг Codex. Файл настроек Rogue Bot применяется отдельно.
+The bot reads settings at the start of a series. You can set them in PowerShell before running `Start.cmd`. During recognition the CLI ignores your personal Codex configuration. Rogue Bot applies its own settings separately.
 
-| Переменная | По умолчанию | Значение |
+| Variable | Default | Values |
 |---|---|---|
-| `ROGUE_CODEX_MODEL` | `auto` | Выбор CLI или имя доступной модели с поддержкой изображений |
-| `ROGUE_CODEX_EFFORT` | `low` | `low`, `medium` или `high` |
-| `ROGUE_CODEX_TIMEOUT` | `75` | Лимит одного процесса в секундах, от 1 до 300 |
+| `ROGUE_CODEX_MODEL` | `auto` | Let the CLI choose or name an available model with image support |
+| `ROGUE_CODEX_EFFORT` | `low` | `low`, `medium` or `high` |
+| `ROGUE_CODEX_TIMEOUT` | `75` | Per-process timeout in seconds, 1–300 |
 
-`rogue-benchmark` читает журнал и снимки серии без подключения к телефону. По умолчанию он локально повторяет распознавание кадров, для которых в журнале есть вызов Codex. Параметр `--rows` выбирает номера строк `log.rowid`. Каждый явный `--model` отправляет по одной замаскированной копии каждого выбранного кадра через CLI и расходует лимиты подписки. `--repeat` повторяет весь набор для каждой модели.
+`rogue-benchmark` reads the series log and screenshots without connecting to a phone. By default, it reruns local recognition on frames with logged Codex calls. Use `--rows` to select `log.rowid` values. **Each explicit `--model` sends one masked copy of each selected frame through the CLI and uses subscription quota.** `--repeat` repeats the full set for each model.
 
 ```powershell
 $run = (Get-ChildItem "$env:LOCALAPPDATA\RogueBot\series" -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
@@ -152,47 +154,61 @@ uv run --locked rogue-benchmark $run
 uv run --locked rogue-report $run
 ```
 
-`matched` показывает совпадения типа экрана и действия с журналом. Совпадение не гарантирует правильности решения. Повторная проверка экрана может отменить нажатие. Записи хранят уменьшенные кадры, поэтому результат OCR на телефоне может отличаться.
+`matched` counts screen types and actions that agree with the log. Agreement cannot establish correctness. A fresh check may cancel the tap. Saved frames are smaller, so live OCR may differ.
 
-Таблица `call_details` и команда `rogue-report` показывают параметры запроса, время подготовки изображения и отметки событий CLI в секундах от запуска процесса. `turn_to_answer` включает ожидание сервиса, сеть и генерацию. `cli` включает также запуск и закрытие процесса. Сырые сообщения CLI в эту таблицу не записываются.
+The `call_details` table and `rogue-report` show request settings, image preparation time and CLI event timestamps in seconds from process launch. `turn_to_answer` includes service wait time, network latency and generation. `cli` also includes process startup and shutdown. The table omits raw CLI messages.
 
-## Распознавание
+## Screen recognition and decisions
 
-Во время заставки Survive 30 Rolls и вращения барабанов Lucky Treasure бот локально ждёт следующего кадра. Для запуска вращения он ищет кнопку SPIN!
+OpenCV and Tesseract handle familiar screens. With **Without Codex** (Без Codex) unchecked or `--codex` enabled, the bot sends unrecognized frames through `codex exec` using your current ChatGPT sign-in and subscription quota. In local mode, 6 seconds without a confident decision stops the series.
 
-При неясных надписях на развилке магазин/костёр бот повторяет OCR на уменьшенной копии. В Another Abandoned Cart он берёт 50 жетонов без потери атаки, в Haunting Spirits и A deal you can refuse выбирает Walk Away. В A deal you **cannot** refuse оба варианта штрафные. Бот сохраняет полезные клетки ценой **всех магазинных жетонов текущего забега**. Перед нажатием он проверяет обе карточки на свежем кадре. Если условия не подтвердились, он не нажимает кнопку.
+**Privacy.** Before sending a frame, the bot masks the top 144 rows of the 636×1386 copy. Notifications below that area may remain visible. Local screenshots include the entire screen. The SQLite log and screenshots stay in the series directory.
 
-OpenCV и Tesseract разбирают знакомые экраны. При снятой галочке «Без Codex» или с параметром `--codex` программа отправляет нераспознанные кадры через `codex exec` с текущей авторизацией ChatGPT. Это использует лимиты подписки. В локальном режиме бот остановит серию, если не сможет уверенно выбрать действие за 6 секунд. Перед отправкой копии кадра бот закрывает верхние 144 строки изображения 636×1386. Ниже этой области могут остаться уведомления. Локальные снимки содержат весь экран. Журнал SQLite и снимки остаются в папке серии.
+The [strategy](src/rogue_bot/domain/strategy.py) defines priorities, sources of missing effects and purchase limits. On an unclear screen, the bot first gets a fresh frame. During map movement, it retries local recognition for 2.5 seconds before allowing a Codex call. Glare on any LEVEL UP or POWER UP card delays selection. On a second frame, the bot can infer one missing POWER UP name from learned skills. It checks for free revives before detecting animations.
 
-В файле [стратегии](src/rogue_bot/domain/strategy.py) заданы приоритеты, источники недостающих эффектов и ограничения покупок. При неясном экране бот сначала получает свежий кадр. При движении по карте бот повторяет локальное распознавание в течение 2,5 с, прежде чем разрешить обращение к Codex. Засветка любой карточки LEVEL UP или POWER UP откладывает выбор. На повторном кадре бот может восстановить одно пропущенное название POWER UP по уже изученным навыкам. Бесплатное воскрешение проверяется до распознавания анимаций.
+The bot waits locally for the next frame during **Survive 30 Rolls** and while the **Lucky Treasure** reels spin. It looks for **SPIN!** to start a spin. For unusual minigames and pop-ups, Codex can suggest coordinates when enabled. Python checks bounds and captures another frame before tapping. Skill matching is approximate. Both OCR and the model can make mistakes.
 
-Бот распознаёт Goblin Encampment (Raid Camp вместо потери здоровья) и The Magical Shop Taxi (No Thanks с бесплатным лечением) по тексту вариантов и условиям. В The Dark Fissure и Two Fight, the Third Benefits выбирает бесплатный обычный навык вместо потери максимального HP. В Cursed Vendor он читает оба нижних штрафа и избегает падения и первого хода врага. Из допустимых вариантов предпочитает сохранить здоровье, затем воскрешения. Перед Sign повторно сверяет обе карточки. Если локально определить действие не удалось, с параметром `--codex` бот обращается к Codex. Для нестандартных мини-игр и всплывающих окон Codex может предложить координаты. Python проверяет границы и повторно захватывает экран перед нажатием. Сопоставление навыков приблизительное, ошибки OCR и модели возможны.
+### Events
 
-На картах **Elysium** и **Ancient Waterway** бот всегда идёт к магазину, если он есть на одной из двух карточек пути. В Elite бот читает название с выбранной карточки Star Challenge, в Adventure — с главного экрана. Правило действует при любом номере главы. Второй вариант и запас серебра на выбор не влияют.
+| Event | Decision |
+|---|---|
+| Another Abandoned Cart | Take 50 tokens without losing attack. |
+| Haunting Spirits, A deal you can refuse | Choose Walk Away. |
+| A deal you **cannot** refuse | Both options carry penalties. Keep useful tiles at the cost of **all shop tokens for this run**. Tap only after verifying both cards on a fresh frame. |
+| Goblin Encampment | Verify the options and conditions, then choose Raid Camp to preserve health. |
+| The Magical Shop Taxi | Verify the options and conditions, then choose No Thanks for free healing. |
+| The Dark Fissure, Two Fight, the Third Benefits | Take a free common skill to preserve maximum HP. |
+| Cursed Vendor | Read both lower penalties. Avoid falling and letting the enemy act first. Among valid options, prioritize health, then revives. Recheck both cards before tapping Sign. |
 
-На остальных картах на развилке «магазин или костёр» бот сравнивает баланс с `SHOP_PATH_TOKENS` в [стратегии](src/rogue_bot/domain/strategy.py). Порог в 190 жетонов соответствует цене одного легендарного навыка или двух обычных без скидки. Ниже порога бот идёт к костру и всегда выбирает Train. Если второй путь ведёт к дому или на пустую клетку, бот выбирает магазин независимо от баланса. При неясном выборе бот может обратиться к Codex, если это разрешено.
+If local recognition cannot determine an action, `--codex` allows fallback.
 
-## Мини-игры
+### Route choices
 
-**Dice Battle.** Пока у героя меньше 16 очков, бот бросает кубики. При 16–21 он останавливается. Перед нажатием бот повторно считывает очки героя и дожидается изменения суммы после броска. При первой победе он нажимает CLAIM, при проигрыше — Leave.
+On **Elysium** and **Ancient Waterway**, the bot always chooses the shop if either route card offers it, regardless of chapter, other route or silver balance. It reads the map name from the selected Star Challenge card in Elite and the home screen in Adventure.
 
-**Treasure Miner.** Бот читает поле 7×7, оставшиеся кирки и видимые грани кристаллов. Для каждого хода [решатель](src/rogue_bot/application/miner.py) перебирает совместимые размещения фигур без пересечений. Расчёт предполагает девять кирок за посещение и по одному кристаллу каждого цвета на поле. Возможные размещения считаются равновероятными.
+On other maps, the bot compares the balance with `SHOP_PATH_TOKENS` in the [strategy](src/rogue_bot/domain/strategy.py) at a shop/campfire fork. The threshold of 190 tokens buys one legendary skill or two common skills at full price. Below it, the bot chooses the campfire and always selects Train. Against a house or empty tile, the shop wins at any balance. For unclear labels, the bot retries OCR on a smaller copy and may ask Codex if permitted.
 
-| Цвет | Размер по ширине и высоте | Награда | Вес |
+## Minigames
+
+**Dice Battle.** The bot rolls below 16 points and stands at 16–21. It rereads the hero’s score before tapping and waits for the total to change after each roll. It taps CLAIM on the first win or Leave on a loss.
+
+**Treasure Miner.** The bot reads the 7×7 board, remaining pickaxes and visible crystal edges. On each turn the [solver](src/rogue_bot/application/miner.py) enumerates compatible placements without overlaps. It assumes nine pickaxes per visit, one crystal per color and equal probability for all valid placements.
+
+| Color | Width × height | Reward | Weight |
 |---|---|---|---:|
-| Красный | 1×1 | Мифический талант | 10 |
-| Жёлтый | 3×1 | Легендарный талант | 6 |
-| Фиолетовый | 1×4 | Обычный талант | 3 |
-| Синий | 2×2 | 100 серебра | 2 |
-| Зелёный | 3×2 | 50 серебра | 0 |
+| Red | 1×1 | Mythic talent | 10 |
+| Yellow | 3×1 | Legendary talent | 6 |
+| Purple | 1×4 | Common talent | 3 |
+| Blue | 2×2 | 100 silver | 2 |
+| Green | 3×2 | 50 silver | 0 |
 
-Веса в [`VALUES`](src/rogue_bot/domain/miner.py) задают предпочтения бота. Бот оценивает вероятность полезной находки, её вес и число ударов до полного открытия. Если кирок на фигуру уже не хватает, она не добавляет ценности клетке. До обнаружения зелёного бот снижает оценку клеток, где он вероятен. После первого зелёного фрагмента исключает все клетки, совместимые с этим кристаллом. Первое случайное попадание под закрытой плиткой возможно.
+[`VALUES`](src/rogue_bot/domain/miner.py) defines the weights. The bot scores cells by the probability of a useful find, its weight and the hits needed to uncover it. Crystals that require more pickaxes than remain contribute nothing. Before finding green, the bot discounts likely green cells. After the first green fragment, it excludes every cell that could belong to that crystal. A hidden tile can still yield an accidental first hit.
 
-При несовпадении числа открытых клеток и потраченных кирок бот ждёт обновления экрана. После последнего хода он проверяет надпись Leave. В журнале панели столбцы и строки нумеруются с единицы от левого верхнего угла, в SQLite — с нуля.
+If revealed cells and spent pickaxes disagree, the bot waits for a screen update. After the last move, it checks for Leave. Rows and columns start at the top left. The dashboard log counts from one and SQLite counts from zero.
 
-## Установка и проверка в Linux
+## Linux setup and checks
 
-Установи uv и пакеты Ubuntu `adb tesseract-ocr tesseract-ocr-eng`. Открой игру и проверь подключение без нажатий.
+Install uv and the Ubuntu packages `adb tesseract-ocr tesseract-ocr-eng`. Open the game and check the connection without sending taps.
 
 ```bash
 uv sync --locked
@@ -200,4 +216,4 @@ uv run --locked rogue-doctor
 uv run --locked rogue-panel
 ```
 
-Обновление данных — `uv run --locked python tools/import_skills.py`. Источники — [Rogue HQ Run Skills](https://rogue.desoware.nl/guide/skills) и [Status Effects](https://rogue.desoware.nl/guide/status-effects).
+Run `uv run --locked python tools/import_skills.py` to refresh data from [Rogue HQ Run Skills](https://rogue.desoware.nl/guide/skills) and [Status Effects](https://rogue.desoware.nl/guide/status-effects).

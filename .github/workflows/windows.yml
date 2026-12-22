@@ -86,6 +86,6 @@ jobs:
           sha256sum --check "$zip.sha256"
           gh release create "$GITHUB_REF_NAME" --verify-tag "$zip" "$zip.sha256" \
             --title "Rogue Bot ${GITHUB_REF_NAME} · Windows Portable" \
-            --notes "Скачай **$zip**, распакуй целиком и запусти **RogueBot.exe**. Встроены Codex CLI, Tesseract OCR и английская модель. При необходимости мастер скачает ADB с сайта Google после принятия условий. Вход в ChatGPT нужен только для Codex. Подключи телефон с USB-отладкой и подтверди доверие к ПК.
+            --notes "Download **$zip**, extract the entire archive and run **RogueBot.exe**. It includes Codex CLI, Tesseract OCR and the English model. If needed, setup downloads ADB from Google after you accept the terms. Only Codex requires ChatGPT sign-in. Enable USB debugging, connect your phone and authorize the PC.
 
-          Windows x64 · английский интерфейс Rogue Legend · экран 1272×2772. [Инструкция](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/WINDOWS.md) · [Проверенная сборка](https://github.com/$GH_REPO/actions/runs/$run)"
+          Windows x64 · Rogue Legend in English · 1272×2772 portrait display. [Setup guide](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/WINDOWS.md) · [Verified build](https://github.com/$GH_REPO/actions/runs/$run)"

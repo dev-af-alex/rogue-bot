@@ -4,6 +4,7 @@ import subprocess
 
 from rogue_bot.adapters.codex import codex_environment, codex_executable
 from rogue_bot.adapters.vision import ocr
+from rogue_bot.bootstrap.messages import Message
 
 
 def check_login():
@@ -19,7 +20,7 @@ def check_login():
     if result.returncode or not any(
         line.strip() == "Logged in using ChatGPT" for line in lines
     ):
-        raise RuntimeError("Выполни codex login и выбери вход через ChatGPT.")
+        raise RuntimeError(Message("codex_login"))
 
 
 def check_ocr():
@@ -32,7 +33,7 @@ def check_ocr():
         check=True,
     )
     if b"eng" not in (result.stdout + result.stderr).splitlines():
-        raise RuntimeError("Установи английский язык eng в Tesseract OCR.")
+        raise RuntimeError(Message("ocr_language"))
 
 
 def check_video():
@@ -56,20 +57,20 @@ def main():
     from rogue_bot.bootstrap.config import data_dir, defaults
     from rogue_bot.bootstrap.portable import check_device
 
-    parser = argparse.ArgumentParser(description="Проверка настройки без нажатий")
-    parser.add_argument("--codex", action="store_true")
-    parser.add_argument(
-        "--offline", action="store_true", help="Без телефона и внешних клиентов"
+    parser = argparse.ArgumentParser(
+        description="Check setup without sending taps to the phone"
     )
+    parser.add_argument("--codex", action="store_true")
+    parser.add_argument("--offline", action="store_true", help="Skip phone and Codex checks")
     args = parser.parse_args()
-    print("Каталог данных", data_dir())
+    print("Data directory", data_dir())
     checks = [
-        ("Конфигурация", defaults),
-        ("Декодер H.264", check_video),
+        ("Configuration", defaults),
+        ("H.264 decoder", check_video),
         ("Tesseract eng", check_ocr),
     ]
     if not args.offline:
-        checks.extend([("ADB", check_device), ("Фокус и разрешение", check_profile)])
+        checks.extend([("ADB", check_device), ("Game focus and resolution", check_profile)])
         if args.codex:
             checks.append(("Codex", check_login))
     failed = False

@@ -1,6 +1,6 @@
-# Разработка Rogue Bot
+# Developing Rogue Bot
 
-Для работы из исходников нужны Git, uv и Python 3.14. Версия uv в CI закреплена в [.github/workflows/checks.yml](../.github/workflows/checks.yml). Открой корень репозитория в IDE, выбери интерпретатор из `.venv` после синхронизации.
+Use Git, uv and Python 3.14. [CI](../.github/workflows/checks.yml) pins the uv version. Open the repository root in your IDE and select the `.venv` interpreter after syncing.
 
 ```sh
 uv sync --locked
@@ -10,41 +10,45 @@ uv run --locked ruff format --check
 uv run --locked rogue-panel --self-test
 ```
 
-Тесты работают на синтетических кадрах и временных SQLite. Для точечного запуска замени `discover -s tests` на имя модуля, например `tests.test_capture`. Для форматирования используй `uv run --locked ruff format`. Изменяй зависимости в [pyproject.toml](../pyproject.toml), обновляй `uv.lock` через `uv lock`. Обновление каталога навыков выполняется отдельно через `uv run --locked python tools/import_skills.py`. Перед включением обновлённого каталога проверь изменения и тесты стратегии.
+Tests use synthetic frames and temporary SQLite databases. To run one module, replace `discover -s tests` with its name, e.g. `tests.test_capture`. Format with `uv run --locked ruff format`.
 
-## Как проходит шаг
+Edit dependencies in [pyproject.toml](../pyproject.toml) and run `uv lock` to update `uv.lock`. Refresh the skill catalog separately with `uv run --locked python tools/import_skills.py`. Review the diff and run the strategy tests before committing the catalog.
 
-1. Интерфейс передаёт параметры в [контроллер](../src/rogue_bot/application/controller.py). Он проверяет готовность и создаёт серию. [Конфигурация](../src/rogue_bot/bootstrap/config.py) определяет каталоги и допустимые значения.
-2. [Серия](../src/rogue_bot/application/session.py) удерживает блокировку пользователя. Адаптер устройства проверяет фокус игры и получает свежий кадр. Распознавание сначала проверяет вход в игру, если это нужно в текущей фазе, затем локальные детекторы. Codex доступен только при явном разрешении.
-3. Правила из [domain](../src/rogue_bot/domain) выбирают действие. Повторный кадр может отменить решение. Перед вводом журнал фиксирует намерение. После отправки команды подтверждение и результат шага записываются одной транзакцией. Сбой между этими записями блокирует продолжение серии. Пользователь проверяет игру и при необходимости подключается к текущему забегу в новой серии.
-4. Экономные режимы записи могут оставлять наблюдение без PNG. `rogue-replay` сверяет решения по сохранённым фактам, `--ocr` дополнительно проверяет распознавание по доступным PNG. Скриншот имеет половинное разрешение. Строки со сменой экрана или отменённым вводом не подтверждают правильность стратегии.
+Shared errors use [message templates](../src/rogue_bot/bootstrap/messages.toml). Keep keys and placeholders in sync across languages. The CLI and logs use English. The dashboard and setup wizard display the Russian versions.
 
-При добавлении экрана проверь детектор в `adapters/vision`, правила и координаты в `domain`, повторную проверку в [verification.py](../src/rogue_bot/adapters/vision/verification.py). Проверь порядок вызова детекторов в [screens.py](../src/rogue_bot/adapters/vision/screens.py).
+## How a step works
 
-## Как сравнивать замеры
+1. The interface passes options to the [controller](../src/rogue_bot/application/controller.py), which checks readiness and creates a series. [Configuration](../src/rogue_bot/bootstrap/config.py) defines directories and valid values.
+2. The [session](../src/rogue_bot/application/session.py) holds a per-user lock. The device adapter checks that the game is in the foreground and gets a fresh frame. When the current phase requires it, recognition checks entry screens before running local detectors. Codex requires explicit permission.
+3. [Domain rules](../src/rogue_bot/domain) select an action. A second frame can cancel it. The journal records intent before input, then commits the receipt and step result in one transaction. Failure between writes blocks resuming the series. Check the game and, if necessary, join the active run in a new series.
+4. Some retention modes omit PNGs. `rogue-replay` checks decisions against logged observations. Add `--ocr` to recheck recognition on available half-resolution PNGs. Rows with a screen change or canceled input cannot validate the strategy.
 
-Задай в `RUN` путь к папке серии с `run.db`. Для сравнения используй одни и те же PNG и оборудование. Повторяй замеры в отдельном процессе, чтобы начинать с пустым кешем OCR.
+When adding a screen, check the detector in `adapters/vision`, rules and coordinates in `domain`, the pre-input check in [verification.py](../src/rogue_bot/adapters/vision/verification.py) and detector order in [screens.py](../src/rogue_bot/adapters/vision/screens.py).
+
+## Comparing timings
+
+Set `RUN` to the series directory containing `run.db`. Use the same PNGs and hardware for each comparison. Start each measurement in a fresh process with an empty OCR cache.
 
 ```sh
 uv run --locked rogue-report "$RUN"
 uv run --locked rogue-replay "$RUN" --ocr
 ```
 
-В разделе скорости на панели сравнивай медиану и P95 отдельно для захвата, распознавания и проверки перед вводом. В журнале сопоставляй `timing` и `ocr_timing` по полю `frame`. Время OCR уже входит в замеры этапов. При расхождениях проверь тип экрана, текст, действие и координаты. Задержки анимации и повторные нажатия проверяй на последовательностях кадров.
+In the dashboard, compare median and P95 times separately for capture, recognition and pre-input verification. Join `timing` and `ocr_timing` on `frame`. Stage times already include OCR. Investigate discrepancies by checking screen type, text, action and coordinates. Use frame sequences to check animation delays and repeated taps.
 
-Если в журнале есть вызовы Codex, команда `uv run --locked rogue-benchmark "$RUN"` повторит локальное распознавание этих кадров. Флаг `--model` отправляет замаскированные снимки в Codex и расходует лимиты подписки.
+`uv run --locked rogue-benchmark "$RUN"` reruns local recognition on frames with logged Codex calls. **`--model` sends masked images to Codex and uses subscription quota.**
 
-## Браузерная проверка
+## Browser smoke test
 
 ```sh
 uv run --locked --group browser playwright install chromium
 uv run --locked --group browser python tools/browser_smoke.py
 ```
 
-Сценарий поднимает локальную панель на свободном порту с имитацией телефона. Для существующего Chrome можно указать путь в `PLAYWRIGHT_CHROMIUM_EXECUTABLE` вместо установки Chromium. Для ручной проверки открой `uv run --locked rogue-panel`. Нажатие «Запустить серию» в обычной панели управляет подключённым телефоном.
+The script starts a local dashboard on a free port with a simulated phone. To use an existing Chrome installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable and skip the Chromium install. For manual checks, run `uv run --locked rogue-panel`. **Start series** (Запустить серию) in the regular dashboard controls the connected phone.
 
-## Поставка
+## Release checks
 
-- `uv build --wheel` собирает пакет Python. Проверь наличие каталога навыков и статики в архиве и самопроверку после установки в чистое окружение.
-- Для Portable используй [инструкцию Windows](../WINDOWS.md). `Build.cmd` создаёт собственное окружение в `build/windows-env`, запускает тесты, готовит внешние компоненты и вызывает [PyInstaller](../packaging/RogueBot.spec). Версия берётся из метаданных пакета.
-- На main [Windows workflow](../.github/workflows/windows.yml) проверяет ZIP, чистый профиль с кириллицей и восстановление модели OCR. Перед выпуском проверь результат на целевой ОС и убедись, что версия в `pyproject.toml` соответствует новому тегу. Публикация тега `vX.Y.Z` запускает выпуск проверенного архива того же коммита.
+- Build the wheel with `uv build --wheel`. Check that it contains the skill catalog, message templates and static assets. Install it in a clean environment and run the self-test.
+- Follow the [Windows guide](../WINDOWS.md) for Portable. `Build.cmd` creates `build/windows-env`, runs tests, prepares external components and invokes [PyInstaller](../packaging/RogueBot.spec). Package metadata supplies the version.
+- On `main`, the [Windows workflow](../.github/workflows/windows.yml) verifies the ZIP, a fresh profile with Cyrillic paths and OCR model recovery. Before releasing, test on the target OS and match the version in `pyproject.toml` to the new tag. Pushing `vX.Y.Z` publishes the verified archive from the same commit.

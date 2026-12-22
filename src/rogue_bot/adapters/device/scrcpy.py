@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 import anyio
 
+from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import (
     adb_executable,
     data_dir,
@@ -33,7 +34,7 @@ def server_path():
     if is_portable():
         path = tools_dir() / NAME
         if not verified(path, SHA256):
-            raise RuntimeError("Проверь комплект scrcpy в настройках.")
+            raise RuntimeError(Message("scrcpy_setup"))
     else:
         path = data_dir() / "downloads" / NAME
         download(URL, SHA256, path)

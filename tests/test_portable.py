@@ -52,10 +52,10 @@ class PackageTests(unittest.TestCase):
 
     def test_phone_states(self):
         for rows, expected in [
-            ("", "Подключи"),
-            ("test\tunauthorized", "подтверди"),
-            ("test\toffline", "Переподключи"),
-            ("first\tdevice\nsecond\tdevice", "один"),
+            ("", "Connect the phone"),
+            ("test\tunauthorized", "authorize"),
+            ("test\toffline", "Reconnect"),
+            ("first\tdevice\nsecond\tdevice", "only one phone"),
         ]:
             with self.assertRaisesRegex(RuntimeError, expected):
                 portable.require_one_device("List of devices attached\n" + rows)
@@ -63,6 +63,17 @@ class PackageTests(unittest.TestCase):
 
 
 class SetupTests(unittest.TestCase):
+    def test_wizard_keeps_russian_errors_for_the_same_english_exception(self):
+        from rogue_bot.bootstrap.wizard import Wizard
+
+        with tempfile.TemporaryDirectory() as folder:
+            wizard = Wizard(Path(folder))
+            with self.assertRaisesRegex(RuntimeError, "authorize USB debugging") as raised:
+                portable.require_one_device("test\tunauthorized")
+            with patch.object(wizard, "inspect", side_effect=raised.exception):
+                wizard._worker("check")
+            self.assertEqual(wizard.error, "Разблокируй телефон и подтверди отладку по USB.")
+
     def test_requires_explicit_consent_to_download_adb(self):
         with (
             tempfile.TemporaryDirectory() as folder,

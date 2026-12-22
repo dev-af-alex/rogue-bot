@@ -9,6 +9,7 @@ from rogue_bot.adapters.storage.history import latest_folder, saved_options
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.application.session import Run, log_failure
+from rogue_bot.bootstrap.messages import Message, panel_error
 from rogue_bot.bootstrap.portable import is_portable, prepare_tools
 from rogue_bot.bootstrap.preflight import check_login, check_ocr
 from rogue_bot.bootstrap.wizard import Wizard
@@ -29,7 +30,7 @@ def check_components(options, *, portable=False):
 def check_phone(phone, level):
     view = entry_screen(phone.frame(), level)
     if not view:
-        raise RuntimeError("Открой Adventure или Star Challenge в английской версии игры.")
+        raise RuntimeError(Message("entry_screen"))
     return view
 
 
@@ -51,9 +52,9 @@ def create_run(folder, options, phone, recorder, *, resume):
             return run
         menu = entry_screen(phone.frame(), options.level)
         if run.series.phase == "playing" and menu:
-            raise RuntimeError("Открой прерванный забег на телефоне.")
+            raise RuntimeError(Message("resume_run"))
         if run.series.phase == "returning" and not menu:
-            raise RuntimeError("Открой меню после завершённого забега.")
+            raise RuntimeError(Message("resume_menu"))
 
         return run
     except BaseException:
@@ -146,7 +147,7 @@ class Controller:
             elif isinstance(exc, FileNotFoundError):
                 error = f"Не найден компонент {exc.filename or 'программы'}. Проверь установку."
             elif isinstance(exc, (RuntimeError, ValueError)):
-                error = str(exc)
+                error = panel_error(exc)
             else:
                 error = f"Серия прервана ({type(exc).__name__}). Проверь errors.log."
         finally:

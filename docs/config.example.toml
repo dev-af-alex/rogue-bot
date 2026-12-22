@@ -1,11 +1,11 @@
-# Скопируй в config.toml в каталоге данных, который показывает rogue-doctor.
-# Значения по умолчанию. Все поля необязательны.
-capture = "scrcpy" # scrcpy или adb
-ocr = "auto"       # auto, native или cli
-frames = "context" # context, decisions или all
+# Copy to config.toml in the data directory shown by rogue-doctor.
+# All fields are optional. Defaults are shown below.
+capture = "scrcpy" # scrcpy or adb
+ocr = "auto"       # auto, native or cli
+frames = "context" # context, decisions or all
 context_seconds = 12 # 1–60
 level = 82 # 1–999
 runs = 1   # 1–999
 codex_model = "auto"
 codex_effort = "low"
-codex_timeout = 75 # 1–300 секунд
+codex_timeout = 75 # 1–300 seconds

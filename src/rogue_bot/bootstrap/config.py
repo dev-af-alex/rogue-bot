@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.modes import MODES
 
 Retention = Literal["context", "all", "decisions"]
@@ -73,4 +74,4 @@ def defaults(**overrides):
         values.update({k: v for k, v in overrides.items() if v is not None})
         return Defaults(**values)
     except ValueError as exc:
-        raise ValueError(f"Проверь {path} и переменные ROGUE_* — {exc}") from exc
+        raise ValueError(Message("config", path=path, error=str(exc))) from exc

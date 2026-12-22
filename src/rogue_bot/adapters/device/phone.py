@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from rogue_bot.bootstrap.config import defaults
+from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
 
 GAME = "com.pockethaven.roguelegend/"
@@ -150,7 +151,7 @@ class Phone:
         self.verify()
         if self.mode == "scrcpy":
             if not self.source:
-                raise RuntimeError("Нет активного видеопотока scrcpy.")
+                raise RuntimeError(Message("no_stream"))
             self.source.frames.guard(self.last)
         self.adb("shell", "input", *args)
         self.before_input = self.last

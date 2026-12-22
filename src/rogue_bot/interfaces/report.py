@@ -8,7 +8,7 @@ from pathlib import Path
 def call_stats(db, start, end):
     return db.execute(
         """
-        SELECT coalesce(screen, 'незавершённый'), count(*), coalesce(sum(duration),0)
+        SELECT coalesce(screen, 'incomplete'), count(*), coalesce(sum(duration),0)
         FROM calls WHERE started BETWEEN ? AND ?
         GROUP BY screen ORDER BY sum(duration) DESC
     """,
@@ -18,15 +18,15 @@ def call_stats(db, start, end):
 
 def report(db, selected=None):
     if selected is None:
-        print("Запуски процесса (PID, лимит забегов)")
+        print("Process launches (PID, run limit)")
         for pid, limit in db.execute("SELECT pid, requested FROM launches ORDER BY ts"):
             print(pid, limit)
         calls, seconds = db.execute(
             "SELECT count(*), coalesce(sum(duration),0) FROM calls"
         ).fetchone()
-        print(f"Всего вызовов Codex: {calls}, {seconds:.1f} с")
+        print(f"Total Codex calls: {calls}, {seconds:.1f} s")
         for screen, count, duration in call_stats(db, 0, float("inf")):
-            print(f"  {screen}: {count}, {duration:.1f} с")
+            print(f"  {screen}: {count}, {duration:.1f} s")
     for frame, raw in db.execute(
         """
         SELECT frame,metrics FROM call_details LEFT JOIN timing USING(frame)
@@ -38,7 +38,9 @@ def report(db, selected=None):
         if "turn.started" in stats and "answer" in stats:
             stats["turn_to_answer"] = round(stats["answer"] - stats["turn.started"], 3)
         print("Codex", frame, stats)
-    print("Забег | этап | кадров | захват | OCR | Codex | проверка | обработка всего, с")
+    print(
+        "Run | stage | frames | capture | OCR | Codex | verification | total processing time (s)"
+    )
     for attempt, phase, count, *stats in db.execute(
         """
         SELECT attempt, CASE WHEN action='home' THEN 'start' ELSE phase END AS stage,
@@ -66,13 +68,14 @@ def report(db, selected=None):
         restarts = db.execute(
             "SELECT count(*) FROM launches WHERE ts BETWEEN ? AND ?", (start, until)
         ).fetchone()[0]
-        elapsed = f"{end - start:.1f} с" if end else "—"
+        elapsed = f"{end - start:.1f} s" if end else "—"
         print(
-            f"Забег {attempt} · {result or 'нет результата'} · {elapsed} · перезапусков {restarts} · Codex {calls} ({duration:.1f} с)"
+            f"Run {attempt} · {result or 'no result'} · {elapsed} · "
+            f"Restarts {restarts} · Codex {calls} ({duration:.1f} s)"
         )
         if selected is not None:
             for screen, count, duration in breakdown:
-                print(f"  {screen}: {count}, {duration:.1f} с")
+                print(f"  {screen}: {count}, {duration:.1f} s")
 
 
 def main():

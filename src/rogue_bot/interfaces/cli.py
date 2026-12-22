@@ -61,7 +61,7 @@ def main():
                 for flag in ("pause", "stop"):
                     (folder / flag).unlink(missing_ok=True)
             stage = "play"
-            print("Серия", folder)
+            print("Series", folder)
             run.play()
     except Exception as exc:
         log_failure(folder, stage, exc)

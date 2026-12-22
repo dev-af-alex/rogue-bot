@@ -12,6 +12,7 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 from rogue_bot.bootstrap.config import data_dir, install_dir, is_portable
+from rogue_bot.bootstrap.messages import Message
 
 VERSION = version("rogue-bot")
 REPO = "dev-af-alex/rogue-bot"
@@ -42,7 +43,7 @@ def install_stream(source, target, expected):
         with pending.open("wb") as output:
             shutil.copyfileobj(source, output, length=1024 * 1024)
         if digest(pending) != expected:
-            raise RuntimeError(f"Ошибка проверки SHA-256 для {target.name}.")
+            raise RuntimeError(Message("checksum", name=target.name))
         pending.replace(target)
     finally:
         pending.unlink(missing_ok=True)
@@ -108,19 +109,19 @@ def prepare_adb(accepted=False):
 def require_one_device(output):
     states = [line.split("\t")[1].strip() for line in output.splitlines() if "\t" in line]
     if not states:
-        raise RuntimeError("Подключи телефон по USB, включи отладку и проверь драйвер.")
+        raise RuntimeError(Message("no_phone"))
     if len(states) != 1:
-        raise RuntimeError("Оставь подключённым только один телефон и закрой эмуляторы.")
+        raise RuntimeError(Message("multiple_devices"))
     if states[0] == "unauthorized":
-        raise RuntimeError("Разблокируй телефон и подтверди отладку по USB.")
+        raise RuntimeError(Message("unauthorized"))
     if states[0] != "device":
-        raise RuntimeError("Переподключи телефон и проверь USB-кабель.")
+        raise RuntimeError(Message("offline"))
 
 
 def check_device():
     executable = adb_executable()
     if not executable:
-        raise RuntimeError("Установи ADB из Android SDK Platform-Tools.")
+        raise RuntimeError(Message("adb_missing"))
     result = subprocess.run(
         [executable, "devices"], capture_output=True, timeout=15, check=True
     )

@@ -8,6 +8,8 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from rogue_bot.bootstrap.messages import Message
+
 SCHEMA = 1
 
 
@@ -17,7 +19,7 @@ def reader(folder):
     with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as db:
         db.execute("BEGIN")
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA:
-            raise ValueError("Несовместимый журнал. Начни новую серию.")
+            raise ValueError(Message("journal_read"))
         yield db
 
 
@@ -28,7 +30,7 @@ def open_journal(path):
         if version != SCHEMA and (
             version or db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
         ):
-            raise ValueError("Несовместимый журнал. Выбери новую папку.")
+            raise ValueError(Message("journal_write"))
         if db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
             raise RuntimeError("SQLite WAL mode unavailable")
         if not version:
@@ -73,11 +75,9 @@ def bind_series(db, mode, level, count):
         raise ValueError("Mode or chapter differs from the saved series")
     limit = db.execute("SELECT requested FROM launches LIMIT 1").fetchone()
     if limit and count != limit[0]:
-        raise ValueError("Лимит отличается от сохранённой серии.")
+        raise ValueError(Message("run_limit"))
     if db.execute("SELECT 1 FROM inputs WHERE completed IS NULL").fetchone():
-        raise RuntimeError(
-            "Исход последней команды неизвестен. Проверь игру и подключись в новой серии."
-        )
+        raise RuntimeError(Message("input_unknown"))
     db.execute("INSERT OR IGNORE INTO settings VALUES (1,?,?)", (mode, level))
 
 

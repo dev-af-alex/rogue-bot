@@ -1,46 +1,48 @@
-# Rogue Bot Portable для Windows x64
+# Rogue Bot Portable for Windows x64
 
-## Первый запуск
+## First launch
 
-1. Открой [последний релиз](https://github.com/dev-af-alex/rogue-bot/releases/latest) и скачай **RogueBot-v…-windows-x64.zip** в разделе Assets. Архив Source code содержит только исходники. Для проверки скачай также файл `.sha256`. В PowerShell открой папку с архивом и сравни результат `Get-FileHash .\RogueBot-v*-windows-x64.zip` с хешем в этом файле.
-2. Распакуй ZIP целиком и запусти **RogueBot.exe**. Оставь рядом папку `_internal`. Если панель не открылась, зайди в [локальную панель](http://127.0.0.1:8765). Окно консоли должно оставаться открытым.
-3. Подожди, пока мастер проверит и распакует scrcpy, Tesseract и английскую модель. Устанавливать Python, Node.js и Docker не требуется.
-4. Для локальной игры пропусти вход. Если планируешь использовать резервное распознавание в Codex, нажми **Войти** и заверши вход через ChatGPT. Доступ можно настроить позже.
-5. Если ADB отсутствует, прочти [условия Google](https://developer.android.com/studio/terms) и нажми **Принять и скачать**. Мастер загрузит Platform-Tools с сайта Google и проверит SHA-256. Можно использовать свой ADB в PATH или положить распакованную папку `platform-tools` рядом с программой.
-6. Включи отладку по USB на телефоне. Подключи его кабелем передачи данных, разблокируй и подтверди доверие к ПК. Нажми **Проверить снова**. Если устройство не найдено, проверь кабель и [USB-драйвер производителя](https://developer.android.com/studio/run/oem-usb). Отключи лишние устройства и эмуляторы.
-7. Нажми **Перейти к игре**. Открой Rogue Legend с английским интерфейсом в портретном режиме 1272×2772. Мастер проверяет связь через ADB, экран игры проверяется при запуске серии.
+1. Download **RogueBot-v…-windows-x64.zip** from **Assets** in the [latest release](https://github.com/dev-af-alex/rogue-bot/releases/latest). The source archives contain only code. To verify the ZIP, download its `.sha256` file too. In PowerShell, open the download directory and compare `Get-FileHash .\RogueBot-v*-windows-x64.zip` with the hash in that file.
+2. Extract the entire ZIP. Keep `_internal` next to **RogueBot.exe** and run the executable. If the browser stays closed, open the [local dashboard](http://127.0.0.1:8765). Keep the console open. The dashboard is in Russian, so the steps below include the labels you will see.
+3. Wait for setup to verify and unpack scrcpy, Tesseract and the English OCR model. You can run Portable without installing Python, Node.js or Docker.
+4. Skip sign-in for local recognition. To enable Codex fallback, click **Sign in** (Войти) and finish signing in through ChatGPT. You can do this later.
+5. If ADB is missing, read [Google’s terms](https://developer.android.com/studio/terms) and click **Accept and download** (Принять и скачать). Setup downloads Platform-Tools from Google and checks SHA-256. You can also use ADB from `PATH` or place the extracted `platform-tools` folder next to the executable.
+6. Enable USB debugging, connect the phone with a data cable, unlock it and authorize the PC. Click **Check again** (Проверить снова). If the phone is missing, check the cable and [manufacturer’s USB driver](https://developer.android.com/studio/run/oem-usb). Disconnect other devices and close emulators.
+7. Click **Go to game** (Перейти к игре). Open Rogue Legend in English at 1272×2772 in portrait mode. Setup checks the ADB connection. The bot checks the game screen when you start a series.
 
-При следующих запусках с готовым подключением откроется панель игры. Кнопка **Настройка** позволяет повторить проверку и вручную проверить обновления через GitHub Releases. Для обновления закрой программу и распакуй новый ZIP в отдельную папку.
+Once connected, subsequent launches open the dashboard. Use **Setup** (Настройка) to repeat checks or check GitHub Releases for updates. To update, close the program and extract the new ZIP to a separate folder.
 
-Распознавание и просмотр используют один видеопоток scrcpy. Для распознавания не нужно включать просмотр. Сервер scrcpy и декодер PyAV входят в сборку. Для диагностики в PowerShell задай `$env:ROGUE_CAPTURE="adb"` перед запуском программы, чтобы получать снимки через ADB. Для возврата к scrcpy удали переменную командой `Remove-Item Env:ROGUE_CAPTURE` и перезапусти программу.
+### Capture and OCR diagnostics
 
-В сборку входят Tesseract CLI, DLL и английская модель. Самопроверка Portable проверяет нативное распознавание в том числе при кириллице в пути. Для диагностики консольного режима перед запуском укажи `$env:ROGUE_OCR="cli"` в PowerShell.
+Recognition and live view share a scrcpy stream. Recognition works with live view off. Portable includes scrcpy-server and the PyAV decoder. For ADB screenshots, set `$env:ROGUE_CAPTURE="adb"` in PowerShell before launch. To switch back, run `Remove-Item Env:ROGUE_CAPTURE` and restart.
 
-## Где хранятся файлы
+Portable includes the Tesseract CLI, DLLs and English model. Its self-test checks native OCR even with Cyrillic paths. To test CLI recognition, set `$env:ROGUE_OCR="cli"` in PowerShell before launch.
 
-Настройки хранятся в `%LOCALAPPDATA%\RogueBot\config.toml`. Скопируй [пример](docs/config.example.toml) и перезапусти программу после изменений.
+## Files and settings
 
-Проверенные инструменты распаковываются в `%LOCALAPPDATA%\RogueBot\tools`. Отсутствующие и повреждённые файлы восстанавливаются из комплекта при проверке. Если испорчена сама папка `_internal`, распакуй исходный ZIP заново. Входом управляет Codex CLI в профиле пользователя Windows. Удаление папки программы не выполняет выход из ChatGPT.
+Copy the [example](docs/config.example.toml) to `%LOCALAPPDATA%\RogueBot\config.toml`. Restart after editing it.
 
-## Запуск серии
+Setup extracts verified tools to `%LOCALAPPDATA%\RogueBot\tools`. Each check restores missing or damaged files from the bundle. If `_internal` itself is damaged, extract the original ZIP again. Codex CLI manages sign-in under your Windows profile. Deleting the program folder leaves you signed in to ChatGPT.
 
-1. Открой Adventure на телефоне и скрой уведомления. Запусти `RogueBot.exe` или `Start.cmd`. Если браузер не открылся, перейди в [локальную панель](http://127.0.0.1:8765). Оставь окно программы открытым.
-2. Выбери **Elite** для главы 82 или **Adventure** для текущей обычной главы. В Elite можно изменить номер. Бот сам переключает режим, открывает Star Challenge и нажимает READY у выбранной главы. Каждый старт Elite требует подтверждённых 3× Reward за 15 энергии. В Adventure старт стоит 5 энергии.
-3. Укажи число забегов, проверь расход за серию и нажми **Запустить серию**. Для просмотра экрана нажми **Включить трансляцию** в Chrome или Edge. Виден весь экран телефона, включая уведомления. При нехватке энергии бот не снижает множитель.
-4. Для временной остановки команд нажми **Пауза**, для завершения серии — **Остановить**. Игра продолжит уже начатые автоматические броски. Закрытие вкладки не останавливает бота.
+## Start a series
 
-Снимки и журнал остаются в `%LOCALAPPDATA%\RogueBot\series`. Только при явном разрешении в Codex отправляется уменьшенная копия незнакомого экрана с закрытой верхней полосой. Уведомления ниже неё могут остаться видны. Не публикуй папку с записями. Работа с Codex расходует лимиты подписки.
+1. Open Adventure on the phone and hide notifications. Run `RogueBot.exe` or `Start.cmd`. If needed, open the [local dashboard](http://127.0.0.1:8765). Keep the program window open.
+2. Choose **Elite** for chapter 82 by default or **Adventure** for the current normal chapter. You can change the Elite chapter number. The bot switches modes, opens Star Challenge and taps READY on the selected chapter. Each Elite start requires a verified 3× Reward for 15 energy. Adventure costs 5 energy per start.
+3. Enter the run count, review the total cost and click **Start series** (Запустить серию). The bot keeps the multiplier even if energy is low. For live view, click **Start stream** (Включить трансляцию) in Chrome or Edge. The entire phone screen is visible, including notifications.
+4. Click **Pause** (Пауза) to suspend commands or **Stop** (Остановить) to end the series. Automatic rolls already in progress continue. Closing the tab leaves the bot running.
 
-В окне Revive Now! бот может нажать правую кнопку Free со значком видео. Пропуск позволяет игре пропустить рекламу. Без пропуска может начаться показ рекламы. Кнопку за кристаллы бот не нажимает.
+Screenshots and logs stay in `%LOCALAPPDATA%\RogueBot\series`. Keep recordings private. Only with your explicit permission can the bot send Codex a smaller copy of an unfamiliar screen with the top strip masked. Notifications below the mask may remain visible. Codex uses subscription quota.
 
-## Если серия прервалась
+In **Revive Now!**, the bot may tap the right-hand **Free** button with the video icon. The game skips the ad if you have a pass. Otherwise, an ad may play. The bot never chooses the gem option.
 
-Открой папку последней серии в `%LOCALAPPDATA%\RogueBot\series`. В `errors.log` записываются время, этап и причина ошибки, даже если проверка перед стартом не дошла до первого снимка. Ошибки запуска самой панели ищи в `series\errors.log`.
+## Troubleshoot an interrupted series
 
-На неизменном экране бот обращается к Codex максимум дважды до следующего действия. В событии Kidnapped! бот сохраняет здоровье и отдаёт 100 магазинных жетонов, только если удалось подтвердить оба варианта, цену и достаточный баланс.
+Open the latest series folder in `%LOCALAPPDATA%\RogueBot\series`. Its `errors.log` records the time, stage and cause, even when startup checks fail before the first screenshot. For dashboard launch errors, check `series\errors.log`.
 
-## Для разработчиков
+On an unchanged screen, the bot calls Codex at most twice before the next action. In **Kidnapped!**, it preserves health by paying 100 shop tokens only after verifying both options, the price and sufficient funds.
 
-Для запуска из исходников установи uv, Python 3.14 x64, ADB и Tesseract с английским языком. Запусти `Start.cmd`. Вариант с резервным распознаванием требует Codex CLI в PATH и авторизации через ChatGPT.
+## Development
 
-Для локальной сборки нужны uv, Python 3.14 x64, Git, CMake и Visual Studio с инструментами сборки C++. Запусти `Build.cmd` из корня проекта. Он создаст отдельное окружение, при необходимости соберёт OCR и подготовит ZIP с SHA-256 в `dist`. При изменении версии vcpkg обнови OCR через `./packaging/build-ocr.ps1`. Версия приложения задаётся в `pyproject.toml`.
+To run from source, install uv, 64-bit Python 3.14, ADB and Tesseract with English language data. Run `Start.cmd`. Codex fallback also requires Codex CLI on `PATH` and ChatGPT sign-in.
+
+To build locally, install uv, 64-bit Python 3.14, Git, CMake and Visual Studio with C++ build tools. Run `Build.cmd` from the repository root. It creates an isolated environment, builds OCR if needed and writes the ZIP and SHA-256 checksum to `dist`. When changing the vcpkg version, rebuild OCR with `./packaging/build-ocr.ps1`. Set the app version in `pyproject.toml`.

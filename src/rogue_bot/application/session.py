@@ -23,6 +23,7 @@ from rogue_bot.adapters.vision.verification import (
 )
 from rogue_bot.application.skills import policy, update_skills
 from rogue_bot.bootstrap.config import Options, data_dir
+from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain import decisions
 from rogue_bot.domain.decisions import TAPS, settled_offer
 from rogue_bot.domain.miner import treasure_complete
@@ -95,7 +96,7 @@ class Run:
                 if journal.has_history(self.db):
                     raise ValueError("Use a new folder for --join")
                 if entry_screen(self.phone.frame(), level):
-                    raise RuntimeError("Открой уже начатый забег или выбери запуск из меню.")
+                    raise RuntimeError(Message("join_run"))
                 self.apply({"screen": "join"}, "join")
             journal.launch(self.db, count, join)
             self.resources = stack.pop_all()
@@ -259,20 +260,20 @@ class Run:
                 and view.get("energy") is not None
                 and view["energy"] < MODES["elite"].energy
             ):
-                raise RuntimeError("Для Elite нужно 15 энергии. Старт отменён.")
+                raise RuntimeError(Message("elite_energy"))
             if (
                 screen == "elite"
                 and self.series.phase != "playing"
                 and self.series.selected
                 and "cost" not in view
             ):
-                raise RuntimeError("Не удалось подтвердить стоимость и множитель Elite.")
+                raise RuntimeError(Message("elite_cost"))
             now = self.clock()
             if self.uncertain_since is None:
                 self.uncertain_since = now
             elif now - self.uncertain_since >= UNKNOWN_SECONDS:
                 reason = view.get("reason") or view.get("error") or screen
-                raise RuntimeError(f"Нет уверенного решения за {UNKNOWN_SECONDS} с: {reason}")
+                raise RuntimeError(Message("uncertain", seconds=UNKNOWN_SECONDS, reason=reason))
             return
         self.uncertain_since = None
         if self.animation_pending(frame, view):
@@ -333,7 +334,7 @@ class Run:
         self.recorder.keep()
         if action in SCROLL:
             if self.series.scrolls >= 40 or (self.previous and self.previous[2] == view):
-                raise RuntimeError(f"Глава {self.series.level} недоступна в Star Challenge")
+                raise RuntimeError(Message("chapter_unavailable", level=self.series.level))
             self.execute(view, action, None)
             return
         if action == "done":
@@ -408,9 +409,9 @@ class Run:
                 continue
             now = self.clock()
             if now >= deadline:
-                raise RuntimeError("Превышено время серии.")
+                raise RuntimeError(Message("time_limit"))
             if now - self.last_action >= MAX_IDLE_SECONDS:
-                raise RuntimeError(f"Нет действий {MAX_IDLE_SECONDS} с. Проверь экран игры.")
+                raise RuntimeError(Message("idle", seconds=MAX_IDLE_SECONDS))
             self.waiting = None
             self.step()
             if self.series.phase == "done" or stop.exists():

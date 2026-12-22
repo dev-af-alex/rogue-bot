@@ -407,7 +407,7 @@ class RunBudgetTest(unittest.TestCase):
         run.clock = Mock(side_effect=[0, 0, MAX_IDLE_SECONDS - 0.1, MAX_IDLE_SECONDS])
         with (
             patch("rogue_bot.application.session.time.sleep"),
-            self.assertRaisesRegex(RuntimeError, "Нет действий"),
+            self.assertRaisesRegex(RuntimeError, "No actions"),
         ):
             run.play()
         self.assertEqual(run.step.call_count, 2)
