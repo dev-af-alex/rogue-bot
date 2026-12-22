@@ -10,6 +10,11 @@
       <path d="M24 3V25L2 19 17 16ZM24 25 37 45 35 30 46 19Z" fill="#fff" opacity=".42" />
       <path d="M24 25 11 45 24 38 37 45Z" fill="#9d5406" opacity=".35" />
     </symbol>
+    <symbol id="fish" viewBox="0 0 48 48">
+      <path d="M3 11 15 19Q30 3 46 24Q30 45 15 29L3 37 6 24Z" fill="currentColor" />
+      <path d="M23 13 16 6Q30 4 34 14M22 35 17 42 32 36" fill="currentColor" opacity=".65" />
+      <circle cx="36" cy="21" r="2.6" fill="#183d37" />
+    </symbol>
     <symbol id="map" viewBox="0 0 48 48">
       <path d="M4 10 17 5 31 11 44 6V38L31 43 17 37 4 42Z" fill="currentColor" />
       <path d="M17 5V37L31 43V11Z" fill="#207664" opacity=".5" />
@@ -132,26 +137,30 @@
     <div class="layout" id="game" hidden>
       <form class="panel" id="setup">
         <h1 data-i18n="form.title"></h1>
-        <p class="hint" data-i18n="form.hint"></p>
+        <p class="hint" id="formHint" data-i18n="form.hint"></p>
         <div id="choices" role="group" data-i18n-aria="form.mode"></div>
         <p id="route"></p>
-        <div class="fields">
+        <div class="fields" id="runFields">
           <label id="levelField"
             ><span data-i18n="form.chapter"></span
             ><input id="level" type="number" min="1" max="999" value="82" required
           /></label>
           <label
-            ><span data-i18n="form.runs"></span
+            ><span id="runsLabel" data-i18n="form.runs"></span
             ><input id="runs" type="number" min="1" max="999" value="1" required
           /></label>
         </div>
+        <label class="checkbox" id="releaseRareField" hidden>
+          <input type="checkbox" id="releaseRare" checked />
+          <span data-i18n="form.release_rare"></span>
+        </label>
         <label class="checkbox"
           ><input type="checkbox" id="join" /> <span data-i18n="form.join"></span
         ></label>
         <label class="checkbox"
           ><input type="checkbox" checked id="localOnly" /> <span data-i18n="form.local"></span
         ></label>
-        <small data-i18n="form.privacy"></small>
+        <small id="privacy" data-i18n="form.privacy"></small>
         <div id="storage">
           <label for="frames" data-i18n="form.retention"></label>
           <select id="frames">
@@ -165,7 +174,7 @@
             <input id="contextSeconds" type="number" min="1" max="60" required value="12" />
           </label>
         </div>
-        <div class="row total"><span data-i18n="form.total"></span><span id="total"></span></div>
+        <div class="row total" id="totalRow"><span data-i18n="form.total"></span><span id="total"></span></div>
         <button id="resume" type="button" hidden style="width: 100%; margin-bottom: 10px"></button>
         <button id="start" class="primary" type="submit" disabled data-i18n="controls.start"></button>
         <div id="controls" class="inline" hidden>
@@ -213,7 +222,7 @@
       <aside>
         <h2 id="summary" data-i18n="history.series"></h2>
         <div class="metrics">
-          <div><small data-i18n="form.runs"></small><strong id="starts">—</strong></div>
+          <div><small id="startsLabel" data-i18n="form.runs"></small><strong id="starts">—</strong></div>
           <div><small data-i18n="history.calls"></small><strong id="calls">—</strong></div>
         </div>
         <h2 data-i18n="history.title"></h2>

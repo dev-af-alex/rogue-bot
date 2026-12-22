@@ -20,7 +20,7 @@ def report(db, selected=None):
     if selected is None:
         print("Process launches (PID, run limit)")
         for pid, limit in db.execute("SELECT pid, requested FROM launches ORDER BY ts"):
-            print(pid, limit)
+            print(pid, limit if limit is not None else "until bait runs out")
         calls, seconds = db.execute(
             "SELECT count(*), coalesce(sum(duration),0) FROM calls"
         ).fetchone()
@@ -43,7 +43,7 @@ def report(db, selected=None):
     )
     for attempt, phase, count, *stats in db.execute(
         """
-        SELECT attempt, CASE WHEN action='home' THEN 'start' ELSE phase END AS stage,
+        SELECT attempt, CASE WHEN action IN ('home','cast') THEN 'start' ELSE phase END AS stage,
             count(*), sum(capture), sum(local), sum(codex), sum(verify), sum(total)
         FROM timing JOIN log USING(frame)
         WHERE ? IS NULL OR attempt=?

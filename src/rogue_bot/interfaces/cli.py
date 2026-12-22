@@ -16,15 +16,22 @@ from rogue_bot.domain.modes import MODES
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path)
-    parser.add_argument("--runs", type=int)
+    parser.add_argument("--runs", type=int, help="Adventure and Elite only")
     parser.add_argument("--capture", choices=["scrcpy", "adb"])
     parser.add_argument("--codex", action="store_true")
+    parser.add_argument(
+        "--release-rare",
+        action="store_true",
+        help="Release Rare fish and trade broken tackle for bait",
+    )
     parser.add_argument("--join", action="store_true")
     parser.add_argument("--mode", choices=MODES, default="adventure")
     parser.add_argument("--frames", choices=["all", "context", "decisions"])
     parser.add_argument("--context-seconds", type=int)
     parser.add_argument("--level", type=int)
     args = parser.parse_args()
+    if args.mode == "fishing" and args.runs is not None:
+        parser.error("Fishing Journey uses all available bait. Omit --runs.")
     config = defaults(
         **{
             k: getattr(args, k)
@@ -34,6 +41,7 @@ def main():
     options = Options(
         mode=args.mode,
         join=args.join,
+        release_rare=args.release_rare,
         local_only=not args.codex,
         **config.model_dump(include={"level", "runs", "frames", "context_seconds"}),
     )

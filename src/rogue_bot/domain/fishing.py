@@ -1,0 +1,308 @@
+"""One attempt spends one bait, even when the fish escapes."""
+
+from dataclasses import dataclass, field
+from statistics import median
+
+REEL = (159, 572)
+RESULTS = {"caught", "escaped"}
+FALL_PER_SECOND = 50
+# Initial growth in percentage points/s during holds on Peaceful Lake.
+# The 50% stop measured ~37 points/s on red with Great Rod.
+RISE = {
+    "Rare": {"green": 6, "yellow": 12, "red": 40},
+    "Epic": {"green": 5.7, "yellow": 10.7, "red": 33},
+    "Legendary": {"green": 8, "yellow": 11, "red": 40},
+    None: {"green": 14, "yellow": 22, "red": 65},
+}
+
+
+def cast_delay(first, latest, elapsed):
+    """Seconds from the second frame timestamp to dispatching the tap."""
+    if not latest or abs(first["target"] - latest["target"]) > 4:
+        return None
+    if not 0.03 <= elapsed <= 0.19:
+        return None
+    delta = latest["needle"] - first["needle"]
+    remaining = latest["target"] - latest["needle"]
+    speed = abs(delta / elapsed)
+    # Reject reversals and inconsistent samples. Predict on the long approach,
+    # away from the turn, where the needle travels at about 330 preview px/s.
+    if delta * remaining <= 0 or not 265 <= speed <= 390:
+        return None
+    if not 85 <= abs(remaining) <= 144:
+        return None
+    # Two frames are noisy at 20 fps. Blend with the measured sweep speed.
+    velocity = 0.8 * 330 + 0.2 * speed
+    # Includes Android input and presentation, excludes the separate focus check.
+    return abs(remaining) / velocity - 0.108
+
+
+@dataclass
+class Line:
+    """Learn the stop with the reel released, before the first pull."""
+
+    sample: int | None = None
+    floor: int | None = None
+    measurements: dict[str, list[float]] = field(default_factory=dict)
+
+    @property
+    def rates(self):
+        return {color: round(median(values), 1) for color, values in self.measurements.items()}
+
+    def learn(self, samples):
+        """Use long same-color intervals to reduce rounding errors in the gauge."""
+        start = previous = None
+        for stamp, color, tension in samples:
+            if previous and (
+                previous[1] != color or stamp - previous[0] > 0.12 or tension is None
+            ):
+                self._measure(start, previous)
+                start = previous = None
+            if color and tension is not None:
+                previous = stamp, color, tension
+                start = start or previous
+        if previous:
+            self._measure(start, previous)
+
+    def _measure(self, start, end):
+        elapsed = end[0] - start[0]
+        if elapsed < 0.24:
+            return
+        rate = (end[2] - start[2]) / elapsed
+        if 3 <= rate <= 100:
+            self.measurements.setdefault(start[1], []).append(rate)
+
+    def observe(self, tension):
+        if self.floor is None:
+            if self.sample is not None and abs(tension - self.sample) <= 1:
+                self.floor = min(tension, self.sample)
+            self.sample = tension
+        elif tension < self.floor:
+            self.floor = tension
+        return self.floor
+
+    def rarity(self, cost):
+        if cost != 1 or self.floor is None:
+            return None
+        if 15 <= self.floor <= 21:
+            return "Rare"
+        if 31 <= self.floor <= 38:
+            return "Epic"
+        # Great Rod on Peaceful Lake stops near 50%.
+        if 46 <= self.floor <= 55:
+            return "Legendary"
+        return None
+
+
+def release_line(color, tension, rates=None, latency=0.17):
+    """Aim for a peak near 92% including touch-up and capture latency."""
+    if tension is None or color not in {"green", "yellow", "red"}:
+        return True
+    # A red interval can start immediately after this frame, even on green.
+    # Use the fastest measured color, with a red baseline and jitter margin.
+    worst = max(40, max((rates or {}).values(), default=0)) + 4
+    return tension + worst * latency >= 92
+
+
+def pull_ms(view):
+    """Estimate time to peak only when ready to start a new pull.
+
+    Live feedback ends the touch. Start early enough for
+    verification and dispatch to finish before the line reaches its stop.
+    """
+    floor = view.get("floor")
+    tension = view["tension"]
+    color = view.get("color")
+    if floor is None or not view.get("distance") or color not in RISE[None]:
+        return 0
+    if tension > floor + 5 + FALL_PER_SECOND * 0.40 or tension >= 75:
+        return 0
+    rate = view.get("rates", {}).get(color, RISE.get(view.get("rarity"), RISE[None])[color])
+    return int(1000 * (92 - tension) / rate)
+
+
+@dataclass
+class FishingRewards:
+    """Track one sweep of the event menus, including empty Claim All taps."""
+
+    checked: set[str] = field(default_factory=set)
+    pressed: str | None = None
+
+    def apply(self, action):
+        if action == "aim":
+            self.checked.clear()
+            self.pressed = None
+        elif action in {"claim_task", "claim_pass", "claim_ad_pack"}:
+            self.pressed = action
+        elif action in {"close_tasks", "close_pass", "close_packs"}:
+            self.checked.add(action.removeprefix("close_"))
+            self.pressed = None
+        elif action == "claim_task_reward":
+            self.pressed = None
+
+    def next_menu(self, view):
+        if "tasks" not in self.checked:
+            return ("open_tasks", (245, 583)) if view.get("tasks") else (None, None)
+        if "pass" not in self.checked and view.get("pass_button"):
+            return "open_pass", (72, 583)
+        if "packs" not in self.checked and view.get("packs_button"):
+            return "open_packs", (44, 527)
+        if view.get("bait") == 0:
+            return "done", None
+        return "open_lake", (159, 542)
+
+
+def plan(view, series):
+    screen = view["screen"]
+    if series.phase in {"initial", "returning"}:
+        if screen == "fishing_progress":
+            return "claim_progress", (159, 490)
+        if screen == "fishing_tasks":
+            if view["ready"]:
+                return "claim_task", (253, 292)
+            return "close_tasks", (159, 622)
+        if screen == "fishing_pass":
+            if series.rewards.pressed == "claim_pass":
+                return "close_pass", (32, 662)
+            return "claim_pass", (267, 663)
+        if screen == "fishing_packs":
+            if view["available"] and series.rewards.pressed != "claim_ad_pack":
+                return "claim_ad_pack", (246, 286)
+            return "close_packs", (159, 613)
+        if screen == "bait_reward":
+            if series.rewards.pressed == "claim_task":
+                return "claim_task_reward", (159, 490)
+            if series.rewards.pressed in {"claim_pass", "claim_ad_pack"}:
+                return "claim_event_reward", (159, 490)
+        if "exchange" in view:
+            exchange = Exchange(**view["exchange"])
+            if (
+                screen not in {"lake", "fishing_event"}
+                or exchange.remaining is None
+                or exchange.confirming
+                or exchange.used is not None
+                or (screen == "fishing_event" and exchange.pending and view.get("bait") == 0)
+            ):
+                return exchange.plan(view)
+            if (
+                exchange.expected_bait is not None
+                and view.get("bait") != exchange.expected_bait
+            ):
+                return None, None
+        if screen == "fishing_event":
+            if view.get("bait") is None:
+                return None, None
+            if view["bait"] == 0 or series.rewards.checked:
+                return series.rewards.next_menu(view)
+            if view.get("bait"):
+                return "open_lake", (159, 542)
+        if series.phase == "initial" and screen == "fishing_icon":
+            return "open_fishing", (293, view["y"])
+    if series.phase in {"initial", "returning"} and screen == "lake":
+        if view.get("bait") == 0:
+            return "leave_lake", (33, 662)
+        if view.get("bait", 0) > 0 and view.get("cost") == 1:
+            # Peaceful Lake shows an enabled arrow even below the 60 kg gate.
+            # Later gates may be higher. Probe each lake once per milestone.
+            if (
+                view.get("forward")
+                and view.get("total_kg", 0) >= 60
+                and view.get("map_name")
+                and view["map_name"] not in series.checked_lakes
+            ):
+                return "next_lake", (275, 663)
+            return "aim", REEL
+    if series.phase == "aiming" and screen == "aim":
+        return "cast", REEL
+    if series.phase == "playing":
+        if screen == "tension" and pull_ms(view):
+            return "reel", REEL
+        if screen == "retry_fish":
+            return "decline_retry", (159, 463)
+        if screen in RESULTS:
+            return screen, (159, 490)
+    return None, None
+
+
+@dataclass
+class Exchange:
+    """Reserve one exchange per broken tackle until the lake runs out of bait."""
+
+    remaining: int | None = None
+    used: int | None = None
+    stock: int | None = None
+    expected_bait: int | None = None
+    confirming: bool = False
+    pending: int = 0
+    max_selected: bool = False
+    purchased: int = 0
+
+    def plan(self, view):
+        screen = view["screen"]
+        if self.confirming:
+            if screen == "exchange_bait" and view["stock"] == self.stock:
+                if not self.max_selected:
+                    return "select_max", (241, 359)
+                if view["quantity"] == min(self.stock, 20 - self.used):
+                    return "exchange_max", (159, 419)
+            return None, None
+        if screen == "bait_reward" and self.used is not None:
+            if view.get("quantity", 1) == self.purchased:
+                return "claim_bait", (159, 490)
+            return None, None
+        if screen == "exchange_shop":
+            if self.used is None and view["stock"] < self.pending and view["used"] < 20:
+                return None, None
+            if self.used is not None and (view["used"], view["stock"]) != (
+                self.used,
+                self.stock,
+            ):
+                return None, None
+            # Only start a batch with an empty bait balance. Once started,
+            # finish it even as each purchase increases expected_bait.
+            if self.used is None and self.expected_bait != 0:
+                return "leave_exchange", (32, 662)
+            if view["used"] == 20 or view["stock"] == 0:
+                return "leave_exchange", (32, 662)
+            if view["offer"] and 0 <= view["used"] < 20 and view["stock"] > 0:
+                return "select_bait", (66, 340)
+            return None, None
+        if self.used is not None:
+            return None, None
+        if screen == "fishing_event":
+            if self.remaining is None or (self.pending and view.get("bait") == 0):
+                if view.get("bait") is not None:
+                    return "visit_exchange", (274, 534)
+                return None, None
+            return "open_lake", (159, 542)
+        if screen == "lake" and self.remaining is None:
+            return "leave_lake", (33, 662)
+        return None, None
+
+    def apply(self, view, action):
+        if action == "visit_exchange":
+            self.expected_bait = view["bait"]
+        elif action == "select_bait":
+            self.confirming = True
+            self.used, self.stock = view["used"], view["stock"]
+        elif action == "select_max":
+            self.max_selected = True
+        elif action in {"exchange_max", "exchange_one"}:
+            # Older journals record individual exchanges.
+            self.purchased = view.get("quantity", 1)
+            self.max_selected = False
+            self.confirming = False
+            self.used += self.purchased
+            self.stock -= self.purchased
+            if self.expected_bait is not None:
+                self.expected_bait += self.purchased
+        elif action == "leave_exchange":
+            available = 20 - view["used"]
+            self.pending = min(available, view["stock"])
+            self.remaining = available - self.pending
+            self.used = self.stock = None
+        elif action in {"aim", "open_tasks"}:
+            self.expected_bait = None
+        elif action == "escaped" and self.remaining:
+            self.pending += 1
+            self.remaining -= 1

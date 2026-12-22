@@ -11,6 +11,7 @@ import numpy as np
 from rogue_bot.bootstrap.config import defaults
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
+from rogue_bot.domain.fishing import release_line
 
 GAME = "com.pockethaven.roguelegend/"
 
@@ -147,8 +148,15 @@ class Phone:
             self.verify()
         return self.adb("exec-out", "screencap")
 
-    def send_input(self, *args):
+    def send_input(self, *args, at=None, cancelled=None):
+        if at is not None:
+            # Leave time for the foreground check, then absorb its variable latency.
+            time.sleep(max(0, at - time.monotonic() - 0.105))
         self.verify()
+        if at is not None:
+            time.sleep(max(0, at - time.monotonic()))
+            if cancelled() or time.monotonic() - at > 0.012:
+                return False
         if self.mode == "scrcpy":
             if not self.source:
                 raise RuntimeError(Message("no_stream"))
@@ -157,11 +165,63 @@ class Phone:
         self.before_input = self.last
         self.after_input = time.monotonic() + 0.15
         self.last = None
+        return True
+
+    def cast(self, point, at, cancelled):
+        x, y = (str(n * 4) for n in point)
+        return self.send_input("tap", x, y, at=at, cancelled=cancelled)
 
     def tap(self, point, hold):
         x, y = [str(n * 4) for n in point]
         args = ["swipe", x, y, x, y, "1250"] if hold else ["tap", x, y]
         self.send_input(*args)
+
+    def reel(self, point, rates, sample, cancelled):
+        """Keep a single touch down while fresh video confirms safe tension."""
+        self.verify()
+        self.source.frames.guard(self.last)
+        if cancelled():
+            return []
+        generation = self.last.generation
+        x, y = (int(n * 4) for n in point)
+        # Run both events in the same Android shell. EOF, newline or the
+        # on-device timeout releases the finger even if capture stops.
+        command = (
+            f"input motionevent DOWN {x} {y} && "
+            f"{{ read -t 16 reply; input motionevent UP {x} {y}; }}"
+        )
+        args = [self.executable, "-s", self.serial, "shell", "-T", command]
+        samples = []
+        start = time.monotonic()
+        after = start
+        process = subprocess.Popen(args, stdin=subprocess.PIPE)
+        try:
+            while time.monotonic() - start < 15 and not cancelled():
+                frame = self.source.frames.wait_update(after, 0.16)
+                if (
+                    frame is None
+                    or frame.generation != generation
+                    or time.monotonic() - frame.timestamp > 0.15
+                ):
+                    break
+                after = frame.timestamp
+                color, tension = sample(frame.image)
+                samples.append((after, color, tension))
+                if release_line(color, tension, rates, latency=0.13 + time.monotonic() - after):
+                    break
+        finally:
+            try:
+                process.communicate(input=b"up\n", timeout=6)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise
+            self.before_input = self.last
+            self.after_input = time.monotonic() + 0.05
+            self.last = None
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, args)
+        return samples
 
     def scroll_chapters(self, direction):
         start, end = {"earlier": (250, 555), "later": (555, 250)}[direction]

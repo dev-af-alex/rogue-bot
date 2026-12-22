@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 
 from rogue_bot.adapters.storage.journal import reader
+from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.screens import local
 from rogue_bot.application.session import plan
@@ -46,10 +47,15 @@ def replay(folder, *, check_ocr=False):
                     counts["damaged"] += 1
                 else:
                     frame = cv2.resize(image, (1272, 2772))
-                    local_view = (
-                        entry_screen(frame, level) if series.phase != "playing" else None
-                    )
-                    local_view = local_view or local(frame, prefer_shop=series.prefer_shop)
+                    if mode == "fishing":
+                        local_view = fishing.detect(frame, series.phase)
+                        if view.get("grade") and fishing.grade(frame) == view["grade"]:
+                            local_view = {"screen": "wait"}
+                    else:
+                        local_view = (
+                            entry_screen(frame, level) if series.phase != "playing" else None
+                        )
+                        local_view = local_view or local(frame, prefer_shop=series.prefer_shop)
                     match = local_view and local_view.get("screen") == view.get("screen")
                     counts["ocr_matched" if match else "ocr_review"] += 1
             if action:

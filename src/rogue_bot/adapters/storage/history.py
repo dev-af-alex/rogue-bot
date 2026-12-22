@@ -19,12 +19,17 @@ def saved_options(folder):
                 SELECT mode,level,requested,EXISTS(SELECT 1 FROM log WHERE action='join')
                 FROM settings CROSS JOIN launches
                 WHERE (SELECT action FROM log WHERE action IN
-                    ('home','join','victory','defeat','done') ORDER BY rowid DESC LIMIT 1)
-                    IN ('join','home','victory','defeat')
+                    ('home','join','victory','defeat','aim','cast','caught','escaped','done') ORDER BY rowid DESC LIMIT 1)
+                    IN ('join','home','victory','defeat','aim','cast','caught','escaped')
                 ORDER BY launches.ts DESC LIMIT 1
             """).fetchone()
             if row:
-                options = Options(mode=row[0], level=row[1], runs=row[2], join=bool(row[3]))
+                options = Options(
+                    mode=row[0],
+                    level=row[1],
+                    runs=1 if row[0] == "fishing" else row[2],
+                    join=bool(row[3]),
+                )
                 config = folder / "recording.json"
                 try:
                     settings = json.loads(config.read_text(encoding="utf-8"))
@@ -32,6 +37,7 @@ def saved_options(folder):
                         **{
                             **options.model_dump(),
                             "frames": settings["frames"],
+                            "release_rare": settings.get("release_rare", False),
                             "context_seconds": settings["context_seconds"],
                         }
                     )
@@ -45,17 +51,19 @@ def saved_options(folder):
 def recent(folder):
     with reader(folder) as db:
         launch = db.execute(
-            "SELECT requested FROM launches ORDER BY rowid DESC LIMIT 1"
+            "SELECT requested,mode FROM launches CROSS JOIN settings ORDER BY launches.rowid DESC LIMIT 1"
         ).fetchone()
         starts = db.execute(
-            "SELECT count(*) FROM log WHERE action IN ('home','join')"
+            "SELECT count(*) FROM log WHERE action IN ('home','join','cast')"
         ).fetchone()[0]
         calls = db.execute("SELECT count(*) FROM calls").fetchone()[0]
         rows = db.execute(
             "SELECT time(ts,'unixepoch','localtime'),view,action,frame FROM log ORDER BY rowid DESC LIMIT 200"
         ).fetchall()
         return dict(
-            stats=dict(starts=starts, limit=launch[0], calls=calls) if launch else None,
+            stats=dict(starts=starts, limit=launch[0], calls=calls, mode=launch[1])
+            if launch
+            else None,
             history=[(ts, json.loads(view), action) for ts, view, action, _ in rows],
             frame=rows[0][3] if rows else None,
         )

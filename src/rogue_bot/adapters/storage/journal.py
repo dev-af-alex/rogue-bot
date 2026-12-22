@@ -74,7 +74,7 @@ def bind_series(db, mode, level, count):
     if previous and previous != (mode, level):
         raise ValueError(Message("mode"))
     limit = db.execute("SELECT requested FROM launches LIMIT 1").fetchone()
-    if limit and count != limit[0]:
+    if mode != "fishing" and limit and count != limit[0]:
         raise ValueError(Message("run_limit"))
     if db.execute("SELECT 1 FROM inputs WHERE completed IS NULL").fetchone():
         raise RuntimeError(Message("input_unknown"))

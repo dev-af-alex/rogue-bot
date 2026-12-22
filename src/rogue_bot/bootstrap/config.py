@@ -6,7 +6,7 @@ import tomllib
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rogue_bot.bootstrap.messages import CATALOGS, Message
 from rogue_bot.domain.modes import MODES
@@ -61,7 +61,16 @@ class Defaults(SeriesDefaults):
 class Options(SeriesDefaults):
     mode: str
     join: bool = False
+    release_rare: bool = False
     local_only: bool = True
+
+    @model_validator(mode="after")
+    def fishing_options(self):
+        if self.release_rare and self.mode != "fishing":
+            raise ValueError("Rare release requires Fishing Journey")
+        if self.mode == "fishing" and (self.join or not self.local_only):
+            raise ValueError("Fishing Journey requires local play and a fresh cast")
+        return self
 
     @field_validator("mode")
     @classmethod

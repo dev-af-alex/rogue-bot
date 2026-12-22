@@ -3,6 +3,7 @@
 import cv2
 import numpy as np
 
+from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision import screens as vision
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.screens import (
@@ -16,6 +17,7 @@ from rogue_bot.adapters.vision.screens import (
     treasure_cards,
     treasure_miner,
 )
+from rogue_bot.domain.fishing import cast_delay, pull_ms
 from rogue_bot.domain.modes import ENTRY_SCREENS
 
 
@@ -46,8 +48,23 @@ def button_changed(before, after, point):
     return changed(before[area], after[area])
 
 
+def verified_cast_delay(latest, view, elapsed):
+    return cast_delay(view, fishing.detect(latest, "aiming"), elapsed)
+
+
 def stale(latest, view, point, series, snapshot):
     screen = view["screen"]
+    if series.mode == "fishing":
+        current = fishing.detect(latest, series.phase)
+        if not current or current["screen"] != screen:
+            return True
+        if screen == "aim":
+            return True  # Only verified_cast_delay can authorize a timed cast.
+        if screen == "tension":
+            return current["color"] != view["color"] or pull_ms({**view, **current}) < pull_ms(
+                view
+            )
+        return current != {key: value for key, value in view.items() if key != "exchange"}
     if screen in ENTRY_SCREENS:
         return entry_screen(latest, series.level) != view
     if screen == "revive":

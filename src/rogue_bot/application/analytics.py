@@ -8,6 +8,7 @@ from statistics import median
 
 from rogue_bot.adapters.storage.journal import reader
 from rogue_bot.application.skills import update_skills
+from rogue_bot.domain.fishing import RESULTS
 from rogue_bot.domain.series import FINISH
 
 
@@ -28,15 +29,17 @@ def read_attempts(db, name):
     for ts, raw, action, number, phase, *times in db.execute("""
         SELECT ts,view,action,attempt,phase,capture,local,codex,verify,total
         FROM log LEFT JOIN timing USING(frame)
-        WHERE action IN ('home','join') OR phase='playing' ORDER BY ts,log.rowid
+        WHERE action IN ('home','join','cast') OR phase='playing' ORDER BY ts,log.rowid
     """):
         view = json.loads(raw)
-        if action in {"home", "join"}:
+        if action in {"home", "join", "cast"}:
             chapter = (
                 f"Elite · {level}"
                 if mode == "elite"
                 else "Adventure · " + (view.get("chapter") or "—")
             )
+            if mode == "fishing":
+                chapter = "Fishing Journey"
             current = {
                 "series": name,
                 "number": 1 if action == "join" else number,
@@ -64,7 +67,7 @@ def read_attempts(db, name):
             current["picks"].extend(sorted(current["skills"] - before))
             if action == "stat":
                 current["stats"][view.get("stat") or "?"] += 1
-            if action in FINISH:
+            if action in FINISH or (mode == "fishing" and action in RESULTS):
                 current["result"] = action
                 current["seconds"] = round(ts - current["start"], 1)
                 current["end"] = ts
@@ -115,7 +118,7 @@ def summarize(root, run=""):
         if item["result"] and not item["partial"]:
             durations.append(item["seconds"])
             played.update(skills)
-            if item["result"] == "victory":
+            if item["result"] in {"victory", "caught"}:
                 wins += 1
                 won.update(skills)
         frames = item.pop("frames")

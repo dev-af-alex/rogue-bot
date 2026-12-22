@@ -1,6 +1,6 @@
 from typing import NamedTuple
 
-from rogue_bot.domain import miner
+from rogue_bot.domain import fishing, miner
 from rogue_bot.domain.modes import ENTRY_SCREENS, entry_action
 from rogue_bot.domain.series import FINISH
 from rogue_bot.domain.strategy import shop_or_camp, vendor_side
@@ -142,6 +142,8 @@ def plan(view, series, owned, skills, continue_button=None) -> Decision:
 
 
 def select_action(view, series, owned, skills, continue_button):
+    if series.mode == "fishing":
+        return fishing.plan(view, series)
     screen = view["screen"]
     if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
         return "dismiss", (159, 540)  # Empty space below the reward.

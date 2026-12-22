@@ -1,5 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from rogue_bot.domain.fishing import RESULTS, FishingRewards
 from rogue_bot.domain.modes import SCROLL
 from rogue_bot.domain.strategy import always_take_shop
 
@@ -8,7 +9,7 @@ FINISH = {"victory", "defeat"}
 
 @dataclass
 class Series:
-    limit: int
+    limit: int | None
     completed: int = 0
     phase: str = "initial"
     mode: str = "adventure"
@@ -16,13 +17,15 @@ class Series:
     selected: bool = False
     scrolls: int = 0
     map_name: str | None = None
+    rewards: FishingRewards = field(default_factory=FishingRewards)
+    checked_lakes: set[str] = field(default_factory=set)
 
     @property
     def prefer_shop(self):
         return always_take_shop(self.map_name)
 
     def next_home(self):
-        if self.phase == "playing":
+        if self.phase == "playing" or self.limit is None:
             return None
         return "done" if self.completed >= self.limit else "home"
 
@@ -33,9 +36,17 @@ class Series:
         if action != "increase":
             self.selected = action == "ready"
         self.scrolls = self.scrolls + 1 if action in SCROLL else 0
-        if action in {"home", "join"}:
+        if action in {"open_lake", "claim_progress"}:
+            self.checked_lakes.clear()
+        elif action == "next_lake" and map_name:
+            self.checked_lakes.add(map_name)
+        if self.mode == "fishing":
+            self.rewards.apply(action)
+        if self.mode == "fishing" and action == "aim":
+            self.phase = "aiming"
+        elif action in {"home", "join", "cast"}:
             self.phase = "playing"
-        elif action in FINISH:
+        elif action in FINISH or (self.mode == "fishing" and action in RESULTS):
             if self.phase == "playing":
                 self.completed += 1
             self.phase = "returning"

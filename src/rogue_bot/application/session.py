@@ -2,12 +2,13 @@ import subprocess
 import time
 import traceback
 from contextlib import ExitStack, closing
+from dataclasses import asdict
 
 from rogue_bot.adapters.codex import Settings, inspect_game
 from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.recording import Recorder
-from rogue_bot.adapters.vision import miner, ocr, verification
+from rogue_bot.adapters.vision import fishing, miner, ocr, verification
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.screens import (
     claim_visible,
@@ -26,6 +27,7 @@ from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain import decisions
 from rogue_bot.domain.decisions import TAPS, settled_offer
+from rogue_bot.domain.fishing import RESULTS, Exchange, Line, pull_ms
 from rogue_bot.domain.miner import treasure_complete
 from rogue_bot.domain.modes import MODES, SCROLL
 from rogue_bot.domain.series import FINISH, Series
@@ -66,6 +68,7 @@ class Run:
         mode="adventure",
         level=82,
         join=False,
+        release_rare=False,
         recorder=None,
         clock=time.monotonic,
     ):
@@ -73,6 +76,8 @@ class Run:
         self.clock = clock
         self.recorder = recorder or Recorder()
         self.folder = folder
+        if mode == "fishing":
+            count = None
         self.series = Series(count, mode=mode, level=level)
         self.owned = set()
         self.previous = None
@@ -81,6 +86,8 @@ class Run:
         self.retry_since = None
         self.partial_cards = None
         self.home_seen = None
+        self.exchange = Exchange() if release_rare else None
+        self.bait_cost = None
         self.allow_codex = allow_codex
         self.snap = None
         self.codex_snap = None
@@ -108,6 +115,8 @@ class Run:
         for view, action in journal.actions(self.db):
             self.apply(view, action)
         self.series.selected = False
+        if self.exchange and self.exchange.used is None:
+            self.exchange = Exchange()
         if self.series.phase == "done":
             raise RuntimeError(Message("finished"))
 
@@ -115,6 +124,21 @@ class Run:
         self.codex_snap = None
         self.last_action = self.clock()
         self.series.apply(action, view.get("map_name"))
+        if self.exchange and "exchange" in view:
+            self.exchange = Exchange(**view["exchange"])
+            self.exchange.apply(view, action)
+        if self.exchange and action == "escaped":
+            self.exchange.apply(view, action)
+        if action == "aim":
+            self.bait_cost = view.get("cost")
+        if action == "cast":
+            self.cast_grade = None
+            self.let_go = None
+            self.line = Line()
+        if action == "reel":
+            self.let_go = False
+            self.line.floor = view.get("floor")
+            self.line.learn(view.get("samples", ()))
         if action == "home":
             self.owned.clear()
         update_skills(self.owned, view, action)
@@ -147,8 +171,84 @@ class Run:
             return None
         return {"screen": "wait", "reason": reason}
 
+    def recognize_fishing(self, frame):
+        age = self.clock() - self.last_action
+        if (
+            self.previous
+            and self.previous[0]
+            in {
+                "open_pass",
+                "close_pass",
+                "open_packs",
+                "close_packs",
+                "claim_event_reward",
+                "open_tasks",
+                "close_tasks",
+                "claim_task",
+                "claim_task_reward",
+                "leave_exchange",
+                "leave_lake",
+                "claim_bait",
+                "claim_progress",
+                "select_max",
+                "exchange_max",
+                "visit_exchange",
+                "select_bait",
+            }
+            and age < 0.7
+        ):
+            return {"screen": "wait", "reason": "transition"}
+        if (
+            self.previous
+            and self.previous[0]
+            in RESULTS | {"next_lake", "claim_progress", "claim_pass", "claim_ad_pack"}
+            and age < 1.6
+        ):
+            return {"screen": "wait", "reason": "transition"}
+        view = fishing.detect(frame, self.series.phase)
+        if (
+            self.exchange
+            and view
+            and view["screen"]
+            in {"lake", "fishing_event", "exchange_shop", "exchange_bait", "bait_reward"}
+        ):
+            view["exchange"] = asdict(self.exchange)
+        if view and view["screen"] == "tension":
+            floor = self.line.observe(view["tension"])
+            view.update(
+                floor=floor,
+                rarity=self.line.rarity(self.bait_cost),
+                rates=self.line.rates,
+            )
+            if self.let_go is None and floor is not None:
+                self.let_go = bool(
+                    self.exchange and self.exchange.remaining and view["rarity"] == "Rare"
+                )
+            if self.let_go:
+                return dict(
+                    view,
+                    screen="wait",
+                    reason="release_rare",
+                    remaining=self.exchange.remaining,
+                )
+            view["hold_ms"] = pull_ms(view)
+            if not view["hold_ms"]:
+                return dict(view, screen="wait", reason="release")
+        if not view and self.series.phase == "playing" and age < 9:
+            if self.previous and self.previous[0] == "cast" and not self.cast_grade:
+                self.cast_grade = fishing.grade(frame)
+                if self.cast_grade:
+                    self.recorder.keep()
+                    return {"screen": "wait", "reason": "bite", "grade": self.cast_grade}
+            return {"screen": "wait", "reason": "bite"}
+        return view or {"screen": "unknown"}
+
     def recognize(self, frame):
         start = time.monotonic()
+        if self.series.mode == "fishing":
+            view = self.recognize_fishing(frame)
+            self.local_time = time.monotonic() - start
+            return view
         if self.codex_snap is not None and changed(self.codex_snap, self.snap):
             self.codex_snap = None
         view = None
@@ -202,7 +302,7 @@ class Run:
         print(time.strftime("%H:%M:%S"), self.path.name, view, action, flush=True)
         attempt = (
             self.series.completed + 1
-            if self.series.phase == "playing" or action == "home"
+            if self.series.phase in {"aiming", "playing"} or action in {"home", "aim"}
             else self.series.completed
         )
         event = journal.Observation(
@@ -226,6 +326,19 @@ class Run:
             self.apply(view, action)
 
     def stale(self, view, point):
+        if self.series.mode == "fishing" and view["screen"] == "aim":
+            first = self.phone.last
+            latest = self.phone.frame()
+            current = self.phone.last
+            if first.generation != current.generation:
+                return True
+            delay = verification.verified_cast_delay(
+                latest, view, current.timestamp - first.timestamp
+            )
+            if delay is None:
+                return True
+            self.cast_at = current.timestamp + delay
+            return False
         return verification.stale(self.phone.frame(), view, point, self.series, self.snap)
 
     def step(self):
@@ -255,6 +368,10 @@ class Run:
             view = {**view, "verified_continue": list(point)}
         if not action:
             self.record(view)
+            if screen == "lake" and view.get("cost") == 1 and self.exchange:
+                raise RuntimeError(Message("exchange_balance"))
+            if screen == "lake":
+                raise RuntimeError(Message("fishing_cost"))
             if (
                 screen == "challenge"
                 and view.get("energy") is not None
@@ -317,9 +434,16 @@ class Run:
         stale = self.stale(view, point)
         self.verify_time = time.monotonic() - start
         if stale:
+            if action == "cast":
+                self.record({"screen": "wait", "reason": "aim"})
+                return
             self.record({"stale": view})
             return
         if (self.folder / "pause").exists() or (self.folder / "stop").exists():
+            return
+        if action == "reel":
+            self.recorder.keep()
+            self.execute(view, action, point)
             return
         # An animation can leave the tapped button visible.
         if self.previous and self.clock() - self.last_action < 1.5:
@@ -363,11 +487,28 @@ class Run:
 
     def execute(self, view, action, point):
         journal.begin_input(self.db, self.path.name, action)
-        if any((self.folder / flag).exists() for flag in ("pause", "stop")):
+
+        def cancelled():
+            return any((self.folder / flag).exists() for flag in ("pause", "stop"))
+
+        if cancelled():
             journal.cancel_input(self.db, self.path.name)
             return
         if action in SCROLL:
             self.phone.scroll_chapters(action)
+        elif action == "cast":
+            if not self.phone.cast(point, self.cast_at, cancelled):
+                journal.cancel_input(self.db, self.path.name)
+                self.record({"screen": "wait", "reason": "aim"})
+                return
+        elif action == "reel":
+            samples = self.phone.reel(point, self.line.rates, fishing.line_sample, cancelled)
+            if samples:
+                origin = samples[0][0]
+                view["hold_ms"] = round((samples[-1][0] - origin) * 1000)
+                view["samples"] = [
+                    (round(ts - origin, 3), color, level) for ts, color, level in samples
+                ]
         else:
             self.phone.tap(point, action == "roll")
         self.previous = action, self.snap, view
@@ -391,7 +532,8 @@ class Run:
 
     def _play(self):
         self.last_action = self.clock()
-        deadline = self.last_action + SECONDS_PER_ATTEMPT * self.series.limit
+        # Fishing has no fixed number of casts. Keep the time guard per catch.
+        deadline = self.last_action + SECONDS_PER_ATTEMPT * (self.series.limit or 1)
         stop = self.folder / "stop"
         pause = self.folder / "pause"
         while not stop.exists():
@@ -413,10 +555,16 @@ class Run:
             if now - self.last_action >= MAX_IDLE_SECONDS:
                 raise RuntimeError(Message("idle", seconds=MAX_IDLE_SECONDS))
             self.waiting = None
+            completed = self.series.completed
             self.step()
+            if self.series.mode == "fishing" and self.series.completed > completed:
+                deadline = self.clock() + SECONDS_PER_ATTEMPT
             if self.series.phase == "done" or stop.exists():
                 return
             if self.waiting is None or pause.exists():
+                continue
+            if self.series.mode == "fishing" and self.series.phase in {"aiming", "playing"}:
+                # The moving needle and line pressure need every fresh frame.
                 continue
             if self.spinning:
                 # Watch pixels instead of invoking OCR on every intermediate screen.

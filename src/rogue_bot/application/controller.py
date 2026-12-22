@@ -7,6 +7,7 @@ from threading import Lock, Thread
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.storage.history import latest_folder, saved_options
 from rogue_bot.adapters.storage.recording import Recorder
+from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.application.session import Run, log_failure
 from rogue_bot.bootstrap.messages import Message, panel_error
@@ -35,7 +36,12 @@ def check_phone(phone, level):
 
 
 def create_run(folder, options, phone, recorder, *, resume):
-    if not resume and not options.join:
+    if options.mode == "fishing":
+        if phone.mode != "scrcpy":
+            raise RuntimeError(Message("fishing_capture"))
+        if not resume and not fishing.detect(phone.frame(), "initial"):
+            raise RuntimeError(Message("fishing_entry"))
+    elif not resume and not options.join:
         check_phone(phone, options.level)
     run = Run(
         folder,
@@ -46,9 +52,10 @@ def create_run(folder, options, phone, recorder, *, resume):
         phone=phone,
         join=options.join and not resume,
         recorder=recorder,
+        **({"release_rare": True} if options.release_rare else {}),
     )
     try:
-        if not resume:
+        if not resume or options.mode == "fishing":
             return run
         menu = entry_screen(phone.frame(), options.level)
         if run.series.phase == "playing" and menu:
@@ -96,7 +103,7 @@ class Controller:
                     or not (options := saved_options(folder))
                 ):
                     raise SessionConflict(Message("no_saved"))
-                options.local_only = local_only
+                options.local_only = options.mode == "fishing" or local_only
                 if frames is not None:
                     options.frames = frames
                 if context_seconds is not None:
@@ -107,7 +114,8 @@ class Controller:
                 )
                 folder.mkdir(parents=True)
             (folder / "recording.json").write_text(
-                options.model_dump_json(include={"frames", "context_seconds"}), encoding="utf-8"
+                options.model_dump_json(include={"frames", "context_seconds", "release_rare"}),
+                encoding="utf-8",
             )
             self.folder = folder
             self.status = "checking"

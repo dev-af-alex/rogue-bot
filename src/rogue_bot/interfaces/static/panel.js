@@ -7,6 +7,16 @@ let modes = {},
   busy = false,
   active = false;
 function selectMode(id) {
+  const fishing = id === 'fishing';
+  if (fishing) {
+    $('join').checked = false;
+    $('localOnly').checked = true;
+  }
+  $('join').disabled = $('localOnly').disabled = active || busy || fishing;
+  $('privacy').hidden = fishing;
+  $('releaseRareField').hidden = !fishing;
+  $('formHint').hidden = $('runFields').hidden = $('totalRow').hidden = fishing;
+  $('runs').disabled = active || busy || fishing;
   choice = id;
   for (const node of $('choices').children)
     node.setAttribute('aria-pressed', String(node.dataset.mode === id));
@@ -17,12 +27,13 @@ function selectMode(id) {
 function renderPrice() {
   const count = $('runs').valueAsNumber,
     price = modes[choice].energy;
-  const join = $('join').checked;
-  $('total').textContent = $('runs').validity.valid
+  const fishing = choice === 'fishing',
+    join = $('join').checked;
+  $('total').textContent = !fishing && $('runs').validity.valid
     ? t('form.energy', { value: price * (count - Number(join)) })
     : '—';
   bind('start', join ? 'controls.join' : 'controls.start');
-  bind('help', join ? 'form.join_help' : 'form.help');
+  bind('help', fishing ? 'form.fishing_help' : join ? 'form.join_help' : 'form.help');
   bind('route', 'form.' + choice, { level: $('level').value || '…', energy: price });
 }
 function drawOptions() {
@@ -31,10 +42,11 @@ function drawOptions() {
     b.type = 'button';
     b.className = 'choice';
     b.dataset.mode = id;
-    b.innerHTML =
-      '<svg><use href="#' + (id === 'elite' ? 'star' : 'map') + '"/></svg><b></b><small></small>';
+    const icon = { elite: 'star', fishing: 'fish' }[id] || 'map';
+    b.innerHTML = '<svg><use href="#' + icon + '"/></svg><b></b><small></small>';
     b.querySelector('b').textContent = m.title;
-    bind(b.querySelector('small'), 'form.energy', { value: m.energy });
+    if (id === 'fishing') bind(b.querySelector('small'), 'form.bait', { count: 1 });
+    else bind(b.querySelector('small'), 'form.energy', { value: m.energy });
     b.onclick = () => selectMode(id);
     $('choices').append(b);
   }
@@ -113,13 +125,14 @@ function render(s) {
     $('contextSeconds').value = config.context_seconds;
   }
   storageSettings();
-  $('join').disabled = active || busy;
-  $('localOnly').disabled = active || busy;
+  $('join').disabled = $('localOnly').disabled = active || busy || choice === 'fishing';
+  $('releaseRare').disabled = active || busy;
+  if (active && s.options?.mode === 'fishing') $('releaseRare').checked = s.options.release_rare;
   if (active && s.options) $('localOnly').checked = !!s.options.local_only;
   else if (wasActive) $('localOnly').checked = true;
   $('resume').hidden = active || !s.saved;
   if (s.saved) {
-    bind('resume', 'controls.resume', {
+    bind('resume', s.saved.mode === 'fishing' ? 'controls.resume_fishing' : 'controls.resume', {
       mode: modes[s.saved.mode].title,
       starts: s.stats.starts,
       runs: s.saved.runs,
@@ -140,7 +153,7 @@ function render(s) {
   }
   if (active && s.options) {
     $('join').checked = !!s.options.join;
-    $('runs').value = s.options.runs;
+    if (s.options.mode !== 'fishing') $('runs').value = s.options.runs;
     $('level').value = s.options.level;
     selectMode(s.options.mode);
   }
@@ -151,11 +164,14 @@ function render(s) {
   bind('pause', paused ? 'controls.continue' : 'controls.pause');
   $('stop').disabled = s.status === 'stopping' || busy;
   for (const item of document.querySelectorAll('.choice,#runs,#level')) item.disabled = active || busy;
+  if (choice === 'fishing') $('runs').disabled = true;
   if ($('levelField').hidden) $('level').disabled = true;
   bind('status', paused && active ? 'status.paused' : 'status.' + s.status);
   $('status').dataset.status = s.status;
   showError('error', s.error);
-  $('starts').textContent = s.stats ? s.stats.starts + ' / ' + s.stats.limit : '—';
+  const fishing = (s.options?.mode ?? s.stats?.mode) === 'fishing';
+  bind('startsLabel', fishing ? 'form.casts' : 'form.runs');
+  $('starts').textContent = s.stats ? (fishing ? s.stats.starts : s.stats.starts + ' / ' + s.stats.limit) : '—';
   $('calls').textContent = s.stats?.calls ?? '—';
   bind('summary', active ? 'history.current' : s.run ? 'history.last' : 'history.series');
   historyRows = s.history;
@@ -164,7 +180,7 @@ function render(s) {
 
 function drawHistory() {
   const rows = historyRows
-    .filter((row) => row[2])
+    .filter((row) => row[2] || row[1].grade)
     .map(([ts, v, action]) => {
       const row = document.createElement('article'),
         time = document.createElement('time'),
@@ -183,6 +199,24 @@ function drawHistory() {
       if (action === 'dig')
         detail.textContent = t('history.cell', { column: v.cell[0] + 1, row: v.cell[1] + 1 });
       if (v.screen === 'dice') detail.textContent = t('history.points', { points: v.points });
+      if (v.grade) {
+        body.textContent = v.grade;
+        detail.textContent = '';
+      }
+      if (v.screen === 'lake' && v.map_name && v.total_kg != null)
+        detail.textContent = t('history.lake_progress', {
+          ...v,
+          progress: v.goal_kg ? [v.total_kg, v.goal_kg].join(' / ') : v.total_kg,
+        });
+      if (action === 'leave_exchange')
+        detail.textContent = t('history.exchanges', { used: v.used });
+      if (action === 'caught') detail.textContent = [v.fish, v.weight].filter(Boolean).join(' · ');
+      if (action === 'reel')
+        detail.textContent = [
+          v.rarity && t('history.prediction', { rarity: v.rarity }),
+          t('history.' + v.color),
+          t('history.line', v),
+        ].filter(Boolean).join(' · ');
       body.append(detail);
       row.append(time, body);
       return row;
@@ -241,10 +275,11 @@ $('setup').onsubmit = (e) => {
   if (!active)
     command('/start', {
       mode: choice,
+      release_rare: choice === 'fishing' && $('releaseRare').checked,
       frames: $('frames').value,
       context_seconds: contextSeconds(),
       local_only: $('localOnly').checked,
-      runs: $('runs').valueAsNumber,
+      ...(choice === 'fishing' ? {} : { runs: $('runs').valueAsNumber }),
       level: $('levelField').hidden ? 82 : $('level').valueAsNumber,
       ...($('join').checked ? { join: true } : {}),
     });

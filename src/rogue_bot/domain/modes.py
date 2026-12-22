@@ -8,7 +8,11 @@ class Mode:
     default_level: int | None = None
 
 
-MODES = {"adventure": Mode("Adventure", 5), "elite": Mode("Elite", 15, 82)}
+MODES = {
+    "adventure": Mode("Adventure", 5),
+    "elite": Mode("Elite", 15, 82),
+    "fishing": Mode("Fishing Journey", 0),
+}
 ENTRY_SCREENS = {"home", "challenge", "elite", "notice"}
 SCROLL = {"earlier", "later"}
 

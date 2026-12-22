@@ -49,7 +49,22 @@ def check_translated_data(browser, url):
     def state(route):
         data = route.fetch().json()
         data.update(
-            history=[["12:00:00", {"cell": [2, 4]}, "dig"]],
+            history=[
+                ["12:00:00", {"cell": [2, 4]}, "dig"],
+                ["12:00:01", {"grade": "Perfect"}, None],
+                [
+                    "12:00:02",
+                    dict(
+                        color="green",
+                        distance=71,
+                        tension=35,
+                        floor=34,
+                        rarity="Epic",
+                        hold_ms=900,
+                    ),
+                    "reel",
+                ],
+            ],
             error={"key": "errors.chapter_unavailable", "params": {"level": 82}},
         )
         route.fulfill(json=data)
@@ -65,6 +80,9 @@ def check_translated_data(browser, url):
     page.locator("#language").select_option("ru")
     expect(page.locator("#history")).to_contain_text("Столбец 3 · строка 5")
     expect(page.locator("#error")).to_contain_text("Глава 82")
+    expect(page.locator("#history")).to_contain_text("Perfect")
+    expect(page.locator("#history")).to_contain_text("Прогноз Epic")
+    expect(page.locator("#history")).to_contain_text("упор 34%")
     expect(page.locator("#stageTable")).to_contain_text("1,50")
     expect(page.locator("#analysisStatus")).to_contain_text("Пропущены 2 серии")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -122,6 +140,21 @@ def check_panel(browser, url, control):
     expect(page.locator("#localOnly")).to_be_checked()
     expect(page.locator("#expand")).to_have_attribute("aria-label", "Full screen")
     page.locator("#runs").fill("3")
+    page.locator('[data-mode="fishing"]').click()
+    expect(page.locator("#runs")).to_be_hidden()
+    expect(page.locator("#runs")).to_be_disabled()
+    expect(page.locator("#releaseRare")).to_be_checked()
+    page.locator("#releaseRare").uncheck()
+    expect(page.locator("#total")).to_be_hidden()
+    expect(page.locator("#route")).to_contain_text("until all bait is used")
+    expect(page.locator("#join")).to_be_disabled()
+    expect(page.locator("#localOnly")).to_be_checked()
+    expect(page.locator("#localOnly")).to_be_disabled()
+    language.select_option("ru")
+    expect(page.locator("#route")).to_contain_text("до последней приманки")
+    language.select_option("en")
+    page.locator('[data-mode="elite"]').click()
+    expect(page.locator("#releaseRare")).to_be_hidden()
     page.locator("#join").check()
     expect(page.locator("#total")).to_have_text("30 energy")
     page.locator("#watch").click()

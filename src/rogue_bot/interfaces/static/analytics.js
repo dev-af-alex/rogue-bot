@@ -139,7 +139,7 @@ function drawAnalytics(a) {
         element(
           'td',
           label(r.result, t('analytics.unfinished')),
-          r.result === 'victory' ? 'good' : r.result ? 'bad' : '',
+          ['victory', 'caught'].includes(r.result) ? 'good' : r.result ? 'bad' : '',
         ),
         duration(r.seconds),
         build,
