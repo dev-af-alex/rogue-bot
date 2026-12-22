@@ -695,6 +695,13 @@ def board_screen(frame, prefer_shop, retry_owned, crown):
         return skill_offer(frame, header, retry_owned)
     if read(frame, (50, 145, 264, 180)).upper() == "POWER UP!":
         names = skill_names(frame, (241, 324, 407, 490))
+        # A second upgrade can keep the raised layout with only three cards.
+        if all(names[:3]) and not names[3]:
+            brightness = [
+                crop(frame, (100, y, 260, y + 26)).mean() for y in (278, 361, 444, 527)
+            ]
+            if all(135 < value < 240 for value in brightness[:3]) and brightness[3] < 90:
+                return {"screen": "settling", "cards": names[:3]}
         if all(names):
             return {"screen": "settling", "cards": names}
         return {"screen": "settling"}

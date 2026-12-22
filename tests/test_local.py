@@ -11,6 +11,36 @@ from tests.support import decide, make_session, target
 
 
 class PowerUpTest(unittest.TestCase):
+    def test_raised_three_upgrades_require_empty_fourth_slot(self):
+        from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.domain.decisions import settled_offer
+
+        frame = np.full((2772, 1272, 3), 35, dtype=np.uint8)
+        cards = ["Shuriken Throw", "Affliction Affection", "Deadly Fireball"]
+        for y in (278, 361, 444):
+            frame[y * 4 : (y + 26) * 4] = 180
+
+        def read_header(frame, box, *args, **kwargs):
+            return "POWER UP!" if box == (50, 145, 264, 180) else ""
+
+        with (
+            patch.object(vision, "read", side_effect=read_header),
+            patch.object(vision, "skill_names", return_value=cards + [None]) as names,
+        ):
+            offer = vision.local(frame)
+            self.assertEqual(offer, {"screen": "settling", "cards": cards})
+            self.assertIsNone(settled_offer(offer, None))
+            view = settled_offer(offer, cards)
+            action = decide(view, set())
+            self.assertEqual(action, "Affliction Affection")
+            point = target(view, action)
+            self.assertEqual(point, (156, 363))
+            self.assertFalse(stale(frame, view, point, Series(1), None))
+            frame[527 * 4 : 553 * 4] = 180
+            self.assertTrue(stale(frame, view, point, Series(1), None))
+            names.return_value = cards + ["Energetic"]
+            self.assertTrue(stale(frame, view, point, Series(1), None))
+
     def test_four_upgrades_require_stable_cards(self):
         from rogue_bot.domain.decisions import settled_offer
 

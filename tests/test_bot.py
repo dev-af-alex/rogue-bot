@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from rogue_bot.adapters.vision.verification import changed
+from rogue_bot.adapters.vision.verification import changed, preview
 from rogue_bot.application.skills import canonical, policy
 from rogue_bot.domain.series import Series
 from tests.support import decide, make_session, target
@@ -13,6 +13,27 @@ shop_action = policy().shop_action
 
 
 class StrategyTest(unittest.TestCase):
+    def test_only_disfavored_skills_without_reroll(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        view = {
+            "screen": "skills",
+            "skills": ["Deadly Stars", "Skilled Fighter", "Exoplating"],
+            "reroll": False,
+        }
+        action = decide(view, set())
+        self.assertEqual(action, "Deadly Stars")
+        point = target(view, action)
+        self.assertEqual(point, (156, 305))
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        snapshot = preview(frame)
+        frame[1160:1280, 540:710] = 255
+        series = Series(1, phase="playing", mode="adventure")
+        self.assertTrue(stale(frame, view, point, series, snapshot))
+        self.assertEqual(decide(dict(view, reroll=True), set()), "reroll")
+        view["skills"][1] = "Unknown"
+        self.assertIsNone(decide(view, set()))
+
     def test_only_settled_single_trash_can_be_forced(self):
         view = {"screen": "skills", "skills": ["Trash"]}
         self.assertIsNone(decide(view, set()))

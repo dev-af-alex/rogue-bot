@@ -100,7 +100,8 @@ def decide(view, owned, skills, *, prefer_shop=False):
     best = skills.choose(names, owned)
     if skills.score(best, owned) < 70 and view.get("reroll") is True:
         return "reroll"
-    return best if skills.score(best, owned) >= 0 else None
+    # A fully recognized level-up offer requires a choice even if every score is negative.
+    return best
 
 
 def target(view, action, skills):
@@ -117,7 +118,8 @@ def target(view, action, skills):
     index = [skills.canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":
         return 270, 355 + 89 * index
-    return 156, (280 if len(view["skills"]) == 4 else 305) + 83 * index
+    raised = len(view["skills"]) == 4 or (len(view["skills"]) == 3 and view.get("settled"))
+    return 156, (280 if raised else 305) + 83 * index
 
 
 def popup_point(view):
