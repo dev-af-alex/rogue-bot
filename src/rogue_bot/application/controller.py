@@ -83,11 +83,11 @@ class Controller:
     ):
         with self.lock:
             if self.active:
-                raise SessionConflict("Серия уже запущена.")
+                raise SessionConflict(Message("active"))
             if self.wizard:
                 status = self.wizard.snapshot()
                 if status["busy"] or not status["ready"] or not status["completed"]:
-                    raise SessionConflict("Заверши настройку программы.")
+                    raise SessionConflict(Message("finish_setup"))
             if resume_id is not None:
                 folder = self.folder or latest_folder(self.root)
                 if (
@@ -95,7 +95,7 @@ class Controller:
                     or folder.name != resume_id
                     or not (options := saved_options(folder))
                 ):
-                    raise SessionConflict("Нет незавершённого забега.")
+                    raise SessionConflict(Message("no_saved"))
                 options.local_only = local_only
                 if frames is not None:
                     options.frames = frames
@@ -143,13 +143,13 @@ class Controller:
         except Exception as exc:
             log_failure(folder, "play" if run else "startup", exc)
             if isinstance(exc, subprocess.SubprocessError):
-                error = "Проверь подключение ADB, разрешение на телефоне и вход в Codex."
+                error = Message("connection").payload()
             elif isinstance(exc, FileNotFoundError):
-                error = f"Не найден компонент {exc.filename or 'программы'}. Проверь установку."
+                error = Message("missing", file=str(exc.filename or "Rogue Bot")).payload()
             elif isinstance(exc, (RuntimeError, ValueError)):
                 error = panel_error(exc)
             else:
-                error = f"Серия прервана ({type(exc).__name__}). Проверь errors.log."
+                error = Message("interrupted", type=type(exc).__name__).payload()
         finally:
             if run:
                 run.close()
@@ -171,7 +171,7 @@ class Controller:
     def pause(self, paused):
         with self.lock:
             if self.status != "running":
-                raise SessionConflict("Нет активного забега.")
+                raise SessionConflict(Message("no_active"))
             flag = self.folder / "pause"
             if paused:
                 flag.touch()

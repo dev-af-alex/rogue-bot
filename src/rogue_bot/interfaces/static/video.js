@@ -1,21 +1,22 @@
-import { $ } from './common.js';
+import { $, bind } from './i18n.js';
 const screenCanvas = $('phone'),
   paint = screenCanvas.getContext('2d', { alpha: false });
 let watching = false,
   connection,
   retryTimer;
-function videoStatus(message, live = false) {
+function videoStatus(message, size) {
+  const live = !!size;
   screenCanvas.hidden = !live;
   $('placeholder').hidden = live;
-  $('caption').textContent = message;
+  bind('caption', message, size);
   $('caption').classList.toggle('live', live);
   $('expand').disabled = !live;
 }
-export function stopVideo(message = 'Трансляция выключена') {
+export function stopVideo(message = 'video.stopped') {
   watching = false;
   clearTimeout(retryTimer);
   connection?.abort();
-  $('watch').textContent = 'Включить трансляцию';
+  bind('watch', 'video.on');
   screenCanvas.width = 0;
   videoStatus(message);
   if (document.fullscreenElement === screenCanvas) document.exitFullscreen();
@@ -28,7 +29,7 @@ function showFrame(frame) {
     }
     paint.drawImage(frame, 0, 0);
     if (screenCanvas.hidden)
-      videoStatus('В эфире · ' + frame.displayWidth + ' × ' + frame.displayHeight, true);
+      videoStatus('video.live', { width: frame.displayWidth, height: frame.displayHeight });
   } finally {
     frame.close();
   }
@@ -71,17 +72,16 @@ function avcCodec(data) {
   throw Error('Missing H.264 configuration');
 }
 async function startVideo() {
-  if (!window.VideoDecoder)
-    return stopVideo('Для просмотра открой панель в Chrome или Edge с поддержкой H.264.');
+  if (!window.VideoDecoder) return stopVideo('video.unsupported');
   watching = true;
-  $('watch').textContent = 'Отключить трансляцию';
-  videoStatus('Подключение к телефону…');
+  bind('watch', 'video.off');
+  videoStatus('video.connecting');
   const session = (connection = new AbortController());
   let decoder,
     decoded = false;
   try {
     const res = await fetch('/live', { method: 'POST', signal: session.signal });
-    if (res.status === 409) return stopVideo('Трансляция открыта в другой вкладке.');
+    if (res.status === 409) return stopVideo('errors.stream_busy');
     if (!res.ok) throw Error('HTTP ' + res.status);
     decoder = new VideoDecoder({
       output(frame) {
@@ -90,8 +90,7 @@ async function startVideo() {
         showFrame(frame);
       },
       error() {
-        if (!session.signal.aborted)
-          stopVideo('Не удалось декодировать H.264. Попробуй Chrome или Edge.');
+        if (!session.signal.aborted) stopVideo('video.decode');
       },
     });
     for await (const packet of accessUnits(res.body)) {
@@ -110,11 +109,7 @@ async function startVideo() {
     if (decoder && decoder.state !== 'closed') decoder.close();
     if (!session.signal.aborted) {
       session.abort();
-      videoStatus(
-        decoded
-          ? 'Связь потеряна. Переподключение…'
-          : 'Проверь USB и доступ к scrcpy. Повтор через 5 с.',
-      );
+      videoStatus(decoded ? 'video.lost' : 'video.retry');
       retryTimer = setTimeout(startVideo, decoded ? 1500 : 5000);
     }
   }

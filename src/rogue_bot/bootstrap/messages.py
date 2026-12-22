@@ -1,10 +1,13 @@
-"""Shared errors default to English in the CLI and logs. The dashboard keeps Russian."""
+"""Local catalogs shared by the dashboard and English CLI diagnostics."""
 
 import tomllib
 from pathlib import Path
 
-with Path(__file__).with_name("messages.toml").open("rb") as source:
-    MESSAGES = tomllib.load(source)
+LOCALES = Path(__file__).resolve().parents[1] / "locales"
+CATALOGS = {
+    path.stem: tomllib.loads(path.read_text(encoding="utf-8"))
+    for path in sorted(LOCALES.glob("*.toml"))
+}
 
 
 class Message:
@@ -12,15 +15,15 @@ class Message:
         self.key = key
         self.values = values
 
-    def render(self, language):
-        values = {
-            name: value.render(language) if isinstance(value, Message) else value
+    def __str__(self):
+        return CATALOGS["en"]["errors"][self.key].format(**self.values)
+
+    def payload(self):
+        params = {
+            name: value.payload() if isinstance(value, Message) else value
             for name, value in self.values.items()
         }
-        return MESSAGES[language][self.key].format(**values)
-
-    def __str__(self):
-        return self.render("en")
+        return {"key": f"errors.{self.key}", "params": params}
 
 
 def error_message(exc):
@@ -31,4 +34,6 @@ def error_message(exc):
 
 def panel_error(exc):
     message = error_message(exc)
-    return message.render("ru") if isinstance(message, Message) else message
+    if isinstance(message, Message):
+        return message.payload()
+    return Message("technical", detail=message).payload()

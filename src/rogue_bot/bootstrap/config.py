@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from rogue_bot.bootstrap.messages import Message
+from rogue_bot.bootstrap.messages import CATALOGS, Message
 from rogue_bot.domain.modes import MODES
 
 Retention = Literal["context", "all", "decisions"]
@@ -43,11 +43,19 @@ class SeriesDefaults(BaseModel):
 
 
 class Defaults(SeriesDefaults):
+    language: str = "auto"
     capture: Capture = "scrcpy"
     ocr: Literal["auto", "cli", "native"] = "auto"
     codex_model: str = ""
     codex_effort: Literal["low", "medium", "high"] = "low"
     codex_timeout: int = Field(default=75, ge=1, le=300)
+
+    @field_validator("language")
+    @classmethod
+    def supported_language(cls, value):
+        if value != "auto" and value not in CATALOGS:
+            raise ValueError("Unsupported dashboard language")
+        return value
 
 
 class Options(SeriesDefaults):

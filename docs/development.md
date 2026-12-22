@@ -14,7 +14,13 @@ Tests use synthetic frames and temporary SQLite databases. To run one module, re
 
 Edit dependencies in [pyproject.toml](../pyproject.toml) and run `uv lock` to update `uv.lock`. Refresh the skill catalog separately with `uv run --locked python tools/import_skills.py`. Review the diff and run the strategy tests before committing the catalog.
 
-Shared errors use [message templates](../src/rogue_bot/bootstrap/messages.toml). Keep keys and placeholders in sync across languages. The CLI and logs use English. The dashboard and setup wizard display the Russian versions.
+## Dashboard localization
+
+Each [catalog](../src/rogue_bot/locales) is a UTF-8 TOML file named after its language code. To add a language, copy `en.toml`, translate the values, set `locale.name` to the language’s own name and restart. Keep keys and `{placeholders}` in sync. For plurals, provide the language’s `Intl.PluralRules` forms and an `other` fallback. The wheel and Portable builds include the directory.
+
+FastAPI serves the catalogs at `/locales` and the configured preference at `/defaults`. Use `data-i18n` on text-only elements, `data-i18n-aria` for accessible names and `data-i18n-title` for tooltips. For dynamic text use `bind(node, key, params)` from [i18n.js](../src/rogue_bot/interfaces/static/i18n.js). For generated tables, render cached data with `t()` on `localechange`. Keep game names and recognition data unchanged.
+
+Shared exceptions carry `Message(key, **params)`. The CLI and logs use English. Dashboard errors use `{"key": "errors.…", "params": {…}}` in `error` or HTTP `detail`, so the browser can translate them after a language change. Never render translations or parameters as HTML.
 
 ## How a step works
 
@@ -45,7 +51,7 @@ uv run --locked --group browser playwright install chromium
 uv run --locked --group browser python tools/browser_smoke.py
 ```
 
-The script starts a local dashboard on a free port with a simulated phone. To use an existing Chrome installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable and skip the Chromium install. For manual checks, run `uv run --locked rogue-panel`. **Start series** (Запустить серию) in the regular dashboard controls the connected phone.
+The script starts a local dashboard on a free port with a simulated phone and video stream. It checks both languages, fallback and switching during a series. To use an existing Chrome installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable and skip the Chromium install. For manual checks, run `uv run --locked rogue-panel`. **Start series** in the regular dashboard controls the connected phone.
 
 ## Release checks
 

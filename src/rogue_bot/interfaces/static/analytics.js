@@ -1,15 +1,37 @@
-import { $, labels } from './common.js';
-const percent = (n, d) => (d ? Math.round((100 * n) / d) + '%' : '—');
+import { $, label, locale, t } from './i18n.js';
+
+let latest,
+  updated,
+  failed = false;
+let decimal, percentage, time, dateTime;
+
+document.addEventListener('localechange', () => {
+  decimal = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  percentage = new Intl.NumberFormat(locale, { style: 'percent' });
+  time = new Intl.DateTimeFormat(locale, { timeStyle: 'medium' });
+  dateTime = new Intl.DateTimeFormat(locale, {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  if (latest) drawAnalytics(latest);
+  if (failed) $('analysisStatus').textContent = t('analytics.retry');
+});
+
+const percent = (n, d) => (d ? percentage.format(n / d) : '—');
 const duration = (s) =>
-  s == null ? '—' : Math.floor(Math.round(s) / 60) + ' мин ' + (Math.round(s) % 60) + ' с';
-const seconds = (s) => (s == null ? '—' : s.toFixed(2).replace('.', ','));
+  s == null
+    ? '—'
+    : t('analytics.duration', { minutes: Math.floor(Math.round(s) / 60), seconds: Math.round(s) % 60 });
+const seconds = (s) => (s == null ? '—' : decimal.format(s));
 function element(tag, value, cls = '') {
   const node = document.createElement(tag);
   node.textContent = value;
   node.className = cls;
   return node;
 }
-function table(id, headers, rows, empty = 'Нет данных') {
+function table(id, headers, rows, empty = t('analytics.empty')) {
   const container = $(id);
   if (!rows.length) {
     container.replaceChildren(element('small', empty));
@@ -26,23 +48,14 @@ function table(id, headers, rows, empty = 'Нет данных') {
   container.replaceChildren(grid);
 }
 function speedTable(id, title, groups) {
-  const names = {
-    capture: 'Захват',
-    local: 'Локальный анализ',
-    codex: 'Codex',
-    verify: 'Проверка',
-    total: 'Весь кадр',
-    stale: 'Кадр изменился',
-    unknown: 'Не распознано',
-  };
   const rows = Object.entries(groups).sort((a, b) => b[1].total - a[1].total);
   table(
     id,
-    [title, 'Количество', 'Всего, с', 'Медиана, с', 'P95, с'],
+    [title, t('timing.count'), t('timing.sum'), t('timing.median'), t('timing.p95')],
     rows.map(([key, v]) => {
       const total = element('td', seconds(v.total), 'barCell');
-      total.style.setProperty('--share', percent(v.total, rows[0][1].total) || '0%');
-      return [names[key] || labels[key] || key, v.count, total, seconds(v.median), seconds(v.p95)];
+      total.style.setProperty('--share', Math.round((100 * v.total) / (rows[0][1].total || 1)) + '%');
+      return [t('timing.' + key, {}, label(key)), v.count, total, seconds(v.median), seconds(v.p95)];
     }),
   );
 }
@@ -50,9 +63,9 @@ function drawAnalytics(a) {
   const scope = $('scope'),
     selected = scope.value;
   const options = [
-    new Option('До 30 последних серий', ''),
+    new Option(t('analytics.recent'), ''),
     ...a.chapters.map((c) => new Option(c, 'chapter:' + c)),
-    ...a.series.map((s) => new Option('Серия ' + s, s)),
+    ...a.series.map((s) => new Option(t('analytics.series', { name: s }), s)),
   ];
   if (!selected || options.some((o) => o.value === selected)) {
     if (document.activeElement !== scope) {
@@ -63,17 +76,21 @@ function drawAnalytics(a) {
     scope.value = '';
     return loadAnalytics();
   }
-  $('analysisStatus').textContent =
-    (a.attempts.length
-      ? 'По записям со стартом · обновлено ' + new Date().toLocaleTimeString('ru')
-      : 'Пока нет записанных стартов') +
-    (a.skipped ? ' · пропущено серий из-за ошибок чтения: ' + a.skipped : '');
+  const status = a.attempts.length
+    ? t('analytics.updated', { time: time.format(updated) })
+    : t('analytics.no_runs');
+  $('analysisStatus').textContent = a.skipped
+    ? status + ' · ' + t('analytics.skipped', { count: a.skipped })
+    : status;
   const metrics = [
-    ['Победы', a.wins + ' / ' + a.finished],
-    ['Доля побед', percent(a.wins, a.finished)],
-    ['Медиана забега', duration(a.duration?.median)],
-    ['P95 кадра', a.stages.total ? seconds(a.stages.total.p95) + ' с' : '—'],
-    ['Время Codex', duration(a.attempts.reduce((sum, r) => sum + r.codex, 0))],
+    [t('analytics.wins'), a.wins + ' / ' + a.finished],
+    [t('analytics.rate'), percent(a.wins, a.finished)],
+    [t('analytics.median'), duration(a.duration?.median)],
+    [
+      t('analytics.p95'),
+      a.stages.total ? t('analytics.seconds', { value: seconds(a.stages.total.p95) }) : '—',
+    ],
+    [t('analytics.codex'), duration(a.attempts.reduce((sum, r) => sum + r.codex, 0))],
   ];
   $('insights').replaceChildren(
     ...metrics.map(([label, value]) => {
@@ -84,22 +101,23 @@ function drawAnalytics(a) {
   );
   table(
     'attemptTable',
-    ['Старт · №', 'Результат', 'Время', 'Билд', 'Кадры', 'P95, с', 'Codex · вызовы / с'],
+    [
+      t('analytics.start'),
+      t('analytics.result'),
+      t('analytics.time'),
+      t('analytics.build'),
+      t('analytics.frames'),
+      t('timing.p95'),
+      t('analytics.calls'),
+    ],
     a.attempts.map((r) => {
       const start = element(
         'td',
-        new Date(r.start * 1000).toLocaleString('ru', {
-          day: '2-digit',
-          month: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-        }) +
-          ' · №' +
-          r.number,
+        dateTime.format(r.start * 1000) + ' · ' + t('analytics.number', { number: r.number }),
       );
       start.append(
         document.createElement('br'),
-        element('small', r.chapter + (r.partial ? ' · с середины, вне сводки побед' : '')),
+        element('small', r.chapter + (r.partial ? ' · ' + t('analytics.partial') : '')),
       );
       const build = element(
         'td',
@@ -120,7 +138,7 @@ function drawAnalytics(a) {
         start,
         element(
           'td',
-          labels[r.result] || 'Без итога',
+          label(r.result, t('analytics.unfinished')),
           r.result === 'victory' ? 'good' : r.result ? 'bad' : '',
         ),
         duration(r.seconds),
@@ -133,7 +151,14 @@ function drawAnalytics(a) {
   );
   table(
     'skillTable',
-    ['Навык', 'Забеги', 'Победы', 'С навыком', 'Без навыка', 'Забеги без'],
+    [
+      t('analytics.skill'),
+      t('form.runs'),
+      t('analytics.wins'),
+      t('analytics.with'),
+      t('analytics.without'),
+      t('analytics.excluded'),
+    ],
     a.skills.map((s) => [
       s.name,
       s.count,
@@ -142,12 +167,12 @@ function drawAnalytics(a) {
       percent(a.wins - s.wins, a.finished - s.count),
       a.finished - s.count,
     ]),
-    'Нужен завершённый забег с навыками',
+    t('analytics.need_run'),
   );
-  speedTable('stageTable', 'Этап', a.stages);
-  speedTable('screenTable', 'Экран', a.screens);
-  $('pending').textContent = 'Вызовы без записанного ответа: ' + a.pending;
-  speedTable('modelTable', 'Ответ', a.model);
+  speedTable('stageTable', t('analytics.stage'), a.stages);
+  speedTable('screenTable', t('analytics.screen'), a.screens);
+  $('pending').textContent = t('analytics.pending', { count: a.pending });
+  speedTable('modelTable', t('analytics.response'), a.model);
 }
 let analysisRequest = 0;
 export async function loadAnalytics() {
@@ -159,10 +184,15 @@ export async function loadAnalytics() {
     });
     if (!response.ok) throw Error();
     const data = await response.json();
-    if (request === analysisRequest) drawAnalytics(data);
+    if (request !== analysisRequest) return;
+    latest = data;
+    updated = Date.now();
+    failed = false;
+    drawAnalytics(data);
   } catch {
-    if (request === analysisRequest)
-      $('analysisStatus').textContent = 'Не удалось обновить аналитику. Повтор через 15 секунд.';
+    if (request !== analysisRequest) return;
+    failed = true;
+    $('analysisStatus').textContent = t('analytics.retry');
   }
 }
 $('scope').onchange = loadAnalytics;

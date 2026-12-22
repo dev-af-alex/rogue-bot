@@ -1,5 +1,7 @@
 import os
 
+from rogue_bot.bootstrap.messages import Message
+
 
 def lock_phone(path):
     from pathlib import Path
@@ -18,5 +20,5 @@ def lock_phone(path):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
         lock.close()
-        raise RuntimeError("Cannot lock phone. Check for another running bot.") from exc
+        raise RuntimeError(Message("lock")) from exc
     return lock

@@ -94,7 +94,7 @@ class Run:
             self.phone = phone
             if join:
                 if journal.has_history(self.db):
-                    raise ValueError("Use a new folder for --join")
+                    raise ValueError(Message("join_folder"))
                 if entry_screen(self.phone.frame(), level):
                     raise RuntimeError(Message("join_run"))
                 self.apply({"screen": "join"}, "join")
@@ -109,7 +109,7 @@ class Run:
             self.apply(view, action)
         self.series.selected = False
         if self.series.phase == "done":
-            raise RuntimeError("Series already finished. Use a new folder.")
+            raise RuntimeError(Message("finished"))
 
     def apply(self, view, action):
         self.codex_snap = None
@@ -358,7 +358,7 @@ class Run:
                         return
                 elif action not in {"dismiss", "minigame"}:
                     self.record(view)
-                    raise RuntimeError(f"No transition after {action}")
+                    raise RuntimeError(Message("no_transition", action=action))
         self.execute(view, action, point)
 
     def execute(self, view, action, point):

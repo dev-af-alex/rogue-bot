@@ -12,8 +12,8 @@ See the [README](README.md) for behavior and the [developer guide](docs/developm
 | ADB, scrcpy, video | `adapters/device/`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_live.py` |
 | Codex fallback | `adapters/codex.py`, `application/session.py`, `interfaces/benchmark.py` | `test_codex_bridge.py` |
 | Logs, frames, analytics | `adapters/storage/`, `application/replay.py`, `application/analytics.py`, `interfaces/report.py` | `test_recording.py`, `test_run_analytics.py`, `test_contracts.py` |
-| Dashboard, API, CLI | `interfaces/`, `application/controller.py` | `test_dashboard.py`, `test_http.py`, [browser smoke test](tools/browser_smoke.py) |
-| Config, setup | `bootstrap/`, [shared errors](src/rogue_bot/bootstrap/messages.toml), [WINDOWS.md](WINDOWS.md) | `test_portable.py`, `test_portability.py`, `test_contracts.py` |
+| Dashboard, API, CLI | `interfaces/`, `application/controller.py`, [locales](src/rogue_bot/locales) | `test_dashboard.py`, `test_http.py`, `test_locales.py`, [browser smoke test](tools/browser_smoke.py) |
+| Config, setup | `bootstrap/`, `bootstrap/messages.py`, [WINDOWS.md](WINDOWS.md) | `test_portable.py`, `test_portability.py`, `test_contracts.py` |
 | Build, release | [pyproject.toml](pyproject.toml), [packaging/](packaging), [.github/workflows/](.github/workflows) | [Release checks](docs/development.md#release-checks) |
 
 ## Checks

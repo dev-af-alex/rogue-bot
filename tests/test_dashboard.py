@@ -48,17 +48,17 @@ class DashboardTest(unittest.TestCase):
             controller = Controller(folder)
             login.side_effect = [RuntimeError(Message("codex_login")), None]
             run.return_value.play.side_effect = RuntimeError("No transition")
-            for stage, reason, displayed in [
+            for stage, reason, key in [
                 (
                     "startup",
                     "Run codex login",
-                    "Выполни codex login и выбери вход через ChatGPT.",
+                    "errors.codex_login",
                 ),
-                ("play", "No transition", "No transition"),
+                ("play", "No transition", "errors.technical"),
             ]:
                 controller._worker(folder, Options(mode="adventure", local_only=False))
                 self.assertEqual(controller.status, "error")
-                self.assertEqual(controller.error, displayed)
+                self.assertEqual(controller.error["key"], key)
                 log = (folder / "errors.log").read_text(encoding="utf-8")
                 self.assertIn(stage, log)
                 self.assertIn(reason, log)

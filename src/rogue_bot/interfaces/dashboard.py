@@ -13,6 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from rogue_bot.adapters.storage.history import latest_folder, recent, saved_options
 from rogue_bot.application.controller import Controller, SessionConflict
 from rogue_bot.bootstrap.config import Options, Retention, defaults, series_root
+from rogue_bot.bootstrap.messages import CATALOGS, Message, panel_error
 from rogue_bot.domain.modes import MODES
 from rogue_bot.interfaces import live
 
@@ -30,6 +31,11 @@ def index():
         Path(__file__).with_name("index.html"),
         headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
     )
+
+
+@router.get("/locales")
+def locales():
+    return CATALOGS
 
 
 @router.get("/modes")
@@ -59,7 +65,7 @@ def state(request: Request):
     except sqlite3.Error, ValueError:
         data["saved"] = None
         if not data["active"]:
-            data["error"] = data.get("error") or "Не удалось прочитать журнал серии."
+            data["error"] = data.get("error") or Message("history").payload()
     return data
 
 
@@ -67,7 +73,7 @@ def state(request: Request):
 async def video(request: Request):
     validate_origin(request)
     if live.viewer.locked():
-        raise HTTPException(409, "Трансляция уже открыта в другой вкладке.")
+        raise HTTPException(409, Message("stream_busy").payload())
     return live.response()
 
 
@@ -131,20 +137,22 @@ def setup_action(action: str, request: Request):
         }:
             raise HTTPException(404)
         if control.active:
-            raise HTTPException(409, "Дождись завершения забега.")
+            raise HTTPException(409, Message("wait").payload())
         try:
             if action == "finish":
                 control.wizard.finish()
             else:
                 control.wizard.begin(action)
         except RuntimeError as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise HTTPException(409, panel_error(exc)) from exc
     return setup_state(request)
 
 
 @router.get("/defaults")
 def panel_defaults():
-    return defaults().model_dump(include={"level", "runs", "frames", "context_seconds"})
+    return defaults().model_dump(
+        include={"language", "level", "runs", "frames", "context_seconds"}
+    )
 
 
 def create_app(controller=None):
@@ -167,7 +175,7 @@ def create_app(controller=None):
 
     @app.exception_handler(SessionConflict)
     async def conflict(request, exc):
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
+        return JSONResponse(status_code=409, content={"detail": panel_error(exc)})
 
     app.include_router(router)
     app.mount(

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Rogue Bot · Запуск серии</title>
+  <title id="title" data-i18n="page.title">Rogue Bot</title>
   <link rel="stylesheet" href="/static/panel.css" />
   <svg style="position: absolute; width: 0; height: 0" aria-hidden="true">
     <symbol id="star" viewBox="0 0 48 48">
@@ -35,171 +35,166 @@
       <div class="brand">
         <svg><use href="#blade" /></svg>Rogue Bot
       </div>
-      <div class="inline">
-        <div id="status" role="status">Подключение…</div>
-        <button id="settings" hidden>Настройка</button>
-      </div>
+      <div id="status" role="status" data-i18n="page.connecting">…</div>
+      <label class="language" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.5" />
+          <ellipse cx="12" cy="12" rx="4" ry="9.5" />
+          <path d="M2.5 12h19" />
+        </svg>
+        <select
+          id="language"
+          data-i18n-aria="locale.language"
+          data-i18n-title="locale.language"
+        ></select>
+      </label>
+      <button id="settings" data-i18n="page.settings" hidden></button>
     </header>
     <section id="wizard" hidden>
       <div class="panel">
         <div class="row">
-          <h1>Настройка Rogue Bot</h1>
+          <h1 data-i18n="setup.title"></h1>
           <b id="setupCount"></b>
         </div>
-        <p class="hint">Проверь компоненты и подключи телефон. Локальная игра доступна без входа.</p>
+        <p class="hint" data-i18n="setup.hint"></p>
         <div id="progress"><div id="bar"></div></div>
         <div>
           <div class="step" id="toolsStep">
             <span>1</span>
-            <div><b>Компоненты</b><small id="toolsNote">Распаковка и проверка файлов…</small></div>
+            <div>
+              <b data-i18n="setup.tools"></b><em data-i18n="setup.done"></em>
+              <small id="toolsNote"></small>
+            </div>
           </div>
           <div class="step" id="loginStep">
             <span>+</span>
             <div>
-              <b>Codex · по желанию</b
-              ><small>Авторизация через браузер. Нужен аккаунт ChatGPT с доступом к Codex.</small>
+              <b data-i18n="setup.optional"></b><em data-i18n="setup.done"></em>
+              <small data-i18n="setup.account"></small>
             </div>
-            <button class="compact" id="login" hidden>Войти</button>
+            <button class="compact" id="login" data-i18n="setup.login" hidden></button>
           </div>
           <div class="step" id="adbStep">
             <span>2</span>
             <div>
-              <b>Android Debug Bridge</b
-              ><small id="terms" hidden
-                >Нажимая «Принять и скачать», ты принимаешь
+              <b>Android Debug Bridge</b><em data-i18n="setup.done"></em>
+              <small id="terms" hidden>
+                <span data-i18n="setup.terms"></span>
                 <a
                   href="https://developer.android.com/studio/terms"
                   rel="noopener noreferrer"
                   target="_blank"
-                  >условия Google</a
-                >. Platform-Tools займут около 8 МБ трафика.</small
-              ><small id="adbNote">Проверяем наличие ADB на компьютере.</small>
+                  data-i18n="setup.google"
+                ></a
+                >.
+                <span data-i18n="setup.size"></span>
+              </small>
+              <small id="adbNote"></small>
             </div>
-            <button class="compact" id="adb" hidden>Принять и скачать</button>
+            <button class="compact" id="adb" hidden data-i18n="setup.accept"></button>
           </div>
           <div class="step" id="deviceStep">
             <span>3</span>
             <div>
-              <b>Телефон</b
-              ><small
-                >Включи отладку по USB и подтверди доверие к этому ПК на телефоне.
+              <b data-i18n="setup.phone"></b><em data-i18n="setup.done"></em>
+              <small>
+                <span data-i18n="setup.usb"></span>
                 <a
                   href="https://developer.android.com/studio/run/oem-usb"
                   rel="noopener noreferrer"
                   target="_blank"
-                  >USB-драйверы</a
-                ></small
-              >
+                  data-i18n="setup.drivers"
+                ></a>
+              </small>
             </div>
           </div>
         </div>
         <p id="setupError" role="alert" hidden></p>
         <p id="setupInfo" role="status"></p>
         <div class="row">
-          <button id="check">Проверить снова</button
-          ><button id="finish" class="primary" disabled>Перейти к игре →</button>
+          <button id="check" data-i18n="setup.check"></button>
+          <button id="finish" class="primary" data-i18n="setup.finish" disabled></button>
         </div>
       </div>
       <div id="setupFoot" class="row">
-        <small id="version"></small><button id="update">Проверить обновления</button
-        ><a
+        <small id="version"></small>
+        <button id="update" data-i18n="setup.update"></button>
+        <a
           href="https://github.com/dev-af-alex/rogue-bot/releases/latest"
           rel="noopener noreferrer"
           target="_blank"
           id="release"
           hidden
-          >Открыть релиз ↗</a
-        >
+          data-i18n="setup.release"
+        ></a>
       </div>
     </section>
     <div class="layout" id="game" hidden>
       <form class="panel" id="setup">
-        <h1>Запуск серии</h1>
-        <p class="hint">Выбери режим и количество забегов</p>
-        <div id="choices" role="group" aria-label="Режим"></div>
+        <h1 data-i18n="form.title"></h1>
+        <p class="hint" data-i18n="form.hint"></p>
+        <div id="choices" role="group" data-i18n-aria="form.mode"></div>
         <p id="route"></p>
         <div class="fields">
           <label id="levelField"
-            >Глава<input id="level" type="number" min="1" max="999" value="82" required
+            ><span data-i18n="form.chapter"></span
+            ><input id="level" type="number" min="1" max="999" value="82" required
           /></label>
-          <label>Забеги<input id="runs" type="number" min="1" max="999" value="1" required /></label>
+          <label
+            ><span data-i18n="form.runs"></span
+            ><input id="runs" type="number" min="1" max="999" value="1" required
+          /></label>
         </div>
-        <label style="display: block; margin: 14px 0"
-          ><input
-            type="checkbox"
-            id="join"
-            style="
-              display: inline;
-              width: 18px;
-              min-height: 18px;
-              vertical-align: middle;
-              accent-color: var(--mint);
-            "
-          />
-          Забег уже идёт</label
-        >
-        <label style="display: block"
-          ><input
-            type="checkbox"
-            checked
-            id="localOnly"
-            style="
-              display: inline;
-              width: 18px;
-              min-height: 18px;
-              vertical-align: middle;
-              accent-color: var(--mint);
-            "
-          />
-          Без Codex</label
-        >
-        <small
-          >При неясном экране бот повторит распознавание и остановится. Сними галочку, чтобы разрешить
-          отправку кадров в Codex.</small
-        >
+        <label class="checkbox"
+          ><input type="checkbox" id="join" /> <span data-i18n="form.join"></span
+        ></label>
+        <label class="checkbox"
+          ><input type="checkbox" checked id="localOnly" /> <span data-i18n="form.local"></span
+        ></label>
+        <small data-i18n="form.privacy"></small>
         <div id="storage">
-          <label for="frames">Сохранение кадров</label>
+          <label for="frames" data-i18n="form.retention"></label>
           <select id="frames">
-            <option value="context">Решения и ошибки</option>
-            <option value="decisions">Только решения</option>
-            <option value="all">Все кадры анализа</option>
+            <option value="context" data-i18n="form.context"></option>
+            <option value="decisions" data-i18n="form.decisions"></option>
+            <option value="all" data-i18n="form.all"></option>
           </select>
           <small id="storageHint"></small>
-          <label id="window"
-            >До ошибки, секунд<input
-              id="contextSeconds"
-              type="number"
-              min="1"
-              max="60"
-              required
-              value="12"
-          /></label>
+          <label id="window">
+            <span data-i18n="form.seconds"></span>
+            <input id="contextSeconds" type="number" min="1" max="60" required value="12" />
+          </label>
         </div>
-        <div class="row total"><span>Расход за серию</span><span id="total"></span></div>
+        <div class="row total"><span data-i18n="form.total"></span><span id="total"></span></div>
         <button id="resume" type="button" hidden style="width: 100%; margin-bottom: 10px"></button>
-        <button id="start" class="primary" type="submit" disabled>Запустить серию</button>
+        <button id="start" class="primary" type="submit" disabled data-i18n="controls.start"></button>
         <div id="controls" class="inline" hidden>
-          <button type="button" id="pause">Пауза</button
-          ><button type="button" id="stop">Остановить</button>
+          <button type="button" id="pause" data-i18n="controls.pause"></button>
+          <button type="button" id="stop" data-i18n="controls.stop"></button>
         </div>
         <p id="error" role="alert" hidden></p>
-        <p id="help">Открой Adventure на телефоне. Скрой уведомления перед запуском.</p>
+        <p id="help" data-i18n="form.help"></p>
       </form>
       <section>
         <div id="stall" role="alert" hidden></div>
         <div id="activity" hidden></div>
         <div class="phone">
           <div id="placeholder">
-            <svg viewBox="0 0 50 50"><use href="#blade" /></svg>Экран телефона
-            <small style="display: block; margin-top: 8px"
-              >Виден весь экран, включая уведомления. Без звука и управления.</small
-            >
+            <svg viewBox="0 0 50 50"><use href="#blade" /></svg>
+            <span data-i18n="video.screen"></span>
+            <small style="display: block; margin-top: 8px" data-i18n="video.privacy"></small>
           </div>
-          <canvas id="phone" hidden aria-label="Прямая трансляция экрана телефона"></canvas>
+          <canvas id="phone" hidden data-i18n-aria="video.stream"></canvas>
         </div>
         <div class="videoControls">
-          <button id="watch" type="button">Включить трансляцию</button>
-          <button id="expand" type="button" disabled title="На весь экран" aria-label="На весь экран">
+          <button id="watch" type="button" data-i18n="video.on"></button>
+          <button
+            id="expand"
+            type="button"
+            disabled
+            data-i18n-title="video.fullscreen"
+            data-i18n-aria="video.fullscreen"
+          >
             <svg
               width="16"
               height="16"
@@ -212,54 +207,45 @@
             </svg>
           </button>
         </div>
-        <small id="caption" role="status">Трансляция выключена</small>
-        <button type="button" id="notify" hidden>Включить уведомления о зависании</button>
+        <small id="caption" role="status" data-i18n="video.stopped"></small>
+        <button type="button" id="notify" hidden data-i18n="controls.enable"></button>
       </section>
       <aside>
-        <h2 id="summary">Серия</h2>
+        <h2 id="summary" data-i18n="history.series"></h2>
         <div class="metrics">
-          <div><small>Забеги</small><strong id="starts">—</strong></div>
-          <div><small>Вызовы Codex</small><strong id="calls">—</strong></div>
+          <div><small data-i18n="form.runs"></small><strong id="starts">—</strong></div>
+          <div><small data-i18n="history.calls"></small><strong id="calls">—</strong></div>
         </div>
-        <h2>Журнал действий</h2>
+        <h2 data-i18n="history.title"></h2>
         <div id="history"></div>
       </aside>
     </div>
     <section class="panel" id="analytics">
       <div class="row">
-        <h2>Аналитика забегов</h2>
-        <select id="scope" aria-label="Выбор серии или главы">
-          <option value="">До 30 последних серий</option>
+        <h2 data-i18n="analytics.title"></h2>
+        <select id="scope" data-i18n-aria="analytics.scope">
+          <option value="" data-i18n="analytics.recent"></option>
         </select>
       </div>
-      <p class="hint" id="analysisStatus" role="status">Загрузка…</p>
+      <p class="hint" id="analysisStatus" role="status"></p>
       <div class="metrics" id="insights"></div>
       <details open>
-        <summary>Забеги и билды</summary>
-        <small
-          >Навыки по журналу в порядке получения, без утраченных. Время от старта до результата включает
-          паузы.</small
-        >
+        <summary data-i18n="analytics.builds"></summary>
+        <small data-i18n="analytics.builds_hint"></small>
         <div class="scroll" id="attemptTable"></div>
       </details>
       <details open>
-        <summary>Навыки и победы</summary>
-        <small
-          >Только завершённые забеги. Каждый навык учитывается один раз по итоговому билду. Сравнение
-          зависит от главы и других навыков.</small
-        >
+        <summary data-i18n="analytics.skills"></summary>
+        <small data-i18n="analytics.skills_hint"></small>
         <div class="scroll" id="skillTable"></div>
       </details>
       <details open>
-        <summary>Скорость бота</summary>
-        <small
-          >Время обработки в секундах, без пауз между кадрами. У 95% наблюдений время не превышает P95.
-          Этапы входят в общее время кадра.</small
-        >
+        <summary data-i18n="analytics.speed"></summary>
+        <small data-i18n="analytics.speed_hint"></small>
         <div class="scroll" id="stageTable"></div>
-        <h3>Экраны по времени обработки</h3>
+        <h3 data-i18n="analytics.screens"></h3>
         <div class="scroll" id="screenTable"></div>
-        <h3>Вызовы Codex по ответам</h3>
+        <h3 data-i18n="analytics.responses"></h3>
         <small id="pending"></small>
         <div class="scroll" id="modelTable"></div>
       </details>

@@ -20,7 +20,7 @@ Open Adventure on your phone and hide notifications. On Windows, run `RogueBot.e
 uv run --locked rogue-panel
 ```
 
-The [dashboard](http://127.0.0.1:8765) opens in your browser. The controls are in Russian, with their labels shown here in parentheses. Select a mode, enter the number of runs, review the total energy cost and click **Start series** (Запустить серию). The bot waits until then to send input to the phone.
+The [dashboard](http://127.0.0.1:8765) opens in your browser. Use the language selector in the header to switch between English and Russian. Select a mode, enter the number of runs, review the total energy cost and click **Start series**. The bot waits until then to send input to the phone.
 
 - **Elite** defaults to chapter 82. The bot toggles Elite to the right of START, opens Star Challenge, finds the requested chapter and taps READY on its card. It raises the multiplier to 3× Reward or checks the saved maximum. It verifies the ×15 price and that the + button is disabled. If verification fails or energy is below 15, the run cannot start. After launch it taps Continue in Level Modifiers. It reselects the same chapter before each attempt. Three starts cost 45 energy.
 - **Adventure** costs 5 energy per start. The bot plays the current chapter. If the game advances after a win, the next run uses the new chapter.
@@ -29,7 +29,7 @@ The dashboard shows the action log, starts and Codex calls. Pause and Stop contr
 
 ### Live view
 
-In Chrome or Edge, click **Start stream** (Включить трансляцию). You can watch without starting a series. **The entire phone screen is visible, including notifications.** The button on the right opens full screen. Click **Stop stream** (Отключить трансляцию) or close the tab to stop viewing. Stopping a series leaves live view on.
+In Chrome or Edge, click **Start stream**. You can watch without starting a series. **The entire phone screen is visible, including notifications.** The button on the right opens full screen. Click **Stop stream** or close the tab to stop viewing. Stopping a series leaves live view on.
 
 Use one tab with WebCodecs and H.264 support. When running from source, the first live view or recognition session downloads [scrcpy-server 3.3.4](https://github.com/Genymobile/scrcpy/releases/tag/v3.3.4) to `downloads` in the data directory and verifies SHA-256. Windows Portable includes the server. The scrcpy desktop app is optional.
 
@@ -45,15 +45,15 @@ The bot never records the video stream or sends it to Codex. Logs and fallback r
 
 ### Status and frame retention
 
-The dashboard shows the current stage and elapsed time above the video. After 15 seconds of little screen movement or no bot updates, it displays a warning and changes the tab title. For desktop alerts, click **Enable stall notifications** (Включить уведомления о зависании), grant browser permission and keep the tab open. Pausing disables alerts. Warnings alone never trigger taps or stop the series.
+The dashboard shows the current stage and elapsed time above the video. After 15 seconds of little screen movement or no bot updates, it displays a warning and changes the tab title. For desktop alerts, click **Enable stall notifications**, grant browser permission and keep the tab open. Pausing disables alerts. Warnings alone never trigger taps or stop the series.
 
-Before starting or resuming, choose **Frame retention** (Сохранение кадров).
+Before starting or resuming, choose **Frame retention**.
 
 | Mode | CLI | Saved frames |
 |---|---|---|
-| Decisions and errors (Решения и ошибки) | `--frames context --context-seconds 12` | Default. Decision frames plus the last 12 seconds before a failure or frozen screen warning. Adjustable from 1 to 60 seconds. |
-| Decisions only (Только решения) | `--frames decisions` | Actions, verification frames showing a changed screen, uncertain screens, Codex calls and the failure itself. |
-| All analyzed frames (Все кадры анализа) | `--frames all` | Every frame passed to the main recognition loop. |
+| Decisions and errors | `--frames context --context-seconds 12` | Default. Decision frames plus the last 12 seconds before a failure or frozen screen warning. Adjustable from 1 to 60 seconds. |
+| Decisions only | `--frames decisions` | Actions, verification frames showing a changed screen, uncertain screens, Codex calls and the failure itself. |
+| All analyzed frames | `--frames all` | Every frame passed to the main recognition loop. |
 
 All modes keep complete event and timing logs in SQLite. Use the observation ID (`frame`) to match PNG filenames to log entries. Selective modes may omit PNGs for routine waits. Extra Lucky Treasure spin frames have timestamps in their filenames. The bot saves up to two per second without separate OCR entries.
 
@@ -69,13 +69,13 @@ In `run.db`, `ocr_timing` records OCR requests (`calls`), cache hits (`hits`) an
 
 ### Local recognition
 
-**Without Codex** (Без Codex) is checked by default. Starting or resuming uses only local recognition. Repeated uncertain frames stop the series and leave the last frame and log in its directory. To allow fallback, clear the checkbox before starting or resuming. Portable offers **Sign in** (Войти) separately in setup. Only fallback requires sign-in. The CLI runs locally unless you pass `--codex`.
+**Without Codex** is checked by default. Starting or resuming uses only local recognition. Repeated uncertain frames stop the series and leave the last frame and log in its directory. To allow fallback, clear the checkbox before starting or resuming. Portable offers **Sign in** separately in setup. Only fallback requires sign-in. The CLI runs locally unless you pass `--codex`.
 
 ### Join or resume a run
 
-To join a run you started manually, select its mode, check **Run in progress** (Забег уже идёт) and click **Join run** (Подключиться к забегу). The current run counts toward the limit. A limit of 1 finishes just that run. A limit of 3 adds two more. In the CLI, use `--join` with a new directory. Earlier skills are unknown. The table marks the run as partial (с середины). It counts toward frame timings but is excluded from win, skill and duration summaries.
+To join a run you started manually, select its mode, check **Run in progress** and click **Join run**. The current run counts toward the limit. A limit of 1 finishes just that run. A limit of 3 adds two more. In the CLI, use `--join` with a new directory. Earlier skills are unknown. The table marks the run as partial. It counts toward frame timings but is excluded from win, skill and duration summaries.
 
-To resume an interrupted series, reopen the same run on your phone. If the bot already logged its result, open the game menu. Click **Resume previous series** (Продолжить прежнюю серию). The bot restores the mode, limit and skills from the log.
+To resume an interrupted series, reopen the same run on your phone. If the bot already logged its result, open the game menu. Click **Resume previous series**. The bot restores the mode, limit and skills from the log.
 
 ## Run analytics
 
@@ -86,6 +86,12 @@ The run table shows logged skills, shop stat purchases and time from start to re
 The skill table compares results with and without each skill in the final build. Each run counts once per skill. Lost skills are excluded. A dash means no observations. Small samples and skills often chosen together can skew comparisons.
 
 Use total time by stage and screen to prioritize performance work. Check P95 for occasional delays. Frame time includes capture, local analysis, Codex, verification and other work within a step. It excludes time between steps and the return to the menu. Codex and verification statistics include only frames with those measurements. The Codex response table also counts calls without a completed frame.
+
+## Dashboard language
+
+Choose **Auto**, **English** or **Русский** in the header, including during setup. Switching languages preserves the form, current series and live stream. The browser remembers your choice for the dashboard address. It takes precedence over `ROGUE_LANGUAGE`, which overrides `language` in `config.toml`. Both accept `auto` (default), `en` or `ru`.
+
+**Auto** uses the first supported language in the browser’s preferences. English is the fallback for unsupported languages and missing translations. The game must still be in English. CLI output and technical logs stay in English.
 
 ## Settings and data
 
@@ -160,7 +166,7 @@ The `call_details` table and `rogue-report` show request settings, image prepara
 
 ## Screen recognition and decisions
 
-OpenCV and Tesseract handle familiar screens. With **Without Codex** (Без Codex) unchecked or `--codex` enabled, the bot sends unrecognized frames through `codex exec` using your current ChatGPT sign-in and subscription quota. In local mode, 6 seconds without a confident decision stops the series.
+OpenCV and Tesseract handle familiar screens. With **Without Codex** unchecked or `--codex` enabled, the bot sends unrecognized frames through `codex exec` using your current ChatGPT sign-in and subscription quota. In local mode, 6 seconds without a confident decision stops the series.
 
 **Privacy.** Before sending a frame, the bot masks the top 144 rows of the 636×1386 copy. Notifications below that area may remain visible. Local screenshots include the entire screen. The SQLite log and screenshots stay in the series directory.
 

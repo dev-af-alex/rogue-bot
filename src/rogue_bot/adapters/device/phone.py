@@ -40,7 +40,7 @@ class Phone:
         self.compress = True
         self.executable = adb_executable()
         if not self.executable:
-            raise RuntimeError("ADB not found. Install Android SDK Platform-Tools.")
+            raise RuntimeError(Message("adb_missing"))
         self.serial = subprocess.check_output(
             [self.executable, "get-serialno"], timeout=12, text=True
         ).strip()
@@ -51,7 +51,7 @@ class Phone:
     def verify(self):
         focus = self.adb("shell", "dumpsys window | grep mCurrentFocus").decode()
         if GAME not in focus:
-            raise RuntimeError("Rogue Legend not in foreground")
+            raise RuntimeError(Message("foreground"))
 
     def frame(self):
         requested = time.monotonic()
@@ -130,7 +130,7 @@ class Phone:
         png = self.adb("exec-out", "screencap", "-p")
         frame = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
         if frame is None or frame.shape[:2] != (2772, 1272):
-            raise RuntimeError("Expected 1272x2772 portrait screenshot")
+            raise RuntimeError(Message("screenshot"))
         return frame
 
     def raw_capture(self):

@@ -27,6 +27,7 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         for url in (
             "/",
             "/static/panel.js",
+            "/static/i18n.js",
             "/static/video.js",
             "/static/panel.css",
             "/setup",
@@ -39,12 +40,28 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("codex_model", defaults)
         self.assertNotIn("local_only", defaults)
 
+    async def test_locales_and_defaults(self):
+        catalogs = (await self.client.get("/locales")).json()
+        self.assertEqual(catalogs["en"]["locale"]["name"], "English")
+        self.assertEqual(catalogs["ru"]["locale"]["name"], "Русский")
+        with patch.dict("os.environ", ROGUE_LANGUAGE="ru"):
+            self.assertEqual((await self.client.get("/defaults")).json()["language"], "ru")
+
+    async def test_state_error_keeps_parameters(self):
+        from rogue_bot.bootstrap.messages import Message
+
+        self.controller.error = Message("chapter_unavailable", level=82).payload()
+        state = (await self.client.get("/state")).json()
+        self.assertEqual(
+            state["error"], {"key": "errors.chapter_unavailable", "params": {"level": 82}}
+        )
+
     async def test_origin_errors_and_conflicting_commands(self):
         headers = {"origin": "http://localhost:8765"}
         self.assertEqual((await self.client.post("/stop")).status_code, 403)
-        self.assertEqual(
-            (await self.client.post("/pause/true", headers=headers)).status_code, 409
-        )
+        conflict = await self.client.post("/pause/true", headers=headers)
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.json()["detail"]["key"], "errors.no_active")
         response = await self.client.post(
             "/start", json={"mode": "elite", "runs": 1000}, headers=headers
         )

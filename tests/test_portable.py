@@ -63,7 +63,7 @@ class PackageTests(unittest.TestCase):
 
 
 class SetupTests(unittest.TestCase):
-    def test_wizard_keeps_russian_errors_for_the_same_english_exception(self):
+    def test_wizard_preserves_error_key_for_localization(self):
         from rogue_bot.bootstrap.wizard import Wizard
 
         with tempfile.TemporaryDirectory() as folder:
@@ -72,7 +72,7 @@ class SetupTests(unittest.TestCase):
                 portable.require_one_device("test\tunauthorized")
             with patch.object(wizard, "inspect", side_effect=raised.exception):
                 wizard._worker("check")
-            self.assertEqual(wizard.error, "Разблокируй телефон и подтверди отладку по USB.")
+            self.assertEqual(wizard.error, {"key": "errors.unauthorized", "params": {}})
 
     def test_requires_explicit_consent_to_download_adb(self):
         with (

@@ -1,14 +1,6 @@
-import { $, labels } from './common.js';
+import { $, bind, initLanguage, label, showError, t } from './i18n.js';
 import { initSetup } from './setup.js';
-const states = {
-  idle: 'Готов к запуску',
-  checking: 'Проверка подключения',
-  running: 'Серия запущена',
-  stopping: 'Остановка…',
-  done: 'Серия завершена',
-  stopped: 'Серия остановлена',
-  error: 'Требуется внимание',
-};
+
 let modes = {},
   choice = 'elite',
   paused = false,
@@ -26,17 +18,12 @@ function renderPrice() {
   const count = $('runs').valueAsNumber,
     price = modes[choice].energy;
   const join = $('join').checked;
-  $('total').textContent = $('runs').validity.valid ? price * (count - Number(join)) + ' энергии' : '—';
-  $('start').textContent = join ? 'Подключиться к забегу' : 'Запустить серию';
-  $('help').textContent = join
-    ? 'Текущий забег считается первым. Укажи его режим. Для следующих стартов бот использует выбранные настройки. Навыки до подключения неизвестны.'
-    : 'Открой Adventure на телефоне. Скрой уведомления перед запуском.';
-  $('route').textContent =
-    choice === 'elite'
-      ? 'Star Challenge → глава ' +
-        ($('level').value || '…') +
-        ' → READY. Только ×3 награды за 15 энергии.'
-      : 'Бот выберет обычный режим и запустит текущую главу Adventure.';
+  $('total').textContent = $('runs').validity.valid
+    ? t('form.energy', { value: price * (count - Number(join)) })
+    : '—';
+  bind('start', join ? 'controls.join' : 'controls.start');
+  bind('help', join ? 'form.join_help' : 'form.help');
+  bind('route', 'form.' + choice, { level: $('level').value || '…', energy: price });
 }
 function drawOptions() {
   for (const [id, m] of Object.entries(modes)) {
@@ -47,60 +34,31 @@ function drawOptions() {
     b.innerHTML =
       '<svg><use href="#' + (id === 'elite' ? 'star' : 'map') + '"/></svg><b></b><small></small>';
     b.querySelector('b').textContent = m.title;
-    b.querySelector('small').textContent = m.energy + ' энергии';
+    bind(b.querySelector('small'), 'form.energy', { value: m.energy });
     b.onclick = () => selectMode(id);
     $('choices').append(b);
   }
 }
-function displayError(message) {
-  $('error').hidden = !message;
-  $('error').textContent = message || '';
-}
-const storageHints = {
-  context: 'Кадры решений и последние секунды перед ошибкой или зависанием.',
-  decisions: 'Решения, спорные кадры и кадр сбоя. Без предыстории.',
-  all: 'Каждый проверенный кадр. Может занять несколько гигабайт.',
-};
 function storageSettings() {
   const mode = $('frames').value;
-  $('storageHint').textContent = storageHints[mode];
+  bind('storageHint', 'storage.' + mode);
   $('window').hidden = mode !== 'context';
   $('frames').disabled = active || busy;
   $('contextSeconds').disabled = active || busy || mode !== 'context';
 }
 $('frames').onchange = storageSettings;
-storageSettings();
-const activityNames = {
-  ...labels,
-  starting: 'Получаю первый кадр',
-  spin: 'Lucky Treasure · жду награду',
-  'lucky treasure animation': 'Lucky Treasure · вращение',
-  'treasure animation': 'Открытие сокровища',
-  'miner animation': 'Открытие клетки',
-  'dice animation': 'Бросок кубика',
-  'victory animation': 'Завершение боя',
-  'revive animation': 'Воскрешение',
-  loading: 'Загрузка',
-  dealing: 'Раздача карт',
-  transition: 'Смена экрана',
-  stale: 'Перепроверяю экран',
-  unknown: 'Повторяю распознавание',
-  codex: 'Жду ответ Codex',
-  'auto combat': 'Автобой',
-  intro: 'Начало забега',
-  elite: 'Выбор награды Elite',
-  home: 'Главное меню',
-};
 let notified = false,
   configuredRun = null;
-const title = document.title;
+
 function notificationControl() {
   $('notify').hidden = !('Notification' in window) || Notification.permission === 'denied';
-  if (!$('notify').hidden)
-    $('notify').textContent =
-      localStorage.stallAlerts === 'on' && Notification.permission === 'granted'
-        ? 'Отключить уведомления о зависании'
-        : 'Включить уведомления о зависании';
+  if ($('notify').hidden) return;
+  try {
+    const enabled = localStorage.stallAlerts === 'on' && Notification.permission === 'granted';
+    bind('notify', enabled ? 'controls.disable' : 'controls.enable');
+  } catch {
+    $('notify').hidden = true;
+  }
 }
 $('notify').onclick = async () => {
   if (localStorage.stallAlerts === 'on' && Notification.permission === 'granted')
@@ -108,29 +66,36 @@ $('notify').onclick = async () => {
   else if ((await Notification.requestPermission()) === 'granted') localStorage.stallAlerts = 'on';
   notificationControl();
 };
-notificationControl();
+let activity = null;
+let historyRows = [];
+
+function drawActivity() {
+  $('activity').hidden = !activity;
+  if (!activity) return;
+  const { state, elapsed } = activity;
+  const name = t('activity.' + state, {}, label(state, t('activity.fallback')));
+  $('activity').textContent = t('status.activity', { name, seconds: elapsed });
+}
+
 function progress(s) {
-  const p = s.paused ? null : s.progress;
-  $('activity').hidden = !p;
-  if (p)
-    $('activity').textContent = (activityNames[p.state] || 'Проверяю экран') + ' · ' + p.elapsed + ' с';
-  let warning = '';
-  if (p?.warning === 'static')
-    warning = 'Экран почти не меняется уже ' + p.unchanged + ' с. Проверь игру.';
-  if (p?.warning === 'heartbeat')
-    warning = 'Нет обновлений от бота ' + p.silence + ' с. Проверь подключение и журнал.';
+  activity = s.paused ? null : s.progress;
+  drawActivity();
+  const warning = activity?.warning;
   $('stall').hidden = !warning;
-  if ($('stall').textContent !== warning) $('stall').textContent = warning;
-  document.title = warning ? '⚠ Проверь бота · Rogue Bot' : title;
+  if (warning)
+    bind('stall', 'status.' + warning, {
+      seconds: warning === 'static' ? activity.unchanged : activity.silence,
+    });
+  bind('title', warning ? 'page.warning' : 'page.title');
   if (
     warning &&
     !notified &&
-    'Notification' in window &&
+    !$('notify').hidden &&
     Notification.permission === 'granted' &&
     localStorage.stallAlerts === 'on'
   ) {
     try {
-      new Notification('Rogue Bot', { body: warning, tag: 'rogue-stall' });
+      new Notification('Rogue Bot', { body: $('stall').textContent, tag: 'rogue-stall' });
     } catch {}
   }
   notified = !!warning;
@@ -154,8 +119,11 @@ function render(s) {
   else if (wasActive) $('localOnly').checked = true;
   $('resume').hidden = active || !s.saved;
   if (s.saved) {
-    $('resume').textContent =
-      'Продолжить прежнюю серию · ' + s.saved.mode + ' · ' + s.stats.starts + ' / ' + s.saved.runs;
+    bind('resume', 'controls.resume', {
+      mode: modes[s.saved.mode].title,
+      starts: s.stats.starts,
+      runs: s.saved.runs,
+    });
     $('resume').onclick = () => {
       if (!$('contextSeconds').reportValidity()) return;
       command(
@@ -180,17 +148,22 @@ function render(s) {
   $('controls').hidden = !active;
   $('start').disabled = busy;
   $('pause').disabled = s.status !== 'running' || busy;
-  $('pause').textContent = paused ? 'Продолжить' : 'Пауза';
+  bind('pause', paused ? 'controls.continue' : 'controls.pause');
   $('stop').disabled = s.status === 'stopping' || busy;
   for (const item of document.querySelectorAll('.choice,#runs,#level')) item.disabled = active || busy;
   if ($('levelField').hidden) $('level').disabled = true;
-  $('status').textContent = paused && active ? 'Пауза' : states[s.status];
+  bind('status', paused && active ? 'status.paused' : 'status.' + s.status);
   $('status').dataset.status = s.status;
-  displayError(s.error);
+  showError('error', s.error);
   $('starts').textContent = s.stats ? s.stats.starts + ' / ' + s.stats.limit : '—';
   $('calls').textContent = s.stats?.calls ?? '—';
-  $('summary').textContent = active ? 'Текущая серия' : s.run ? 'Последняя серия' : 'Серия';
-  const rows = s.history
+  bind('summary', active ? 'history.current' : s.run ? 'history.last' : 'history.series');
+  historyRows = s.history;
+  drawHistory();
+}
+
+function drawHistory() {
+  const rows = historyRows
     .filter((row) => row[2])
     .map(([ts, v, action]) => {
       const row = document.createElement('article'),
@@ -198,23 +171,28 @@ function render(s) {
         body = document.createElement('div'),
         detail = document.createElement('small');
       time.textContent = ts;
-      body.textContent =
-        action === 'join'
-          ? 'Подключение к забегу'
-          : (labels[action] || action) + (action === 'stat' ? ' ' + v.stat : '');
-      detail.textContent = v.skills?.filter(Boolean).join(' · ') || v.reason || '';
+      body.textContent = label(action) + (action === 'stat' ? ' ' + v.stat : '');
+      detail.textContent =
+        v.skills?.filter(Boolean).join(' · ') || t('reason.' + v.reason, {}, v.reason || '');
       if (action === 'ready')
-        detail.textContent = ['Elite', 'глава ' + v.level, v.map_name].filter(Boolean).join(' · ');
-      if (action === 'home') detail.textContent = v.cost ? 'Elite · ' + v.cost + ' энергии' : v.chapter;
+        detail.textContent = ['Elite', t('history.chapter', { level: v.level }), v.map_name]
+          .filter(Boolean)
+          .join(' · ');
+      if (action === 'home')
+        detail.textContent = v.cost ? 'Elite · ' + t('form.energy', { value: v.cost }) : v.chapter;
       if (action === 'dig')
-        detail.textContent = 'Столбец ' + (v.cell[0] + 1) + ' · строка ' + (v.cell[1] + 1);
-      if (v.screen === 'dice') detail.textContent = 'Очки ' + v.points + ' / 21';
+        detail.textContent = t('history.cell', { column: v.cell[0] + 1, row: v.cell[1] + 1 });
+      if (v.screen === 'dice') detail.textContent = t('history.points', { points: v.points });
       body.append(detail);
       row.append(time, body);
       return row;
     });
   $('history').replaceChildren(...rows);
-  if (!rows.length) $('history').innerHTML = '<small>Пока нет действий</small>';
+  if (!rows.length) {
+    const empty = document.createElement('small');
+    empty.textContent = t('history.empty');
+    $('history').append(empty);
+  }
 }
 async function refresh() {
   try {
@@ -223,7 +201,7 @@ async function refresh() {
     const data = await res.json();
     if (!busy) render(data);
   } catch {
-    $('status').textContent = 'Нет связи с программой';
+    bind('status', 'page.disconnected');
     $('start').disabled = true;
   }
 }
@@ -231,6 +209,7 @@ async function command(url, payload) {
   if (busy) return;
   busy = true;
   $('start').disabled = true;
+  let error;
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -238,18 +217,19 @@ async function command(url, payload) {
       body: JSON.stringify(payload || {}),
     });
     if (!res.ok) {
-      const error = await res.json();
-      throw Error(
-        typeof error.detail === 'string' ? error.detail : 'Проверь параметры и состояние серии.',
-      );
+      const { detail } = await res.json();
+      error = detail?.key ? detail : { key: 'errors.parameters' };
     }
-  } catch (e) {
-    displayError(e.message);
-    busy = false;
+  } catch {
+    error = { key: 'page.disconnected' };
+  }
+  busy = false;
+  if (error) {
+    $('start').disabled = active;
+    showError('error', error);
     return;
   }
   if (url === '/start' || url.startsWith('/resume/')) $('localOnly').checked = true;
-  busy = false;
   await refresh();
 }
 $('join').onchange = renderPrice;
@@ -274,13 +254,18 @@ $('stop').onclick = () => command('/stop');
 $('level').oninput = $('runs').oninput = renderPrice;
 
 async function init() {
-  const [catalog, config] = await Promise.all(
-    ['/modes', '/defaults'].map(async (url) => {
+  const [resources, catalog, config] = await Promise.all(
+    ['/locales', '/modes', '/defaults'].map(async (url) => {
       const response = await fetch(url, { cache: 'no-store' });
-      if (!response.ok) throw Error('Проверь config.toml и параметры запуска.');
-      return response.json();
+      return response.ok ? response.json() : null;
     }),
   );
+  if (!resources) throw Error();
+  initLanguage(resources, config?.language);
+  if (!catalog || !config) {
+    bind('status', 'page.config');
+    return;
+  }
   modes = catalog;
   drawOptions();
   $('level').value = config.level;
@@ -289,8 +274,15 @@ async function init() {
   $('contextSeconds').value = config.context_seconds;
   storageSettings();
   selectMode(choice);
+  notificationControl();
+  document.addEventListener('localechange', () => {
+    renderPrice();
+    drawActivity();
+    drawHistory();
+  });
   initSetup(refresh);
 }
 init().catch((error) => {
-  $('status').textContent = error.message;
+  console.error(error);
+  $('status').textContent = '⚠ HTTP';
 });

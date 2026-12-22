@@ -28,6 +28,15 @@ jobs:
       - run: uv run --locked python -m unittest discover -s tests
       - run: uv run --locked rogue-panel --self-test
       - run: uv build --wheel
+      - name: Verify dashboard resources in the wheel
+        shell: python
+        run: |
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile(next(Path("dist").glob("*.whl"))) as wheel:
+              for path in ("locales/en.toml", "locales/ru.toml", "interfaces/static/i18n.js"):
+                  if not wheel.read("rogue_bot/" + path):
+                      raise ValueError(path)
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 12

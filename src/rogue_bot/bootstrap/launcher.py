@@ -34,10 +34,14 @@ def launch():
 
         if not policy().skills:
             raise RuntimeError("Missing skill catalog")
+        from rogue_bot.bootstrap.messages import CATALOGS
+
+        if not {"en", "ru"} <= CATALOGS.keys():
+            raise RuntimeError("Missing dashboard translations")
         assets = Path(index().path).parent / "static"
         for name in (
             "panel.js",
-            "common.js",
+            "i18n.js",
             "analytics.js",
             "video.js",
             "setup.js",

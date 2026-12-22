@@ -1,4 +1,4 @@
-import { $ } from './common.js';
+import { $, bind, showError } from './i18n.js';
 import { stopVideo } from './video.js';
 import { loadAnalytics } from './analytics.js';
 
@@ -30,44 +30,35 @@ export function initSetup(refresh) {
     $('status').hidden = true;
     const steps = { tools: s.ocr, adb: s.adb, device: s.device };
     const count = Object.values(steps).filter(Boolean).length;
-    $('setupCount').textContent = count + ' из 3';
+    bind('setupCount', 'setup.progress', { count });
     $('bar').style.width = (100 * count) / 3 + '%';
     Object.entries(steps).forEach(([name, ok], i) => {
       const row = $(name + 'Step');
       row.dataset.ready = !!ok;
       row.querySelector('span').textContent = ok ? '✓' : i + 1;
     });
-    $('toolsNote').textContent = steps.tools
-      ? 'Tesseract OCR · English · scrcpy'
-      : s.busy
-        ? 'Проверяем файлы и восстанавливаем компоненты…'
-        : 'Распакуй архив целиком и повтори проверку.';
+    bind('toolsNote', steps.tools ? 'setup.installed' : s.busy ? 'setup.repair' : 'setup.extract');
     $('login').hidden = !!s.login;
     $('loginStep').dataset.ready = !!s.login;
     $('adb').hidden = $('terms').hidden = s.adb !== false;
     $('adbNote').hidden = s.adb === false;
-    $('adbNote').textContent = s.adb ? 'ADB доступен.' : 'Проверяем наличие ADB на компьютере.';
-    $('setupError').hidden = !s.error;
-    $('setupError').textContent = s.error || '';
-    $('setupInfo').textContent = s.busy
-      ? {
-          login: 'Заверши вход в браузере. Если окно не открылось, проверь консоль Rogue Bot.',
-          adb: 'Загружаем ADB с сайта Google…',
-          update: 'Проверяем GitHub Releases…',
-        }[currentTask] || 'Проверяем настройки…'
-      : s.ready
-        ? 'Всё готово. Открой Rogue Legend на телефоне.'
-        : 'После подключения телефона нажми «Проверить снова».';
+    bind('adbNote', s.adb ? 'setup.found' : 'setup.search');
+    showError('setupError', s.error);
+    const tasks = { login: 'setup.signing_in', adb: 'setup.downloading', update: 'setup.updating' };
+    bind(
+      'setupInfo',
+      s.busy ? tasks[currentTask] || 'setup.checking' : s.ready ? 'setup.ready' : 'setup.connect',
+    );
     for (const id of ['login', 'adb', 'check', 'update']) $(id).disabled = s.busy;
     $('finish').disabled = s.busy || !s.ready;
-    $('version').textContent =
-      'Rogue Bot ' +
-      s.version +
-      (s.latest
-        ? s.latest === 'v' + s.version
-          ? ' · Установлена последняя версия'
-          : ' · На GitHub ' + s.latest
-        : '');
+    $('version').textContent = 'Rogue Bot ' + s.version;
+    if (s.latest) {
+      const info = document.createElement('span');
+      bind(info, s.latest === 'v' + s.version ? 'setup.latest' : 'setup.available', {
+        version: s.latest,
+      });
+      $('version').append(' · ', info);
+    }
     $('release').hidden = !s.latest || s.latest === 'v' + s.version;
     if (s.busy) setupTimer = setTimeout(() => setupRequest(), 800);
   }
@@ -82,14 +73,18 @@ export function initSetup(refresh) {
         method: action ? 'POST' : 'GET',
         cache: 'no-store',
       });
-      if (!res.ok) throw Error();
+      if (!res.ok) {
+        const { detail } = await res.json();
+        if (!detail?.key) throw Error();
+        showError('setupError', detail);
+        $('check').disabled = false;
+        return;
+      }
       if (action === 'finish') manualSetup = false;
       drawSetup(await res.json());
     } catch {
-      $('status').textContent = 'Нет связи с программой';
-      $('setupError').textContent =
-        'Не удалось выполнить проверку. Перезапусти Rogue Bot или обнови страницу.';
-      $('setupError').hidden = false;
+      bind('status', 'page.disconnected');
+      showError('setupError', { key: 'setup.failed' });
       $('check').disabled = false;
     }
   }

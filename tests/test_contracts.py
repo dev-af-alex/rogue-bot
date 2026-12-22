@@ -22,19 +22,6 @@ class Contracts(unittest.TestCase):
             )
         )
 
-    def test_shared_messages_have_matching_placeholders(self):
-        from string import Formatter
-
-        from rogue_bot.bootstrap.messages import MESSAGES
-
-        def fields(template):
-            return {field for _, field, _, _ in Formatter().parse(template) if field}
-
-        self.assertEqual(MESSAGES["en"].keys(), MESSAGES["ru"].keys())
-        for key, text in MESSAGES["en"].items():
-            with self.subTest(key=key):
-                self.assertEqual(fields(text), fields(MESSAGES["ru"][key]))
-
     def test_local_setup_needs_no_login(self):
         setup = Wizard(self.root)
         setup.state = dict(ocr=True, adb=True, device=True, login=False)

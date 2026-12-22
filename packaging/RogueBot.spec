@@ -8,7 +8,7 @@ package = root / "src/rogue_bot"
 datas, binaries, hidden = collect_all("av")
 datas += copy_metadata("rogue-bot")
 datas += [
-    (str(package / "bootstrap/messages.toml"), "rogue_bot/bootstrap"),
+    (str(package / "locales"), "rogue_bot/locales"),
     (str(package / "domain/skills.json"), "rogue_bot/domain"),
     (str(package / "interfaces/index.html"), "rogue_bot/interfaces"),
     (str(package / "interfaces/static"), "rogue_bot/interfaces/static"),

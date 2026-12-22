@@ -3,14 +3,14 @@
 ## First launch
 
 1. Download **RogueBot-v…-windows-x64.zip** from **Assets** in the [latest release](https://github.com/dev-af-alex/rogue-bot/releases/latest). The source archives contain only code. To verify the ZIP, download its `.sha256` file too. In PowerShell, open the download directory and compare `Get-FileHash .\RogueBot-v*-windows-x64.zip` with the hash in that file.
-2. Extract the entire ZIP. Keep `_internal` next to **RogueBot.exe** and run the executable. If the browser stays closed, open the [local dashboard](http://127.0.0.1:8765). Keep the console open. The dashboard is in Russian, so the steps below include the labels you will see.
+2. Extract the entire ZIP. Keep `_internal` next to **RogueBot.exe** and run the executable. If the browser stays closed, open the [local dashboard](http://127.0.0.1:8765). Keep the console open. The language selector in the header offers **Auto**, **English** and **Русский** during setup and play. Auto follows your browser preferences and falls back to English.
 3. Wait for setup to verify and unpack scrcpy, Tesseract and the English OCR model. You can run Portable without installing Python, Node.js or Docker.
-4. Skip sign-in for local recognition. To enable Codex fallback, click **Sign in** (Войти) and finish signing in through ChatGPT. You can do this later.
-5. If ADB is missing, read [Google’s terms](https://developer.android.com/studio/terms) and click **Accept and download** (Принять и скачать). Setup downloads Platform-Tools from Google and checks SHA-256. You can also use ADB from `PATH` or place the extracted `platform-tools` folder next to the executable.
-6. Enable USB debugging, connect the phone with a data cable, unlock it and authorize the PC. Click **Check again** (Проверить снова). If the phone is missing, check the cable and [manufacturer’s USB driver](https://developer.android.com/studio/run/oem-usb). Disconnect other devices and close emulators.
-7. Click **Go to game** (Перейти к игре). Open Rogue Legend in English at 1272×2772 in portrait mode. Setup checks the ADB connection. The bot checks the game screen when you start a series.
+4. Skip sign-in for local recognition. To enable Codex fallback, click **Sign in** and finish signing in through ChatGPT. You can do this later.
+5. If ADB is missing, read [Google’s terms](https://developer.android.com/studio/terms) and click **Accept and download**. Setup downloads Platform-Tools from Google and checks SHA-256. You can also use ADB from `PATH` or place the extracted `platform-tools` folder next to the executable.
+6. Enable USB debugging, connect the phone with a data cable, unlock it and authorize the PC. Click **Check again**. If the phone is missing, check the cable and [manufacturer’s USB driver](https://developer.android.com/studio/run/oem-usb). Disconnect other devices and close emulators.
+7. Click **Go to game**. Open Rogue Legend in English at 1272×2772 in portrait mode. Setup checks the ADB connection. The bot checks the game screen when you start a series.
 
-Once connected, subsequent launches open the dashboard. Use **Setup** (Настройка) to repeat checks or check GitHub Releases for updates. To update, close the program and extract the new ZIP to a separate folder.
+Once connected, subsequent launches open the dashboard. Use **Setup** to repeat checks or check GitHub Releases for updates. To update, close the program and extract the new ZIP to a separate folder.
 
 ### Capture and OCR diagnostics
 
@@ -28,8 +28,8 @@ Setup extracts verified tools to `%LOCALAPPDATA%\RogueBot\tools`. Each check res
 
 1. Open Adventure on the phone and hide notifications. Run `RogueBot.exe` or `Start.cmd`. If needed, open the [local dashboard](http://127.0.0.1:8765). Keep the program window open.
 2. Choose **Elite** for chapter 82 by default or **Adventure** for the current normal chapter. You can change the Elite chapter number. The bot switches modes, opens Star Challenge and taps READY on the selected chapter. Each Elite start requires a verified 3× Reward for 15 energy. Adventure costs 5 energy per start.
-3. Enter the run count, review the total cost and click **Start series** (Запустить серию). The bot keeps the multiplier even if energy is low. For live view, click **Start stream** (Включить трансляцию) in Chrome or Edge. The entire phone screen is visible, including notifications.
-4. Click **Pause** (Пауза) to suspend commands or **Stop** (Остановить) to end the series. Automatic rolls already in progress continue. Closing the tab leaves the bot running.
+3. Enter the run count, review the total cost and click **Start series**. The bot keeps the multiplier even if energy is low. For live view, click **Start stream** in Chrome or Edge. The entire phone screen is visible, including notifications.
+4. Click **Pause** to suspend commands or **Stop** to end the series. Automatic rolls already in progress continue. Closing the tab leaves the bot running.
 
 Screenshots and logs stay in `%LOCALAPPDATA%\RogueBot\series`. Keep recordings private. Only with your explicit permission can the bot send Codex a smaller copy of an unfamiliar screen with the top strip masked. Notifications below the mask may remain visible. Codex uses subscription quota.
 

@@ -32,7 +32,7 @@ def open_journal(path):
         ):
             raise ValueError(Message("journal_write"))
         if db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
-            raise RuntimeError("SQLite WAL mode unavailable")
+            raise RuntimeError(Message("wal"))
         if not version:
             create_schema(db)
         return db
@@ -72,7 +72,7 @@ class Observation:
 def bind_series(db, mode, level, count):
     previous = db.execute("SELECT mode,level FROM settings WHERE id=1").fetchone()
     if previous and previous != (mode, level):
-        raise ValueError("Mode or chapter differs from the saved series")
+        raise ValueError(Message("mode"))
     limit = db.execute("SELECT requested FROM launches LIMIT 1").fetchone()
     if limit and count != limit[0]:
         raise ValueError(Message("run_limit"))

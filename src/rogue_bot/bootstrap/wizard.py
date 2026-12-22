@@ -5,7 +5,7 @@ from threading import Lock, Thread
 from zipfile import BadZipFile
 
 from rogue_bot.adapters.codex import codex_environment, codex_executable
-from rogue_bot.bootstrap.messages import panel_error
+from rogue_bot.bootstrap.messages import Message, panel_error
 from rogue_bot.bootstrap.portable import (
     VERSION,
     check_device,
@@ -71,13 +71,13 @@ class Wizard:
     def finish(self):
         with self.lock:
             if self.busy or not self.ready:
-                raise RuntimeError("Сначала заверши настройку.")
+                raise RuntimeError(Message("finish_setup"))
             self.marker.touch()
 
     def begin(self, action):
         with self.lock:
             if self.busy:
-                raise RuntimeError("Проверка уже запущена.")
+                raise RuntimeError(Message("busy"))
             self.busy = True
             self.error = None
             Thread(target=self._worker, args=(action,), daemon=True).start()
@@ -93,11 +93,8 @@ class Wizard:
         except RuntimeError as exc:
             self.error = panel_error(exc)
         except OSError, ValueError, BadZipFile, KeyError, subprocess.SubprocessError:
-            self.error = {
-                "login": "Не удалось войти. Повтори вход в браузере.",
-                "adb": "Не удалось установить ADB. Проверь доступ к dl.google.com и повтори.",
-                "update": "GitHub недоступен. Попробуй проверить обновления позже.",
-            }.get(action, "Проверь, что ZIP распакован целиком, и повтори проверку.")
+            key = action if action in {"login", "adb", "update"} else "archive"
+            self.error = Message(key).payload()
         finally:
             with self.lock:
                 self.busy = False
@@ -125,9 +122,7 @@ class Wizard:
             try:
                 check_device()
             except (OSError, subprocess.SubprocessError) as exc:
-                raise RuntimeError(
-                    "ADB не отвечает. Переподключи телефон и повтори проверку."
-                ) from exc
+                raise RuntimeError(Message("adb_timeout")) from exc
             self._mark("device")
 
     def _mark(self, key, value=True):
