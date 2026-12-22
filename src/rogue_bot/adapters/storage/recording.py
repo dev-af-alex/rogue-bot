@@ -2,11 +2,8 @@
 
 import time
 from collections import deque
-from typing import Literal
 
 import cv2
-
-Retention = Literal["context", "decisions", "all"]
 
 
 class Recorder:

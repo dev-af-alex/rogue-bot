@@ -5,14 +5,12 @@ from contextlib import ExitStack, closing
 
 from rogue_bot.adapters.codex import Settings, inspect_game
 from rogue_bot.adapters.device.lock import lock_phone
-from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.storage import journal
-from rogue_bot.adapters.storage.journal import open_journal
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import miner, ocr, verification
-from rogue_bot.adapters.vision import screens as vision
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.screens import (
+    claim_visible,
     continue_point,
     local,
     treasure_miner,
@@ -32,16 +30,6 @@ from rogue_bot.domain.modes import MODES, SCROLL
 from rogue_bot.domain.series import FINISH, Series
 from rogue_bot.domain.strategy import vendor_side
 
-
-def decide(view, owned, *, prefer_shop=False):
-    return decisions.decide(view, owned, policy(), prefer_shop=prefer_shop)
-
-
-def target(view, action):
-    return decisions.target(view, action, policy())
-
-
-# Long Elite fights generate many observations between decisions.
 SECONDS_PER_ATTEMPT = 20 * 60
 MAX_IDLE_SECONDS = 120
 UNKNOWN_SECONDS = 6
@@ -73,7 +61,7 @@ class Run:
         allow_codex,
         count=1,
         *,
-        phone=None,
+        phone,
         mode="adventure",
         level=82,
         join=False,
@@ -96,16 +84,13 @@ class Run:
         self.snap = None
         self.codex_snap = None
         self.codex_settings = Settings.load() if allow_codex else None
-        self.resources = ExitStack()
         with ExitStack() as stack:
-            lock_path = data_dir() / "phone.lock"
-            self.lock = lock_phone(lock_path)
-            stack.callback(self.lock.close)
+            stack.enter_context(closing(lock_phone(data_dir() / "phone.lock")))
             folder.mkdir(parents=True, exist_ok=True)
-            self.db = stack.enter_context(closing(open_journal(folder / "run.db")))
+            self.db = stack.enter_context(closing(journal.open_journal(folder / "run.db")))
             journal.bind_series(self.db, mode, level, count)
             self.restore()
-            self.phone = phone if phone is not None else stack.enter_context(closing(Phone()))
+            self.phone = phone
             if join:
                 if journal.has_history(self.db):
                     raise ValueError("Use a new folder for --join")
@@ -134,7 +119,6 @@ class Run:
         update_skills(self.owned, view, action)
 
     def recheck(self, view):
-        # Each new capture still checks for a free revive first.
         previous = self.partial_cards
         self.partial_cards = None
         if not view:
@@ -187,9 +171,8 @@ class Run:
             self.codex_calls = 0
         if self.codex_calls >= MAX_CODEX_PER_SCREEN:
             return {"screen": "unknown", "reason": "Codex limit on unchanged screen"}
-        if self.recorder:
-            self.recorder.keep()
-            self.recorder.update("codex")
+        self.recorder.keep()
+        self.recorder.update("codex")
         self.codex_calls += 1
         journal.begin_call(self.db, self.path.name)
         start = time.monotonic()
@@ -213,8 +196,7 @@ class Run:
         return view
 
     def record(self, view, action=None):
-        if self.recorder:
-            self.recorder.observe(self.snap, view, action)
+        self.recorder.observe(self.snap, view, action)
         self.waiting = view.get("screen") == "wait"
         print(time.strftime("%H:%M:%S"), self.path.name, view, action, flush=True)
         attempt = (
@@ -255,8 +237,7 @@ class Run:
         self.capture_time = time.monotonic() - self.start
         self.snap = preview(frame)
         self.path = self.folder / f"{time.time_ns()}.png"
-        if self.recorder:
-            self.recorder.capture(self.path, self.snap)
+        self.recorder.capture(self.path, self.snap)
         view = self.recognize(frame)
         self.process_observation(frame, view)
 
@@ -339,7 +320,7 @@ class Run:
             return
         if (self.folder / "pause").exists() or (self.folder / "stop").exists():
             return
-        # A faster scan can still see the previous button during an animation.
+        # An animation can leave the tapped button visible.
         if self.previous and self.clock() - self.last_action < 1.5:
             old_action, old_snap, old_view = self.previous
             if (
@@ -349,8 +330,7 @@ class Run:
             ):
                 self.record({"screen": "wait", "reason": "transition"})
                 return
-        if self.recorder:
-            self.recorder.keep()
+        self.recorder.keep()
         if action in SCROLL:
             if self.series.scrolls >= 40 or (self.previous and self.previous[2] == view):
                 raise RuntimeError(f"Глава {self.series.level} недоступна в Star Challenge")
@@ -395,19 +375,17 @@ class Run:
         self.record(view, action)
 
     def reward_visible(self, frame):
-        if self.recorder:
-            self.recorder.animation(self.folder, frame)
-        return vision.claim_visible(frame)
+        self.recorder.animation(self.folder, frame)
+        return claim_visible(frame)
 
     def play(self):
         try:
             self._play()
         except Exception as exc:
-            if self.recorder:
-                try:
-                    self.recorder.flush()
-                except OSError as error:
-                    exc.add_note(f"Cannot save error context: {error}")
+            try:
+                self.recorder.flush()
+            except OSError as error:
+                exc.add_note(f"Cannot save error context: {error}")
             raise
 
     def _play(self):
@@ -421,8 +399,7 @@ class Run:
                 while pause.exists() and not stop.exists():
                     time.sleep(0.1)
                 elapsed = self.clock() - paused
-                if self.recorder:
-                    self.recorder.reset()
+                self.recorder.reset()
                 self.last_action += elapsed
                 deadline += elapsed
                 self.series.selected = False
@@ -441,7 +418,6 @@ class Run:
             if self.waiting is None or pause.exists():
                 continue
             if self.spinning:
-                # The reels took about seven seconds in the recorded game.
                 # Watch pixels instead of invoking OCR on every intermediate screen.
                 self.phone.wait_for_signal(
                     self.reward_visible, lambda: pause.exists() or stop.exists(), timeout=9

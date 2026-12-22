@@ -1,7 +1,7 @@
 import re
 from difflib import get_close_matches
 
-# The recorded shop charges 190 tokens for a legendary or two common skills.
+# Budget for one legendary skill or two common skills.
 SHOP_PATH_TOKENS = 190
 BONUS = {
     "Opportunist": "wound",
@@ -9,7 +9,6 @@ BONUS = {
     "Pyromania": "burn",
     "Fragile Cold": "chill",
 }
-# Conditional conversions cannot establish the first source on their own.
 CHARGE = {
     "Ultimate Mastery",
     "Energetic",
@@ -40,6 +39,7 @@ class SkillPolicy:
     def __init__(self, catalog):
         self.skills = catalog["skills"]
         self.names = {normalize(name): name for name in self.skills}
+        # Conditional conversions cannot establish the first source on their own.
         self.sources = {
             effect: set(names) - {"Elemental Stars", "Envenom", "Burning Rage"}
             for effect, names in catalog["sources"].items()

@@ -94,10 +94,11 @@ class CodexBoundaryTest(unittest.TestCase):
     @patch("rogue_bot.adapters.codex.run_cli")
     def test_codex_prompt_uses_stdin(self, run, prepare):
         run.return_value = '{"screen":"wait"}'
-        self.assertEqual(inspect_game(Path("runs/1.png"), {"Ice Wall"}), {"screen": "wait"})
+        image = Path("series/test/1.png")
+        self.assertEqual(inspect_game(image, {"Ice Wall"}), {"screen": "wait"})
         self.assertIn("Ice Wall", run.call_args.args[1])
         self.assertEqual(run.call_args.args[0][-1], "-")
-        self.assertNotIn("runs/1.png", run.call_args.args[0])
+        self.assertNotIn(str(image), run.call_args.args[0])
         self.assertFalse(Path(run.call_args.args[2]).exists())
 
     def test_stderr_is_not_logged(self):

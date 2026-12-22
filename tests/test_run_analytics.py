@@ -72,14 +72,12 @@ class AnalyticsTest(unittest.TestCase):
         self.db.commit()
         self.assertEqual(summarize(self.root)["finished"], 1)
 
-    def test_missing_start_bad_journal_and_duplicate(self):
+    def test_missing_start_and_bad_journal(self):
         self.event(10, "victory")
-        extra = self.root / "other"
-        for name in ("broken", "night"):
-            folder = extra / name
-            folder.mkdir(parents=True)
-            (folder / "run.db").write_bytes(b"broken")
-        a = summarize(self.root, extra=extra)
+        folder = self.root / "broken"
+        folder.mkdir()
+        (folder / "run.db").write_bytes(b"broken")
+        a = summarize(self.root)
         self.assertEqual(a["skipped"], 1)
         self.assertEqual(a["attempts"], [])
         self.assertIsNone(a["duration"])

@@ -1,4 +1,4 @@
-"""Read-only scrcpy transport and browser subscription."""
+"""Read-only scrcpy transport for the shared video stream."""
 
 import asyncio
 import logging
@@ -79,11 +79,10 @@ class Connection(NamedTuple):
 
 
 @asynccontextmanager
-async def session(path, serial=None):
+async def session(path, serial):
     executable = adb_executable()
     if not executable:
         raise OSError("ADB unavailable")
-    serial = serial or await adb(executable, "get-serialno")
     device = (executable, "-s", serial)
     scid = f"{secrets.randbits(31):08x}"
     remote = f"/data/local/tmp/rogue-{scid}.jar"

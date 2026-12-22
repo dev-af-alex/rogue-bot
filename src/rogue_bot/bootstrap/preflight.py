@@ -3,7 +3,7 @@
 import subprocess
 
 from rogue_bot.adapters.codex import codex_environment, codex_executable
-from rogue_bot.adapters.vision import ocr as vision
+from rogue_bot.adapters.vision import ocr
 
 
 def check_login():
@@ -24,9 +24,9 @@ def check_login():
 
 def check_ocr():
     result = subprocess.run(
-        [vision.OCR, "--list-langs"],
-        env=vision.ENV,
-        cwd=vision.OCR_CWD,
+        [ocr.OCR, "--list-langs"],
+        env=ocr.ENV,
+        cwd=ocr.OCR_CWD,
         capture_output=True,
         timeout=10,
         check=True,

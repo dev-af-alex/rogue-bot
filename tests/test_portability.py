@@ -4,15 +4,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.application.controller import check_phone
-from rogue_bot.application.session import lock_phone
 from rogue_bot.bootstrap.preflight import check_login
 
 
 class PortabilityTest(unittest.TestCase):
     def test_lock_excludes_another_run_and_releases_on_close(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "rogue_bot.adapters.device.phone.lock"
+            path = Path(folder) / "phone.lock"
             with lock_phone(path):
                 with self.assertRaises(RuntimeError):
                     lock_phone(path)
@@ -20,7 +20,7 @@ class PortabilityTest(unittest.TestCase):
                 pass
 
     @patch("rogue_bot.bootstrap.preflight.subprocess.run")
-    def test_needs_chatgpt_login(self, run):
+    def test_codex_requires_chatgpt_login(self, run):
         for result, text in [(1, "Not logged in"), (0, "Logged in using an API key")]:
             run.return_value = subprocess.CompletedProcess([], result, "", text)
             with self.assertRaises(RuntimeError):

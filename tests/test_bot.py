@@ -2,9 +2,10 @@ import unittest
 
 import numpy as np
 
-from rogue_bot.application.session import changed, decide, target
+from rogue_bot.adapters.vision.verification import changed
 from rogue_bot.application.skills import canonical, policy
-from tests.support import make_session
+from rogue_bot.domain.series import Series
+from tests.support import decide, make_session, target
 
 choose = policy().choose
 score = policy().score
@@ -82,7 +83,7 @@ class ControlTest(unittest.TestCase):
 
 class FrameGuardTest(unittest.TestCase):
     def test_change_at_button_blocks_tap_on_similar_screen(self):
-        from rogue_bot.application.session import button_changed
+        from rogue_bot.adapters.vision.verification import button_changed
 
         a = np.zeros((1386, 636, 3), dtype=np.uint8)
         b = a.copy()
@@ -110,7 +111,7 @@ class FrameGuardTest(unittest.TestCase):
 
 class InventoryTest(unittest.TestCase):
     def test_loss_restores_need_for_chill_source(self):
-        from rogue_bot.application.session import update_skills
+        from rogue_bot.application.skills import update_skills
 
         owned = {"Fragile Cold", "Counter Icicle"}
         update_skills(owned, {"lost": "Counter Icicle"}, "dismiss")
@@ -122,8 +123,6 @@ class InventoryTest(unittest.TestCase):
 
 class SeriesTest(unittest.TestCase):
     def test_previous_victory_does_not_count_and_final_home_stops(self):
-        from rogue_bot.application.session import Series
-
         series = Series(2)
         series.apply("victory")
         self.assertEqual(series.next_home(), "home")
@@ -196,7 +195,7 @@ class ReturnFlowTest(unittest.TestCase):
     def test_return_through_popups_between_chapters(self):
         from unittest.mock import patch
 
-        from rogue_bot.application.session import Series, plan
+        from rogue_bot.application.session import plan
 
         series = Series(2)
         with patch("rogue_bot.application.session.continue_point", return_value=(92, 616)):
@@ -223,7 +222,7 @@ class JournalTest(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from rogue_bot.application.session import open_journal
+        from rogue_bot.adapters.storage.journal import open_journal
 
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "run.db"
@@ -244,7 +243,7 @@ class JournalTest(unittest.TestCase):
 
 class ShopGuardTest(unittest.TestCase):
     def test_remaining_stock_changes_even_with_rounded_balance(self):
-        from rogue_bot.application.session import shop_progress
+        from rogue_bot.adapters.vision.verification import shop_progress
 
         before = np.zeros((1386, 636, 3), dtype=np.uint8)
         after = before.copy()
@@ -256,7 +255,7 @@ class ShopGuardTest(unittest.TestCase):
 
 class TrainingLayoutTest(unittest.TestCase):
     def test_short_offer_requires_two_matching_frames(self):
-        from rogue_bot.application.session import settled_offer
+        from rogue_bot.domain.decisions import settled_offer
 
         partial = {"screen": "settling", "cards": ["Poison Strike", "Energetic"]}
         self.assertIsNone(settled_offer(partial, None))
@@ -282,8 +281,6 @@ class DiceTransitionTest(unittest.TestCase):
 
     def test_no_second_roll_while_total_is_animating(self):
         from unittest.mock import Mock, patch
-
-        from rogue_bot.application.session import Series
 
         run = make_session(self)
 
@@ -372,8 +369,6 @@ class RunBudgetTest(unittest.TestCase):
     def make_run(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-
-        from rogue_bot.application.session import Series
 
         run = make_session(self)
         run.series = Series(1, phase="playing", mode="elite")
@@ -466,7 +461,7 @@ class ReviveTest(unittest.TestCase):
         from unittest.mock import patch
 
         from rogue_bot.adapters.vision.screens import local
-        from rogue_bot.application.session import Series, plan
+        from rogue_bot.application.session import plan
 
         for mode, left in [("elite", 2), ("adventure", 1)]:
             with patch(
@@ -489,7 +484,7 @@ class ReviveTest(unittest.TestCase):
         from unittest.mock import Mock, patch
 
         from rogue_bot.adapters.vision.screens import local
-        from rogue_bot.application.session import Series, plan
+        from rogue_bot.application.session import plan
 
         self.frame[390 * 4 : 430 * 4, 165 * 4 : 269 * 4] = (0, 184, 242)
         self.frame[399 * 4 : 421 * 4, 179 * 4 : 201 * 4] = (222, 68, 155)
@@ -577,8 +572,6 @@ class ReviveTest(unittest.TestCase):
 
     def test_no_second_tap_on_same_offer(self):
         from unittest.mock import Mock, patch
-
-        from rogue_bot.application.session import Series
 
         run = make_session(self)
 

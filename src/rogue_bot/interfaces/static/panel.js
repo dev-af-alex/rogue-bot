@@ -51,8 +51,6 @@ function drawOptions() {
     b.onclick = () => selectMode(id);
     $('choices').append(b);
   }
-  $('level').value = modes.elite.default_level;
-  selectMode(choice);
 }
 function displayError(message) {
   $('error').hidden = !message;
@@ -146,11 +144,10 @@ function render(s) {
   const config = active ? s.options : s.saved;
   if (config && configuredRun !== s.run) {
     configuredRun = s.run;
-    $('frames').value = config.frames || 'context';
-    $('contextSeconds').value = config.context_seconds || 12;
+    $('frames').value = config.frames;
+    $('contextSeconds').value = config.context_seconds;
   }
   storageSettings();
-  $('joinField').hidden = !s.can_join;
   $('join').disabled = active || busy;
   $('localOnly').disabled = active || busy;
   if (active && s.options) $('localOnly').checked = !!s.options.local_only;
@@ -291,7 +288,7 @@ async function init() {
   $('frames').value = config.frames;
   $('contextSeconds').value = config.context_seconds;
   storageSettings();
-  renderPrice();
+  selectMode(choice);
   initSetup(refresh);
 }
 init().catch((error) => {

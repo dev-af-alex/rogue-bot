@@ -105,7 +105,6 @@ class Wizard:
         if action == "login":
             prepare_tools(codex=True)
             check_cli()
-            self._mark("cli")
             try:
                 check_login()
             except RuntimeError:

@@ -8,8 +8,9 @@ from rogue_bot.adapters.vision.entry import (
     energy_balance,
     map_name_from_title,
 )
-from rogue_bot.application.session import Series, plan
+from rogue_bot.application.session import plan
 from rogue_bot.domain.modes import MODES
+from rogue_bot.domain.series import Series
 from tests.support import make_session
 
 

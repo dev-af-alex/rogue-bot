@@ -6,7 +6,8 @@ import numpy as np
 from rogue_bot.adapters.device.capture import VideoFrame
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.vision import screens as vision
-from rogue_bot.application.session import Series, plan
+from rogue_bot.application.session import plan
+from rogue_bot.domain.series import Series
 from tests.support import make_session
 
 

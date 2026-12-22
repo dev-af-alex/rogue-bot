@@ -4,14 +4,15 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from rogue_bot.adapters.vision import screens as vision
-from rogue_bot.application.session import Series, plan
+from rogue_bot.application.session import plan
 from rogue_bot.domain import strategy
-from tests.support import make_session
+from rogue_bot.domain.series import Series
+from tests.support import decide, make_session, target
 
 
 class PowerUpTest(unittest.TestCase):
     def test_four_upgrades_require_stable_cards(self):
-        from rogue_bot.application.session import decide, settled_offer, target
+        from rogue_bot.domain.decisions import settled_offer
 
         cards = ["Affliction Affection", "Corrosion", "Energetic", "Ultimate Poison"]
         self.assertIsNone(decide({"screen": "skills", "skills": cards}, set()))

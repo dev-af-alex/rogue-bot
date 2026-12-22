@@ -104,7 +104,7 @@ def card_choice(title, left, right, a, b, learned=None):
         and a == "lose all your shop tokens"
         and re.fullmatch(r"all buff tiles become debuff tiles \(\d+ tiles affected\)", b)
     ):
-        # Both outcomes are penalties. Keep buffs, as in the recorded run.
+        # Keep buff tiles at the cost of all shop tokens.
         side = "left"
     if side:
         return {"screen": "event", "side": side, "reason": title}

@@ -17,6 +17,7 @@ Tesseract-OCR/
 
 # Local device data and temporary files
 work/
+series/
 runs/
 *.db
 *.db-*

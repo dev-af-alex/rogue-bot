@@ -123,7 +123,7 @@ class SetupTests(unittest.TestCase):
             patch("rogue_bot.application.controller.is_portable", return_value=True),
             patch("rogue_bot.application.controller.Thread") as thread,
         ):
-            controller = Controller(Path(d) / "runs")
+            controller = Controller(Path(d) / "series")
             with self.assertRaises(SessionConflict):
                 controller.start(Options(mode="elite"))
             thread.assert_not_called()

@@ -18,6 +18,9 @@ dependencies = [
 rogue-bot = "rogue_bot.interfaces.cli:main"
 rogue-panel = "rogue_bot.bootstrap.launcher:main"
 rogue-doctor = "rogue_bot.bootstrap.preflight:main"
+rogue-report = "rogue_bot.interfaces.report:main"
+rogue-replay = "rogue_bot.application.replay:main"
+rogue-benchmark = "rogue_bot.interfaces.benchmark:main"
 
 [dependency-groups]
 dev = ["ruff==0.17.8", "httpx>=0.28"]
@@ -29,7 +32,7 @@ requires = ["uv_build>=0.14,<0.15"]
 build-backend = "uv_build"
 
 [tool.ruff]
-extend-exclude = ["work", "build", "runs", ".ocr", "dist"]
+extend-exclude = ["work", "build", "series", ".ocr", "dist"]
 line-length = 96
 
 [tool.ruff.lint]

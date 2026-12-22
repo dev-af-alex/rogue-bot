@@ -2,6 +2,7 @@ import unittest
 
 from rogue_bot.application.miner import choose_tile
 from rogue_bot.domain.miner import Board, placements
+from rogue_bot.domain.series import Series
 
 
 class MinerTest(unittest.TestCase):
@@ -112,7 +113,7 @@ class MinerTest(unittest.TestCase):
         from unittest.mock import patch
 
         from rogue_bot.adapters.vision.screens import treasure_miner
-        from rogue_bot.application.session import Series, plan
+        from rogue_bot.application.session import plan
 
         board = Board({(2, 0): "yellow"}, {(2, 0): frozenset({(-1, 0)})})
         for picks, button, action in [

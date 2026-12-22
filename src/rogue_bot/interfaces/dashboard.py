@@ -48,7 +48,6 @@ def analytics(request: Request, run: str = ""):
 def state(request: Request):
     control = request.app.state.control
     data, folder = control.snapshot()
-    data["can_join"] = True
     folder = folder or latest_folder(control.root)
     data.update(history=[], frame=None, stats=None, run=folder.name if folder else None)
     if not folder or not (folder / "run.db").exists():

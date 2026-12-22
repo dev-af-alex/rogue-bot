@@ -7,7 +7,7 @@ import tarfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from rogue_bot.adapters.device import scrcpy as live
+from rogue_bot.adapters.device import scrcpy
 from rogue_bot.bootstrap.portable import VERSION, digest, download
 
 BUILD = Path("build")
@@ -17,9 +17,9 @@ CODEX = "rust-v0.179.0"
 CODEX_SOURCE = f"https://raw.githubusercontent.com/openai/codex/{CODEX}"
 MODEL_SOURCE = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0"
 INPUTS = {
-    live.NAME: (live.URL, live.SHA256),
+    scrcpy.NAME: (scrcpy.URL, scrcpy.SHA256),
     "scrcpy-LICENSE": (
-        f"https://raw.githubusercontent.com/Genymobile/scrcpy/v{live.SERVER}/LICENSE",
+        f"https://raw.githubusercontent.com/Genymobile/scrcpy/v{scrcpy.SERVER}/LICENSE",
         "5e6597827749877cca06765747bf29ed9205ed5021c6aec1ad42373711bcda05",
     ),
     "codex.tar.gz": (
@@ -67,7 +67,7 @@ def prepare():
         for binary in [ocr / "tesseract.exe", *ocr.glob("*.dll")]:
             shutil.copyfile(binary, root / "ocr" / binary.name)
         shutil.copyfile(cache / "eng.traineddata", root / "ocr/tessdata/eng.traineddata")
-        shutil.copyfile(cache / live.NAME, root / live.NAME)
+        shutil.copyfile(cache / scrcpy.NAME, root / scrcpy.NAME)
         manifest = {}
         with ZipFile(BUNDLE / "tools.zip", "w", ZIP_DEFLATED, compresslevel=5) as archive:
             for path in sorted(root.rglob("*")):

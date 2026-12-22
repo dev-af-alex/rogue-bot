@@ -11,7 +11,7 @@ import av
 import cv2
 import numpy as np
 
-from rogue_bot.adapters.device import scrcpy as live
+from rogue_bot.adapters.device import scrcpy
 
 log = logging.getLogger(__name__)
 MAX_AGE = 0.35
@@ -165,17 +165,17 @@ class Source:
             self.running = False
 
     async def produce(self):
-        path = live.server_path()
+        path = scrcpy.server_path()
         failures = 0
         while self.running:
             try:
                 decoder = Decoder(self.frames)
-                async with live.session(path, self.serial) as connection:
+                async with scrcpy.session(path, self.serial) as connection:
                     self.connection = asyncio.get_running_loop(), connection.writer
                     try:
                         if not self.running:
                             return
-                        async for pts, packet in live.timed_packets(connection.reader):
+                        async for pts, packet in scrcpy.timed_packets(connection.reader):
                             if not self.running:
                                 return
                             viewer = self.viewer

@@ -15,7 +15,7 @@ datas += [
 ]
 binaries.append((str(Path(av.__file__).resolve().parents[1] / "av.libs"), "av.libs"))
 analysis = Analysis(
-    [str(root / "launcher.py")],
+    [str(package / "bootstrap/launcher.py")],
     pathex=[str(root / "src")],
     datas=datas,
     binaries=binaries,

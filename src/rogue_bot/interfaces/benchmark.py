@@ -14,7 +14,9 @@ from rogue_bot.adapters.codex import Settings, codex_executable, inspect_game
 from rogue_bot.adapters.storage.journal import reader
 from rogue_bot.adapters.vision.screens import local
 from rogue_bot.application.replay import frame_path
-from rogue_bot.application.session import Series, plan, update_skills
+from rogue_bot.application.session import plan
+from rogue_bot.application.skills import update_skills
+from rogue_bot.domain.series import Series
 
 
 def samples(folder, selected):
@@ -142,8 +144,4 @@ def main():
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be positive")
-    folder = args.folder.resolve()
-    from rogue_bot.bootstrap.launcher import configure_windows
-
-    configure_windows()
-    benchmark(folder, set(args.rows), args.model, args.repeat)
+    benchmark(args.folder, set(args.rows), args.model, args.repeat)

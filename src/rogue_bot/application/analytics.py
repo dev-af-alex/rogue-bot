@@ -21,11 +21,6 @@ def distribution(values):
     }
 
 
-def read_series(path):
-    with reader(path.parent) as db:
-        return read_attempts(db, path.parent.name)
-
-
 def read_attempts(db, name):
     attempts = []
     mode, level = db.execute("SELECT mode,level FROM settings").fetchone()
@@ -84,20 +79,17 @@ def read_attempts(db, name):
     return attempts
 
 
-def summarize(root, run="", *, extra=None):
+def summarize(root, run=""):
     chapter = ""
     if run.startswith("chapter:"):
         chapter, run = run[8:], ""
-    journals = {p.parent.name: p for p in root.glob("*/run.db")}
-    if extra and extra.resolve() != root.resolve():
-        for path in extra.glob("*/run.db"):
-            journals.setdefault(path.parent.name, path)
-    series = sorted(journals, reverse=True)[:30]
+    series = sorted((p.parent.name for p in root.glob("*/run.db")), reverse=True)[:30]
     attempts = []
     skipped = 0
     for name in series:
         try:
-            attempts.extend(reversed(read_series(journals[name])))
+            with reader(root / name) as db:
+                attempts.extend(reversed(read_attempts(db, name)))
         except (
             sqlite3.Error,
             OSError,

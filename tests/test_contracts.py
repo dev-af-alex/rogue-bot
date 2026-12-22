@@ -132,17 +132,17 @@ class Contracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "config.toml"):
             defaults()
 
-    def test_old_schema_is_rejected_without_writing(self):
+    def test_incompatible_schema_is_rejected_without_writing(self):
         import sqlite3
         from contextlib import closing
 
         path = self.root / "run.db"
         with closing(sqlite3.connect(path)) as db:
             db.execute("CREATE TABLE log(ts,frame,view,action)")
-        old = path.read_bytes()
+        original = path.read_bytes()
         with self.assertRaisesRegex(ValueError, "Несовместимый"):
             Run(self.root, False, phone=Mock())
-        self.assertEqual(path.read_bytes(), old)
+        self.assertEqual(path.read_bytes(), original)
 
     def test_damaged_and_lost_images_preserve_decision_replay(self):
         from contextlib import closing
