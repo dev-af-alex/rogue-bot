@@ -156,7 +156,12 @@ def tile(cell):
 def looks_like_board(frame):
     # A previous visit may already have uncovered some of the board.
     b, g, r = cv2.split(frame[1192:2296:32, 80:1192:32])
-    return ((r > 140) & (r > g) & (g > b) & (b > 45) & (b < 145)).mean() > 0.5
+    if ((r > 140) & (r > g) & (g > b) & (b > 45) & (b < 145)).mean() > 0.5:
+        return True
+    # After several visits the fixed borders around the picks and remaining
+    # treasure count survive even when almost all the dirt is gone.
+    corners = frame[np.ix_([263 * 4, 590 * 4], [26 * 4, 292 * 4])]
+    return bool(np.max(abs(corners.astype(int) - [55, 64, 91])) < 10)
 
 
 def scan(frame):

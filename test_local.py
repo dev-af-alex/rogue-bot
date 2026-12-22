@@ -76,6 +76,50 @@ class VendorTest(unittest.TestCase):
 
 
 class LocalRecognitionTest(unittest.TestCase):
+    def test_loading_over_result_does_not_repeat_continue(self):
+        frame = np.full((2772, 1272, 3), 18, dtype=np.uint8)
+        vision.crop(frame, (110, 340, 210, 355))[:] = 255
+        with patch("vision.read", return_value="Loading..."), patch("vision.battle_result") as result:
+            self.assertEqual(vision.local(frame), {"screen": "wait", "reason": "loading"})
+            result.assert_not_called()
+
+    def test_combat_retry_never_masks_a_visible_die(self):
+        frame = np.full((2772, 1272, 3), 100, dtype=np.uint8)
+        for die in (None, "roll"):
+            with (
+                patch("vision.automatic_play", side_effect=[False, True]) as auto,
+                patch("vision.dice_state", return_value=die),
+                patch("vision.read", return_value=""),
+            ):
+                view = vision.local(frame)
+                if die:
+                    self.assertIsNone(view)
+                    self.assertEqual(auto.call_count, 1)
+                else:
+                    self.assertEqual(view, {"screen": "wait", "reason": "auto combat"})
+
+    def test_dark_crown_animation_only_waits(self):
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        vision.crop(frame, (145, 95, 175, 140))[:] = (125, 242, 255)
+        self.assertEqual(vision.local(frame), {"screen": "wait", "reason": "victory animation"})
+        with patch("vision.read", side_effect=["", "", "Continue"]):
+            self.assertEqual(vision.continue_point(frame), (92, 616))
+        with patch("vision.read", return_value="x2 Rewards"):
+            self.assertIsNone(vision.continue_point(frame))
+
+    def test_silver_shop_skips_board_ocr_and_retries_unreadable_stock(self):
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        vision.crop(frame, (168, 280, 174, 286))[:] = (242, 203, 152)
+        stock = {"screen": "shop", "skills": ["", "", ""]}
+        with (
+            patch("vision.read", side_effect=["Exit", "Reroll"]),
+            patch("vision.shop", side_effect=[None, stock]) as shop,
+            patch("vision.shop_path") as path,
+        ):
+            self.assertEqual(vision.local(frame), stock)
+            path.assert_not_called()
+            self.assertEqual(shop.call_count, 2)
+
     def test_path_retries_merged_digits_before_choosing_camp(self):
         for balance, side in [("88", "right"), ("190", "left"), ("8?", None)]:
             with self.subTest(balance=balance), patch(

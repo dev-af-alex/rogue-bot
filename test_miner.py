@@ -4,6 +4,17 @@ from miner import Board, choose_tile, placements
 
 
 class MinerTest(unittest.TestCase):
+    def test_depleted_board_keeps_its_border(self):
+        import numpy as np
+        from miner import looks_like_board
+
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        frame[250 * 4 : 605 * 4, 18 * 4 : 300 * 4] = (55, 64, 91)
+        frame[295 * 4 : 575 * 4] = 0
+        self.assertTrue(looks_like_board(frame))
+        frame[585 * 4 :] = 0
+        self.assertFalse(looks_like_board(frame))
+
     def test_return_to_partly_dug_board(self):
         from unittest.mock import patch
         from vision import treasure_miner

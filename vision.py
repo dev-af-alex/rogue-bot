@@ -168,12 +168,24 @@ def automatic_play(frame):
     return ((r > 190) & (g < 120) & (b < 100)).mean() <= 0.24
 
 
+def victory_crown(frame):
+    # The gold centre moves upwards before the result banner unfolds.
+    crown = crop(frame, (120, 40, 198, 160))[::4, ::4].astype(int)
+    return (np.max(abs(crown - [125, 242, 255]), axis=2) < 12).mean() > 0.09
+
+
 def continue_point(frame):
     # The optional x2 offer expires, moving the free button to the centre.
     if read(frame, (26, 592, 154, 649)) == "Continue":
         return (92, 616)
     if read(frame, (99, 583, 219, 622)) == "Continue":
         return (159, 602)
+    if frame is not None and victory_crown(frame):
+        reduced = resample(frame)
+        if read(reduced, (26, 592, 154, 649)) == "Continue":
+            return (92, 616)
+        if read(reduced, (99, 583, 219, 622)) == "Continue":
+            return (159, 602)
     return None
 
 
@@ -716,6 +728,13 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         return revive
     if automatic_play(frame):
         return {"screen": "wait"}
+    crown = victory_crown(frame)
+    if crown and frame[1400::16, ::16].mean() < 25:
+        return {"screen": "wait", "reason": "victory animation"}
+    # A silver price icon and both footer labels identify the shop without
+    # running OCR for unrelated map banners and minigames on every purchase.
+    if silver_shop_layout(frame):
+        return shop(frame) or shop(resample(frame))
     cards = treasure_cards(frame)
     if cards:
         return cards
@@ -724,6 +743,14 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         return vendor
     if level_modifiers(frame):
         return {"screen": "modifiers"}
+    # Loading can leave the previous result and its buttons visible but dim.
+    loading = (92, 330, 226, 366)
+    if (
+        frame[::16, ::16].mean() < 30
+        and (crop(frame, loading).min(axis=2) > 180).mean() > 0.02
+        and read(frame, loading).rstrip(".").casefold() == "loading"
+    ):
+        return {"screen": "wait", "reason": "loading"}
     if (
         enabled(frame, 99, 568)
         or crop(frame, (95, 556, 188, 590))[:, :, 2].mean() > 180
@@ -759,7 +786,7 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         return chest
     if "Dice Battle" in read(frame, (70, 43, 245, 80)):
         return dice_battle(frame)
-    if silver_shop_layout(frame) or read(frame, (80, 88, 235, 146), 0) == "SHOP":
+    if read(frame, (80, 88, 235, 146), 0) == "SHOP":
         return shop(frame) or shop(resample(frame))
 
     if (
@@ -771,6 +798,8 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     if result:
         return result
     outcome = battle_result(frame)
+    if crown and (not outcome or outcome["screen"] == "retry"):
+        outcome = battle_result(resample(frame)) or outcome
     if outcome:
         return outcome
     if power_next(frame):
@@ -829,4 +858,8 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     if read(frame, (19, 95, 301, 135)).endswith("Captured by Bandits!"):
         # The dice roll automatically. Allow a bounded retry before model fallback.
         return {"screen": "retry", "reason": "bandit dice"}
+    # Damage numbers can cover the round counter while a red skill overlaps
+    # the die region. Only retry the speed badge after all prompts were checked.
+    if dice is None and automatic_play(resample(frame)):
+        return {"screen": "wait", "reason": "auto combat"}
     return None
