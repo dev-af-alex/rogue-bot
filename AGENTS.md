@@ -21,6 +21,8 @@ See the [README](README.md) for behavior and the [developer guide](docs/developm
 
 Use Python 3.14 and uv from the repo root. After dependency changes, run `uv lock` and review `uv.lock`.
 
+On Linux and Windows, the [Rogue Panel](.run/Rogue%20Panel.run.xml) configuration runs `uv run --locked rogue-panel` in the IntelliJ IDEA terminal. Make sure `uv` is on the terminal's PATH. Choose the mode and start the bot from the dashboard.
+
 ```sh
 uv sync --locked
 uv run --locked python -m unittest tests.test_modes
