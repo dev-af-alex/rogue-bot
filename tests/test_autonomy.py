@@ -1,6 +1,10 @@
 import subprocess
+import time
 import unittest
+from itertools import count
 from unittest.mock import Mock, patch
+
+import numpy as np
 
 from rogue_bot.adapters.device import managed
 from rogue_bot.adapters.device.lock import lock_phone
@@ -115,6 +119,67 @@ class RecoveryTest(unittest.TestCase):
             self.automation.recover(self.run_bot, RuntimeError(Message("stream_lost")))
         self.device.ensure.assert_not_called()
         self.run_bot.phone.tap.assert_not_called()
+
+    def test_ten_adventures_end_in_one_journal_before_power_off(self):
+        root = self.run_bot.folder
+        phone = self.run_bot.phone
+        phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
+        controller = Controller(root, device=self.device)
+        controller.folder = root / "ten"
+        controller.shutdown_after = True
+        clock = Mock(wraps=time)
+        clock.monotonic.side_effect = count(step=3).__next__
+        home = {"screen": "home", "mode": "adventure"}
+
+        def verify_shutdown():
+            with journal.reader(controller.folder) as db:
+                actions = [action for _, action in journal.actions(db)]
+                self.assertEqual(actions, ["home", "victory"] * 10 + ["done"])
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM inputs").fetchone(), (20,))
+                self.assertFalse(journal.input_pending(db))
+                self.assertEqual(
+                    db.execute("SELECT requested FROM launches").fetchall(), [(10,)]
+                )
+
+        self.device.shutdown.side_effect = verify_shutdown
+        with (
+            patch("rogue_bot.application.controller.data_dir", return_value=root),
+            patch("rogue_bot.application.controller.check_components"),
+            patch("rogue_bot.application.controller.Phone", return_value=phone),
+            patch("rogue_bot.application.session.time", clock),
+            patch("rogue_bot.application.session.entry_screen", return_value=home),
+            patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=home),
+            patch("rogue_bot.application.session.local", return_value={"screen": "victory"}),
+            patch("rogue_bot.application.session.continue_point", return_value=(159, 575)),
+            patch("rogue_bot.application.session.print"),
+        ):
+            controller._worker(controller.folder, Options(mode="adventure", runs=10))
+        self.assertEqual(controller.status, "done", controller.error)
+        self.assertEqual(phone.tap.call_count, 20)
+        self.device.shutdown.assert_called_once_with()
+
+    def test_failure_leaves_game_open_and_pending_input_blocks_replay(self):
+        root = self.run_bot.folder
+        controller = Controller(root, device=self.device)
+        controller.folder = root / "failed"
+        controller.shutdown_after = True
+
+        def interrupted(run):
+            journal.begin_input(run.db, "uncertain.png", "home")
+            raise subprocess.TimeoutExpired("adb", 1)
+
+        with (
+            patch("rogue_bot.application.controller.data_dir", return_value=root),
+            patch("rogue_bot.application.controller.check_components"),
+            patch("rogue_bot.application.controller.Phone", return_value=self.run_bot.phone),
+            patch("rogue_bot.application.session.Run.step", interrupted),
+        ):
+            controller._worker(controller.folder, Options(mode="adventure"))
+        self.assertEqual(controller.error["key"], "errors.input_unknown")
+        self.assertEqual(self.device.ensure.call_count, 1)
+        self.device.shutdown.assert_not_called()
+        with lock_phone(root / "phone.lock"), journal.reader(controller.folder) as db:
+            self.assertTrue(journal.input_pending(db))
 
     def test_cancel_during_recovery_never_reopens_a_stream(self):
         self.automation.cancelled = lambda: self.device.ensure.called
