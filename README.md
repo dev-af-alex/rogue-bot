@@ -26,6 +26,8 @@ The [dashboard](http://127.0.0.1:8765) opens in your browser. Use the language s
 - **Adventure** costs 5 energy per start. The bot plays the current chapter. If the game advances after a win, the next run uses the new chapter.
 - **Fishing Journey** uses one bait per cast during the weekly event. It continues until the bait runs out. See [Fishing Journey](#fishing-journey).
 
+In Adventure and Elite the bot checks the lower-left speed control on the board and during combat. It raises ×1, ×2 or ×3 one step at a time toward **×4**. Each tap requires the same visible multiplier on a fresh frame. The bot leaves an unreadable or dimmed control alone.
+
 The dashboard shows the action log, starts and Codex calls. Pause and Stop control the series launched from the dashboard. Automatic rolls and battles already in progress continue in the game. Closing the tab leaves the bot running. To quit, stop the series and press Ctrl+C in the terminal.
 
 ### Fishing Journey
