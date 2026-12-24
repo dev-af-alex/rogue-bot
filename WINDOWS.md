@@ -43,6 +43,8 @@ On an unchanged screen, the bot calls Codex at most twice before the next action
 
 ## Development
 
+For Android Emulator development, follow the [Windows setup and gRPC checks (in Russian)](docs/architecture.md#windows). The current dashboard can manage the emulator process only on Linux.
+
 To run from source, install uv, 64-bit Python 3.14, ADB and Tesseract with English language data. Run `Start.cmd`. Codex fallback also requires Codex CLI on `PATH` and ChatGPT sign-in.
 
 To build locally, install uv, 64-bit Python 3.14, Git, CMake and Visual Studio with C++ build tools. Run `Build.cmd` from the repository root. It creates an isolated environment, builds OCR if needed and writes the ZIP and SHA-256 checksum to `dist`. When changing the vcpkg version, rebuild OCR with `./packaging/build-ocr.ps1`. Set the app version in `pyproject.toml`.

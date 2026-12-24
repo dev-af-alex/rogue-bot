@@ -2,7 +2,7 @@
 
 Automate a series of runs in the English version of Rogue Legend on Android. The tested screen size is 1272×2772 in portrait mode. Local recognition works without an account. Codex fallback is optional.
 
-[Developer guide](docs/development.md) · [Agent guide](AGENTS.md) · [Example configuration](docs/config.example.toml)
+[Architecture and setup for Linux and Windows (RU)](docs/architecture.md) · [Developer guide](docs/development.md) · [Agent guide](AGENTS.md) · [Example configuration](docs/config.example.toml)
 
 ## Windows
 

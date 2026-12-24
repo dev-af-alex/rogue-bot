@@ -2,7 +2,7 @@
 
 Run `git status --short --branch` first. Preserve existing changes. Read your task row and applicable `AGENTS.md` files. Nested instructions refine these repo-wide rules in their subtrees. Update this guide when paths or commands change.
 
-See the [README](README.md) for behavior and the [developer guide](docs/development.md) for architecture and checks.
+See the [README](README.md) for behavior, the [architecture guide](docs/architecture.md) for components and system dependencies on Linux and Windows, and the [developer guide](docs/development.md) for checks.
 
 | Task | Start in [src/rogue_bot](src/rogue_bot) | Check in tests/ |
 |---|---|---|
