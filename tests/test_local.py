@@ -220,6 +220,22 @@ class LocalRecognitionTest(unittest.TestCase):
         with patch("rogue_bot.adapters.vision.screens.read", return_value="x2 Rewards"):
             self.assertIsNone(vision.continue_point(frame))
 
+    def test_higher_anvil_requires_take_before_input(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        labels = {(40, 38, 279, 72): "Blacksmith's Anvil", (49, 593, 149, 634): "Take"}
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertEqual(view, {"screen": "anvil", "shifted": True})
+            run = Series(1, phase="playing")
+            self.assertEqual(plan(view, run, set(), frame), ("anvil", (100, 612)))
+            self.assertFalse(stale(frame, view, (100, 612), run, None))
+            labels[49, 593, 149, 634] = "Enhance"
+            self.assertTrue(stale(frame, view, (100, 612), run, None))
+
     def test_higher_shop_requires_silver_footer_and_unchanged_stock(self):
         from rogue_bot.adapters.vision.verification import stale
 

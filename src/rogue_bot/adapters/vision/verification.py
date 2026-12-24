@@ -91,6 +91,8 @@ def stale(latest, view, point, series, snapshot):
         from rogue_bot.adapters.vision.screens import power_next
 
         return not power_next(latest)
+    if screen == "anvil" and view.get("shifted"):
+        return not vision.higher_anvil(latest)
     if screen == "shop" and view.get("shifted"):
         return local(latest) != view
     if screen == "skills" and view.get("shifted"):

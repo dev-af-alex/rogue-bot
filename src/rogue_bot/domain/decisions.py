@@ -26,6 +26,7 @@ TAPS = {
     "exit": (79, 654),
     "stat": (178, 283),
 }
+SHIFTED_TAPS = {"anvil": (100, 612), "reroll": (158, 587), "stat": (178, 267)}
 
 
 def settled_offer(view, previous):
@@ -113,10 +114,8 @@ def target(view, action, skills):
         return 156, 305
     if action == "dig":
         return miner.center(view["cell"])
-    if action == "reroll" and view.get("shifted"):
-        return 158, 587
-    if action == "stat" and view.get("shifted"):
-        return 178, 267
+    if view.get("shifted") and action in SHIFTED_TAPS:
+        return SHIFTED_TAPS[action]
     if action in TAPS:
         return TAPS[action]
     if action in ("left", "right"):

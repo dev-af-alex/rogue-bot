@@ -708,6 +708,13 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     return board_screen(frame, prefer_shop, retry_owned, crown)
 
 
+def higher_anvil(frame):
+    return (
+        read(frame, (40, 38, 279, 72)) == "Blacksmith's Anvil"
+        and read(frame, (49, 593, 149, 634)) == "Take"
+    )
+
+
 def board_screen(frame, prefer_shop, retry_owned, crown):
     dice = dice_state(frame)
     if dice and (
@@ -740,6 +747,8 @@ def board_screen(frame, prefer_shop, retry_owned, crown):
 
     if "Anvil" in read(frame, (40, 56, 279, 90)) and read(frame, (49, 611, 149, 652)) == "Take":
         return {"screen": "anvil"}
+    if higher_anvil(frame):
+        return {"screen": "anvil", "shifted": True}
     result = reward(frame)
     if result:
         return result
