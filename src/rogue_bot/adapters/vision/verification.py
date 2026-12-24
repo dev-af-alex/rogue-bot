@@ -95,9 +95,9 @@ def stale(latest, view, point, series, snapshot):
     if screen == "anvil" and view.get("shifted"):
         return not vision.higher_anvil(latest)
     if screen == "shop" and view.get("shifted"):
-        return local(latest) != view
+        return local(latest, layout=HIGHER) != view
     if screen == "skills" and view.get("shifted"):
-        return vision.quick_dialog(latest, None) != view
+        return vision.quick_dialog(latest, None, HIGHER) != view
     if screen == "skills" and view.get("settled"):
         # A third card can arrive after two matching animation frames.
         offer = local(latest)

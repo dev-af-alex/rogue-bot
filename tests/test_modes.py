@@ -50,8 +50,11 @@ class AdventureEntryTest(unittest.TestCase):
             self.assertIsNone(entry.entry_screen(image, 82))
             labels[74, 179, 247, 205] = "Longest survived: 30 rolls"
             labels[74, 143, 247, 170] = "2-100. Atlantis XXV"
+            labels[138, 14, 187, 34] = "55/44"
             view = entry.entry_screen(image, 82)
             self.assertIsNotNone(view)
+            self.assertTrue(view["shifted"])
+            self.assertEqual(view["energy"], 55)
             self.assertEqual(view["map_name"], "Atlantis")
             self.assertEqual(entry_action(view, series), ("home", (141, 573)))
             self.assertFalse(verification.stale(image, view, None, series, None))

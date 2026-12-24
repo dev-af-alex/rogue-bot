@@ -22,7 +22,7 @@ from rogue_bot.adapters.vision.verification import (
     preview,
     shop_progress,
 )
-from rogue_bot.application.context import EventContext, apply_action
+from rogue_bot.application.context import EventContext, GameContext, apply_action
 from rogue_bot.application.skills import policy
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
@@ -82,6 +82,7 @@ class Run:
         if mode == "fishing":
             count = None
         self.series = Series(count, mode=mode, level=level)
+        self.game = GameContext()
         self.previous = None
         self.event = EventContext()
         self.exchange = Exchange() if release_rare else None
@@ -129,6 +130,7 @@ class Run:
     def apply(self, view, action):
         self.codex_snap = None
         self.last_action = self.clock()
+        self.game.observe(view)
         apply_action(self.series, view, action)
         if self.exchange and "exchange" in view:
             self.exchange = Exchange(**view["exchange"])
@@ -236,6 +238,7 @@ class Run:
             view = local(
                 frame,
                 prefer_shop=self.series.prefer_shop,
+                layout=self.game.layout,
                 retry_owned=self.series.attempt.skills
                 if self.event.retry_reason == "dealing"
                 else None,

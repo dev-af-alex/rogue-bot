@@ -215,18 +215,18 @@ def reward(frame, offset=0):
     return {"screen": "dismiss", field: name}
 
 
-def home_title(frame):
+def home_chapter(frame):
     if read(frame, (90, 551, 191, 583), 0).upper() != "START":
         return None
     title = read(frame, (74, 179, 247, 205))
     if ("-" in title and any(c.isdigit() for c in title)) or re.fullmatch(
         r"\d{1,3}\. [A-Za-z' ]+ [IVXLCDM]+", title
     ):
-        return title
+        return {"chapter": title}
     # In the seasonal layout the usual title row shows the roll record.
     title = read(frame, (74, 143, 247, 170))
     if re.fullmatch(r"\d{1,3}(?:-\d{1,3})?\. [A-Za-z' ]+ [IVXLCDM]+", title):
-        return title
+        return {"chapter": title, "shifted": True}
     return None
 
 
@@ -398,7 +398,7 @@ def recover_power_up(names, owned, frame):
 
 
 def skill_offer(frame, header, retry_owned=None, *, shifted=False):
-    offset = 14 if shifted else 0
+    offset = HIGHER.skills if shifted else 0
     rows = tuple(y - offset for y in SKILL_ROWS)
     names = skill_names(frame, rows)
     if not all(names):
@@ -582,7 +582,7 @@ def claim_reward(frame):
     if read(frame, (59, 626, 262, 662)).casefold() == "tap anywhere to claim":
         offer = reward(frame)
         if not offer and gold_ribbon(frame, 252):
-            offer = reward(frame, 18)
+            offer = reward(frame, HIGHER.center)
         if offer and "gained" in offer:
             return {**offer, "reason": "tap anywhere to claim"}
 
@@ -655,19 +655,18 @@ def power_next(frame):
     )
 
 
-def quick_dialog(frame, retry_owned):
+def quick_dialog(frame, retry_owned, layout=STANDARD):
     # Color probes only select an OCR path. Require the same text confirmations.
     def near(x, y, bgr):
         return np.max(np.abs(frame[y * 4, x * 4].astype(int) - bgr)) < 18
 
-    if all(near(x, 213, [0, 168, 217]) for x in (51, 266)):
-        header = read(frame, (70, 197, 245, 232)).upper()
+    for candidate in layout.candidates():
+        dy = candidate.skills
+        if not all(near(x, 213 - dy, [0, 168, 217]) for x in (51, 266)):
+            continue
+        header = read(frame, (70, 197 - dy, 245, 232 - dy)).upper()
         if header in ("LEVEL UP!", "POWER UP!"):
-            return skill_offer(frame, header, retry_owned)
-    if all(near(x, 199, [0, 168, 217]) for x in (51, 266)):
-        header = read(frame, (70, 183, 245, 218)).upper()
-        if header in ("LEVEL UP!", "POWER UP!"):
-            return skill_offer(frame, header, shifted=True)
+            return skill_offer(frame, header, retry_owned, shifted=bool(dy))
     if (
         near(40, 378, [79, 47, 59])
         and near(271, 377, [79, 47, 59])
@@ -679,7 +678,7 @@ def quick_dialog(frame, retry_owned):
     return None
 
 
-def local(frame, *, prefer_shop=False, retry_owned=None):
+def local(frame, *, prefer_shop=False, retry_owned=None, layout=STANDARD):
     revive = revive_offer(frame)
     if revive:
         return revive
@@ -694,10 +693,11 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         return {"screen": "wait", "reason": "victory animation"}
     # A silver price icon and both footer labels identify the shop without
     # running OCR for unrelated map banners and minigames on every purchase.
-    for offset in (0, 16):
+    for candidate in layout.candidates():
+        offset = candidate.shop
         if silver_shop_layout(frame, offset):
             return shop(frame, offset) or shop(resample(frame), offset)
-    dialog = quick_dialog(frame, retry_owned)
+    dialog = quick_dialog(frame, retry_owned, layout)
     if dialog:
         return dialog
     cards = treasure_cards(frame)
@@ -717,13 +717,13 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     ):
         return {"screen": "wait", "reason": "loading"}
     if enabled(frame, 99, 568) or crop(frame, (95, 556, 188, 590))[:, :, 2].mean() > 180:
-        title = home_title(frame)
-        if title:
-            return {"screen": "home", "chapter": title}
+        chapter = home_chapter(frame)
+        if chapter:
+            return {"screen": "home", **chapter}
     if frame[-500::20, ::20].mean() < 12 and frame[0:500:20, ::20].mean() < 12:
         # Lucky Treasure dims the whole board behind the claim dialog.
         return claim_reward(frame) or {"screen": "wait"}
-    return board_screen(frame, prefer_shop, retry_owned, crown)
+    return board_screen(frame, prefer_shop, retry_owned, crown, layout)
 
 
 def higher_anvil(frame):
@@ -733,7 +733,7 @@ def higher_anvil(frame):
     )
 
 
-def board_screen(frame, prefer_shop, retry_owned, crown):
+def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
     dice = dice_state(frame)
     if dice and (
         "30" in read(frame, (0, 378, 46, 403))
@@ -755,11 +755,12 @@ def board_screen(frame, prefer_shop, retry_owned, crown):
         return treasure_miner(frame)
     if waiting_banner(read(frame, (80, 489, 235, 515))):
         return {"screen": "wait"}
-    chest = chest_prompt(frame) or chest_prompt(frame, shifted=True)
-    if chest:
-        return chest
-    if battle := dice_dialog(frame) or dice_dialog(frame, HIGHER):
-        return battle
+    for candidate in layout.candidates():
+        if chest := chest_prompt(frame, shifted=candidate == HIGHER):
+            return chest
+    for candidate in layout.candidates():
+        if battle := dice_dialog(frame, candidate):
+            return battle
     if read(frame, (80, 88, 235, 146), 0) == "SHOP":
         return shop(frame) or shop(resample(frame))
 

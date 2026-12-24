@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.decisions import settled_offer
+from rogue_bot.domain.layout import STANDARD, Layout, layout_of
 from rogue_bot.domain.strategy import vendor_side
 
 
@@ -18,6 +19,22 @@ def apply_action(series, view, action):
             int(balance) if isinstance(balance, str) and balance.isdecimal() else None
         )
     update_skills(series.attempt.skills, view, action)
+
+
+@dataclass
+class GameContext:
+    """Hints from confirmed screens, never authorization for the next input."""
+
+    layout: Layout = STANDARD
+    last_energy: int | None = None
+
+    def observe(self, view):
+        screen = view.get("screen")
+        adventure = screen == "home" and view.get("mode") == "adventure"
+        if adventure or screen == "challenge":
+            self.last_energy = view.get("energy")
+        if adventure or view.get("shifted"):
+            self.layout = layout_of(view)
 
 
 @dataclass

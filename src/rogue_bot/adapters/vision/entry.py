@@ -5,11 +5,12 @@ from itertools import groupby
 
 import numpy as np
 
-from rogue_bot.adapters.vision.screens import crop, home_title, read
+from rogue_bot.adapters.vision.screens import crop, home_chapter, read
+from rogue_bot.domain.layout import STANDARD, layout_of
 
 
-def energy_balance(frame):
-    rect = (138, 49, 187, 69)
+def energy_balance(frame, layout=STANDARD):
+    rect = (138, 49 - layout.top, 187, 69 - layout.top)
     label = read(frame, rect)
     # Compression can turn the capacity "44" into "b4". Keep the
     # original balance and require a complete numeric reading on retry.
@@ -164,12 +165,13 @@ def entry_screen(frame, level):
     is_off = top[0] < 90 and 100 < bottom[0] < 145
     if is_on and read(frame, (90, 551, 191, 583)) == "READY":
         return {"screen": "home", "mode": "elite"}
-    chapter = home_title(frame)
+    chapter = home_chapter(frame)
     if chapter and is_off and label(frame, (143, 578, 165, 594), 180) == "X5":
         return {
             "screen": "home",
             "mode": "adventure",
-            "chapter": chapter,
-            "map_name": map_name_from_title(chapter),
+            **chapter,
+            "map_name": map_name_from_title(chapter["chapter"]),
+            "energy": energy_balance(frame, layout_of(chapter)),
         }
     return None

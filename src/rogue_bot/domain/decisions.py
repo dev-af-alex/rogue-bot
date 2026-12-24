@@ -27,7 +27,6 @@ TAPS = {
     "exit": (79, 654),
     "stat": (178, 283),
 }
-SHIFTED_TAPS = {"anvil": (100, 612), "reroll": (158, 587), "stat": (178, 267)}
 
 
 def settled_offer(view, previous):
@@ -115,24 +114,25 @@ def target(view, action, skills):
         return 156, 305
     if action == "dig":
         return miner.center(view["cell"])
-    if action in {"throw", "stand", "claim", "dice_leave"}:
-        x, y = TAPS[action]
-        return x, y - layout_of(view).center
-    if view.get("shifted") and action in SHIFTED_TAPS:
-        return SHIFTED_TAPS[action]
+    layout = layout_of(view)
     if action in TAPS:
-        return TAPS[action]
+        x, y = TAPS[action]
+        if action in {"anvil", "throw", "stand", "claim", "dice_leave"}:
+            y -= layout.center
+        elif action == "reroll":
+            y -= layout.skills
+        elif action == "stat":
+            y -= layout.shop
+        return x, y
     if action in ("left", "right"):
         if view["screen"] == "vendor":
             return (80 if action == "left" else 237, 657)
         return (103 if action == "left" else 215, 553)
     index = [skills.canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":
-        return 270, (339 if view.get("shifted") else 355) + 89 * index
-    if view.get("shifted"):
-        return 156, 291 + 83 * index
+        return 270, 355 - layout.shop + 89 * index
     raised = len(view["skills"]) == 4 or (len(view["skills"]) == 3 and view.get("settled"))
-    return 156, (280 if raised else 305) + 83 * index
+    return 156, (280 if raised else 305) - layout.skills + 83 * index
 
 
 def popup_point(view):
