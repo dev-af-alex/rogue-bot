@@ -4,6 +4,28 @@ from tests.support import make_session
 
 
 class ContextTest(unittest.TestCase):
+    def test_partial_cards_must_stabilize_in_the_same_layout(self):
+        from rogue_bot.application.context import EventContext
+
+        event = EventContext()
+        offer = {"screen": "settling", "cards": ["Trash"]}
+        self.assertEqual(event.recheck(offer, lambda: 0)["screen"], "wait")
+        higher = dict(offer, shifted=True)
+        self.assertEqual(event.recheck(higher, lambda: 1)["screen"], "wait")
+        self.assertTrue(event.recheck(higher, lambda: 2)["settled"])
+
+    def test_both_layouts_map_the_label_and_tap_to_the_same_card(self):
+        from rogue_bot.domain.layout import HIGHER, STANDARD
+
+        for layout, rows, taps in [
+            (STANDARD, (266, 349, 432), (305, 388, 471)),
+            (HIGHER, (252, 335, 418), (291, 374, 457)),
+        ]:
+            self.assertEqual(layout.skill_rows(), rows)
+            self.assertEqual(tuple(layout.skill_point(i)[1] for i in range(3)), taps)
+        self.assertEqual(STANDARD.skill_rows(raised=True), (241, 324, 407, 490))
+        self.assertEqual(STANDARD.skill_point(3, raised=True), (156, 529))
+
     def test_confirmed_interruption_uses_a_start_without_inventing_a_result(self):
         from rogue_bot.adapters.storage import journal
         from rogue_bot.domain.series import Series

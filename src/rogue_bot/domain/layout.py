@@ -16,6 +16,17 @@ class Layout:
     def dialog(self, x, y, right, bottom):
         return x, y - self.center, right, bottom - self.center
 
+    def skill_rows(self, *, raised=False):
+        first = (241 if raised else 266) - self.skills
+        return tuple(first + 83 * index for index in range(4 if raised else 3))
+
+    def skill_point(self, index, *, raised=False):
+        return 156, self.skill_rows(raised=raised)[index] + 39
+
+    def mark(self, view):
+        # Older journals omit the layout for the original coordinates.
+        return dict(view, shifted=True) if self == HIGHER else view
+
 
 STANDARD = Layout()
 HIGHER = Layout(top=35, center=18, shop=16, skills=14)

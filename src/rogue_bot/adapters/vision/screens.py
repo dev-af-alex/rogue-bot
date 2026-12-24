@@ -244,7 +244,7 @@ def resample(frame):
     return cv2.resize(reduced, (1272, 2772))
 
 
-SKILL_ROWS = (266, 349, 432)
+SKILL_ROWS = STANDARD.skill_rows()
 
 
 def skill_names(frame, rows=SKILL_ROWS):
@@ -406,51 +406,61 @@ def recover_power_up(names, owned, frame, rows=SKILL_ROWS):
     return {"screen": "skills", "skills": recovered, "reroll": False}
 
 
-def skill_offer(frame, header, retry_owned=None, *, shifted=False):
-    offset = HIGHER.skills if shifted else 0
-    rows = tuple(y - offset for y in SKILL_ROWS)
-    names = skill_names(frame, rows)
-    if not all(names):
-        names = skill_names(resample(frame), rows)
-    if all(names):
-        reroll = read(frame, (113, 588 - offset, 206, 614 - offset))
-        return {
-            "screen": "skills",
-            "skills": names,
-            "reroll": reroll.lower().replace(" ", "") == "reroll(1)",
-            **({"shifted": True} if shifted else {}),
-        }
-    # A missing OCR label is not evidence that the slot is empty.
+def visible_slots(frame, rows):
+    """Count consecutive bright cards only when all unused slots are dark."""
     brightness = [crop(frame, (100, y + 37, 260, y + 63)).mean() for y in rows]
     visible = [135 < value < 240 for value in brightness]
     count = sum(visible)
-    if "POWER" in header and retry_owned and all(visible):
-        recovered = recover_power_up(names, retry_owned, frame, rows)
-        if recovered:
-            if shifted:
-                recovered["shifted"] = True
-            return recovered
-    if (
-        0 < count < 3
-        and all(visible[:count])
-        and all(value < 90 for value in brightness[count:])
-        and not any(names[count:])
-    ):
-        if count == 1 and not any(names):
-            y = rows[0]
-            title = read(frame, (89, y, 285, y + 20), 185, green=True)
-            if title.strip(" )") == "Trash" or (
-                title.strip(" )|;") == "Trash"
-                and read(frame, (89, y, 200, y + 20), 185, green=True) == "Trash"
-            ):
-                names = ["Trash"]
-        if all(names[:count]):
-            return {
-                "screen": "settling",
-                "cards": names[:count],
-                **({"shifted": True} if shifted else {}),
+    if all(visible[:count]) and all(value < 90 for value in brightness[count:]):
+        return count
+    return 0
+
+
+def trash_label(frame, y):
+    # The right border sometimes looks like punctuation. Confirm with a tighter crop.
+    title = read(frame, (89, y, 285, y + 20), 185, green=True)
+    if title.strip(" )") == "Trash":
+        return True
+    return (
+        title.strip(" )|;") == "Trash"
+        and read(frame, (89, y, 200, y + 20), 185, green=True) == "Trash"
+    )
+
+
+def skill_offer(frame, header, retry_owned=None, *, layout=STANDARD, raised=False):
+    rows = layout.skill_rows(raised=raised)
+    names = skill_names(frame, rows)
+    if not raised and not all(names):
+        names = skill_names(resample(frame), rows)
+    waiting = {"screen": "settling"}
+    if all(names):
+        if raised:
+            return layout.mark(dict(waiting, cards=names))
+        reroll = read(frame, (113, 588 - layout.skills, 206, 614 - layout.skills))
+        return layout.mark(
+            {
+                "screen": "skills",
+                "skills": names,
+                "reroll": reroll.lower().replace(" ", "") == "reroll(1)",
             }
-    return {"screen": "settling"}
+        )
+
+    # Missing text alone never proves a slot empty. The four-slot upgrade
+    # dialog only has a confirmed partial layout with three cards.
+    count = visible_slots(frame, rows)
+    if not count or (raised and count != 3) or any(names[count:]):
+        return waiting
+    if count == len(rows):
+        if "POWER" in header and retry_owned:
+            recovered = recover_power_up(names, retry_owned, frame, rows)
+            if recovered:
+                return layout.mark(recovered)
+        return waiting
+    if count == 1 and not names[0] and trash_label(frame, rows[0]):
+        names = ["Trash"]
+    if all(names[:count]):
+        return layout.mark(dict(waiting, cards=names[:count]))
+    return waiting
 
 
 HP_TRADE_EVENTS = {
@@ -691,7 +701,7 @@ def skill_dialog(frame, retry_owned, layout, *, quick=False):
             continue
         header = read(frame, (70, 197 - dy, 245, 232 - dy)).upper()
         if header in ("LEVEL UP!", "POWER UP!"):
-            return skill_offer(frame, header, retry_owned, shifted=bool(dy))
+            return skill_offer(frame, header, retry_owned, layout=candidate)
         if not quick and not dy and ("LEVEL" in header or "POWER" in header):
             partial = header
     if partial:
@@ -820,17 +830,7 @@ def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
     if offer := skill_dialog(frame, retry_owned, layout):
         return offer
     if read(frame, (50, 145, 264, 180)).upper() == "POWER UP!":
-        names = skill_names(frame, (241, 324, 407, 490))
-        # A second upgrade can keep the raised layout with only three cards.
-        if all(names[:3]) and not names[3]:
-            brightness = [
-                crop(frame, (100, y, 260, y + 26)).mean() for y in (278, 361, 444, 527)
-            ]
-            if all(135 < value < 240 for value in brightness[:3]) and brightness[3] < 90:
-                return {"screen": "settling", "cards": names[:3]}
-        if all(names):
-            return {"screen": "settling", "cards": names}
-        return {"screen": "settling"}
+        return skill_offer(frame, "POWER UP!", raised=True)
     return event_screen(frame, dice)
 
 
