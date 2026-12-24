@@ -622,7 +622,14 @@ def treasure_cards(frame):
     return {"screen": "minigame", "x": target[0], "y": target[1], "game": "treasure"}
 
 
-def chest_prompt(frame):
+def chest_prompt(frame, *, shifted=False):
+    if shifted:
+        if (
+            read(frame, (52, 73, 266, 108)).casefold() == "you found a chest!"
+            and read(frame, (60, 557, 255, 590), 0).casefold() == "tap anywhere to open!"
+        ):
+            return {"screen": "dismiss", "reason": "open chest", "shifted": True}
+        return None
     if "you found a chest" not in read(frame, (52, 91, 266, 126)).lower():
         return None
     if read(frame, (60, 575, 255, 608)).lower().rstrip("!") == "tap anywhere to open":
@@ -737,7 +744,7 @@ def board_screen(frame, prefer_shop, retry_owned, crown):
         return treasure_miner(frame)
     if waiting_banner(read(frame, (80, 489, 235, 515))):
         return {"screen": "wait"}
-    chest = chest_prompt(frame)
+    chest = chest_prompt(frame) or chest_prompt(frame, shifted=True)
     if chest:
         return chest
     if "Dice Battle" in read(frame, (70, 43, 245, 80)):

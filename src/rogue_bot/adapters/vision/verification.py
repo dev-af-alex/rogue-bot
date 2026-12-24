@@ -76,7 +76,7 @@ def stale(latest, view, point, series, snapshot):
     if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
         return vision.claim_reward(latest) != view
     if screen == "dismiss" and view.get("reason") == "open chest":
-        return chest_prompt(latest) != view
+        return chest_prompt(latest, shifted=view.get("shifted", False)) != view
     if screen == "event" and view.get("reason") in {
         "Pay Them",
         "a deal you cannot refuse",

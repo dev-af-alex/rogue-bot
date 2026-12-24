@@ -373,6 +373,25 @@ class LocalRecognitionTest(unittest.TestCase):
         die[:35] = (210, 230, 250)
         self.assertFalse(vision.automatic_play(frame))
 
+    def test_higher_chest_requires_matching_prompt_on_both_frames(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        labels = {
+            (52, 73, 266, 108): "You found a Chest!",
+            (60, 557, 255, 590): "Tap anywhere to open!",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertEqual(
+                view, {"screen": "dismiss", "reason": "open chest", "shifted": True}
+            )
+            self.assertFalse(stale(frame, view, (157, 406), Series(1), None))
+            del labels[60, 557, 255, 590]
+            self.assertTrue(stale(frame, view, (157, 406), Series(1), None))
+
     def test_chest_requires_same_prompt_before_tapping(self):
         run = make_session(self)
         run.phone = Mock()
