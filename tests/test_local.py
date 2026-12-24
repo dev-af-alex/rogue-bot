@@ -220,6 +220,30 @@ class LocalRecognitionTest(unittest.TestCase):
         with patch("rogue_bot.adapters.vision.screens.read", return_value="x2 Rewards"):
             self.assertIsNone(vision.continue_point(frame))
 
+    def test_higher_victory_cancels_when_continue_moves(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        labels = {
+            (80, 227, 239, 270): "30 Rolls",
+            (74, 140, 245, 181): "VIGTORY!",
+            (26, 574, 154, 631): "Continue",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertEqual(view, {"screen": "victory", "shifted": True})
+            run = Series(1, phase="playing")
+            self.assertEqual(plan(view, run, set(), frame), ("victory", (92, 598)))
+            self.assertFalse(stale(frame, view, (92, 598), run, None))
+            labels[26, 574, 154, 631] = "x2"
+            labels[99, 565, 219, 604] = "Continue"
+            self.assertTrue(stale(frame, view, (92, 598), run, None))
+            self.assertEqual(plan(view, run, set(), frame), ("victory", (159, 584)))
+            labels[80, 227, 239, 270] = "9 Rolls"
+            self.assertTrue(stale(frame, view, (159, 584), run, None))
+
     def test_higher_dice_battle_rechecks_title_and_score(self):
         from rogue_bot.adapters.vision.verification import stale
 

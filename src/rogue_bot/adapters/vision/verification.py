@@ -70,6 +70,13 @@ def stale(latest, view, point, series, snapshot):
         return entry_screen(latest, series.level) != view
     if screen == "speed":
         return vision.speed_control(latest) != view
+    if screen in {"victory", "defeat"} and view.get("shifted"):
+        expected = {"screen": screen, "shifted": True}
+        return (
+            latest[::16, ::16].mean() < 30
+            or vision.battle_result(latest, HIGHER) != expected
+            or vision.continue_point(latest, HIGHER) != point
+        )
     if screen == "revive":
         return revive_offer(latest) != view
     if screen == "spin":

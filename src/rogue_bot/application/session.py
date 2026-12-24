@@ -29,6 +29,7 @@ from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain import decisions
 from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import RESULTS, Exchange, Line, pull_ms
+from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.miner import treasure_complete
 from rogue_bot.domain.modes import MODES, SCROLL
 from rogue_bot.domain.series import FINISH, Series
@@ -53,7 +54,11 @@ def log_failure(folder, stage, exc):
 def plan(view, series, owned, frame):
     button = None
     if view["screen"] in FINISH:
-        button = continue_point(frame) if frame is not None else view.get("verified_continue")
+        button = (
+            continue_point(frame, layout_of(view))
+            if frame is not None
+            else view.get("verified_continue")
+        )
     return decisions.plan(view, series, owned, policy(), button)
 
 

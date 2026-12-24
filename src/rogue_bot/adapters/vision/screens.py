@@ -172,35 +172,42 @@ def victory_crown(frame):
     return (np.max(abs(crown - [125, 242, 255]), axis=2) < 12).mean() > 0.09
 
 
-def continue_point(frame):
+def continue_point(frame, layout=STANDARD):
     # The optional x2 offer expires, moving the free button to the centre.
-    if read(frame, (26, 592, 154, 649)) == "Continue":
-        return (92, 616)
-    if read(frame, (99, 583, 219, 622)) == "Continue":
-        return (159, 602)
-    if frame is not None and victory_crown(frame):
-        reduced = resample(frame)
-        if read(reduced, (26, 592, 154, 649)) == "Continue":
-            return (92, 616)
-        if read(reduced, (99, 583, 219, 622)) == "Continue":
-            return (159, 602)
-    return None
+    dy = layout.center
+
+    def locate(image):
+        if read(image, (26, 592 - dy, 154, 649 - dy)) == "Continue":
+            return (92, 616 - dy)
+        if read(image, (99, 583 - dy, 219, 622 - dy)) == "Continue":
+            return (159, 602 - dy)
+        return None
+
+    point = locate(frame)
+    if not point and frame is not None and victory_crown(frame):
+        return locate(resample(frame))
+    return point
 
 
-def battle_result(frame):
-    rolls = read(frame, (80, 245, 239, 288))
-    title = read(frame, (74, 158, 245, 199), 0).upper()
-    victory = re.sub("[^A-Z]", "", title).replace("G", "C") == "VICTORY"
-    if not re.fullmatch(r"\d+ Rolls?", rolls) or not continue_point(frame):
-        return {"screen": "retry", "reason": "victory animation"} if victory else None
-    if (
-        re.sub("[^A-Z]", "", title) == "DEFEAT"
-        and read(frame, (96, 228, 223, 250)) == "You Survived"
-    ):
-        return {"screen": "defeat"}
+def battle_result(frame, layout=STANDARD):
+    dy = layout.center
+    rolls = read(frame, (80, 245 - dy, 239, 288 - dy))
+
+    def title(offset):
+        text = read(frame, (74, 158 - offset, 245, 199 - offset), 0).upper()
+        return re.sub("[^A-Z]", "", text)
+
+    banner = title(dy)
     # The outlined C is sometimes read as a G on a half-scale screenshot.
+    victory = banner.replace("G", "C") == "VICTORY"
+    if dy and not victory and rolls == "30 Rolls" and victory_crown(frame):
+        victory = title(dy - 4).replace("G", "C") == "VICTORY"
+    if not re.fullmatch(r"\d+ Rolls?", rolls) or not continue_point(frame, layout):
+        return {"screen": "retry", "reason": "victory animation"} if victory else None
+    if banner == "DEFEAT" and read(frame, (96, 228 - dy, 223, 250 - dy)) == "You Survived":
+        return {"screen": "defeat", "shifted": True} if dy else {"screen": "defeat"}
     if rolls == "30 Rolls" and victory:
-        return {"screen": "victory"}
+        return {"screen": "victory", "shifted": True} if dy else {"screen": "victory"}
     return None
 
 
@@ -772,11 +779,12 @@ def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
     result = reward(frame)
     if result:
         return result
-    outcome = battle_result(frame)
-    if crown and (not outcome or outcome["screen"] == "retry"):
-        outcome = battle_result(resample(frame)) or outcome
-    if outcome:
-        return outcome
+    for candidate in layout.candidates():
+        outcome = battle_result(frame, candidate)
+        if crown and (not outcome or outcome["screen"] == "retry"):
+            outcome = battle_result(resample(frame), candidate) or outcome
+        if outcome:
+            return outcome
     if power_next(frame):
         return {"screen": "power_next"}
     for candidate in layout.candidates():
