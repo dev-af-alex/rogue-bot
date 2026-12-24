@@ -71,10 +71,12 @@ class Run:
         release_rare=False,
         recorder=None,
         clock=time.monotonic,
+        device_lock=None,
     ):
         Options(mode=mode, level=level, runs=count, join=join, local_only=not allow_codex)
         self.clock = clock
         self.pause_wait = None
+        self.recover = None
         self.recorder = recorder or Recorder()
         self.folder = folder
         if mode == "fishing":
@@ -95,7 +97,8 @@ class Run:
         self.codex_snap = None
         self.codex_settings = Settings.load() if allow_codex else None
         with ExitStack() as stack:
-            stack.enter_context(closing(lock_phone(data_dir() / "phone.lock")))
+            if device_lock is None:
+                stack.enter_context(closing(lock_phone(data_dir() / "phone.lock")))
             folder.mkdir(parents=True, exist_ok=True)
             self.db = stack.enter_context(closing(journal.open_journal(folder / "run.db")))
             journal.bind_series(self.db, mode, level, count)
@@ -533,8 +536,16 @@ class Run:
         return claim_visible(frame)
 
     def play(self):
+        self.last_action = self.clock()
+        self.deadline = self.last_action + SECONDS_PER_ATTEMPT * (self.series.limit or 1)
         try:
-            self._play()
+            while True:
+                try:
+                    return self._play()
+                except (RuntimeError, subprocess.SubprocessError) as exc:
+                    if not self.recover or self.series.phase == "done":
+                        raise
+                    self.recover(self, exc)
         except Exception as exc:
             try:
                 self.recorder.flush()
@@ -543,9 +554,6 @@ class Run:
             raise
 
     def _play(self):
-        self.last_action = self.clock()
-        # Fishing has no fixed number of casts. Keep the time guard per catch.
-        deadline = self.last_action + SECONDS_PER_ATTEMPT * (self.series.limit or 1)
         stop = self.folder / "stop"
         pause = self.folder / "pause"
         while not stop.exists():
@@ -559,7 +567,7 @@ class Run:
                 elapsed = self.clock() - paused
                 self.recorder.reset()
                 self.last_action += elapsed
-                deadline += elapsed
+                self.deadline += elapsed
                 self.series.selected = False
                 self.retry_reason = self.partial_cards = self.uncertain_since = None
                 self.home_seen = None
@@ -568,7 +576,7 @@ class Run:
                 self.phone.before_input = None
                 continue
             now = self.clock()
-            if now >= deadline:
+            if now >= self.deadline:
                 raise RuntimeError(Message("time_limit"))
             if now - self.last_action >= MAX_IDLE_SECONDS:
                 raise RuntimeError(Message("idle", seconds=MAX_IDLE_SECONDS))
@@ -576,7 +584,7 @@ class Run:
             completed = self.series.completed
             self.step()
             if self.series.mode == "fishing" and self.series.completed > completed:
-                deadline = self.clock() + SECONDS_PER_ATTEMPT
+                self.deadline = self.clock() + SECONDS_PER_ATTEMPT
             if self.series.phase == "done" or stop.exists():
                 return
             if self.waiting is None or pause.exists():

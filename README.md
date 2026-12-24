@@ -79,9 +79,17 @@ bash tools/emulator.sh --prepare
 bash tools/emulator.sh
 ```
 
-For subsequent launches use [Rogue Panel Emulator](.run/Rogue%20Panel%20Emulator.run.xml) in IntelliJ IDEA or the second command. It starts the AVD without a window, opens the game after boot and serves the [emulator dashboard](http://127.0.0.1:8766) on a separate port. It pins `ANDROID_SERIAL=emulator-5554` and `ROGUE_CAPTURE=grpc`. After a cold boot it checks the foreground and retries opening the game once if Android returns to Home. Check the game through **Start stream** before starting a series. A running matching AVD is reused with its existing graphics settings and foreground app. The launcher never starts a series.
+For subsequent launches use [Rogue Panel Emulator](.run/Rogue%20Panel%20Emulator.run.xml) in IntelliJ IDEA or the second command. It serves the [emulator dashboard](http://127.0.0.1:8766) with `ANDROID_SERIAL=emulator-5554` and `ROGUE_CAPTURE=grpc`. Opening the dashboard leaves a powered-off AVD off.
 
-Use `bash tools/emulator.sh --avd-only` for the device alone. The AVD stays up when the dashboard exits. After stopping the series and closing the viewer, run `systemctl --user stop roguelegend37-avd` to shut it down. For software rendering on the next cold boot, run `ROGUE_GPU=swiftshader bash tools/emulator.sh` (no NVIDIA preparation needed). For CPU video encoding with GPU rendering, set `ROGUE_NVENC=0` when starting the panel.
+1. Choose **Adventure** and the number of runs. Check the total energy. **Without Codex** is on by default.
+2. Optionally select **Shut down the emulator after a successful series** under **Device**. This applies to one launch or resume. It requires a completed journal, including the final return to the menu. Defeats count as finished runs. Errors, manual stops and closing the browser leave the emulator available for inspection.
+3. Click **Start series**. The panel starts the headless AVD if needed, opens the game from Android Home and waits for a recognized screen. An existing game stays open. Use **Start emulator** to inspect the device before beginning a series, or **Open game** if another app is in front.
+4. Expand **Device** for the renderer, display size, connection recoveries and capture statistics. The rate counts frames received during the last second. Age is measured from the emulator timestamp. Checking diagnostics alone never starts a stream. Enable browser alerts here or during a run. Keep the tab open to receive them.
+5. For manual shutdown or restart, stop the series and close the stream. Power controls apply only to the matching `roguelegend37-avd` user service. Restart can lose unsaved progress.
+
+The managed panel allows two automatic recovery attempts per launch for transient capture or foreground failures during Adventure and Elite. It keeps the worker, journal, run count and original time budget. If the game closes to Android Home it tries to reopen it. The bot must recognize a compatible screen before proceeding. A menu in place of an unfinished run, an unknown input outcome or a changed device requires intervention. Check **Start stream** and the action log. Use **Resume previous series** only after restoring the correct game screen. Fishing gestures require manual recovery.
+
+For the device alone use `bash tools/emulator.sh --avd-only`. To stop it after closing the panel, run `systemctl --user stop roguelegend37-avd`. For software rendering on the next cold boot, run `ROGUE_GPU=swiftshader bash tools/emulator.sh` (no NVIDIA preparation needed). For CPU video encoding with GPU rendering, set `ROGUE_NVENC=0` when starting the panel.
 
 #### Manual setup on other Linux configurations
 
@@ -114,7 +122,7 @@ This control is available only in the gRPC viewer. If Android is showing a diffe
 
 ### Status and frame retention
 
-During a series the launch form gives way to progress, current activity and controls. Expand the action log to inspect individual decisions. After 15 seconds of little screen movement or no bot updates, it displays a warning and changes the tab title. For desktop alerts, click **Enable stall notifications**, grant browser permission and keep the tab open. Pausing disables alerts. Warnings alone never trigger taps or stop the series.
+During a series the launch form gives way to progress, current activity and controls. Expand the action log to inspect individual decisions. After 15 seconds of little screen movement or no bot updates, it displays a warning and changes the tab title. For desktop alerts, click **Enable alerts for stalls and errors**, grant browser permission and keep the tab open. Pausing disables alerts. Warnings alone never trigger taps or stop the series.
 
 Choose **Frame retention** under **Frame storage**. For a saved series, open **Resume settings**.
 
@@ -144,7 +152,7 @@ In `run.db`, `ocr_timing` records OCR requests (`calls`), cache hits (`hits`) an
 
 To join a run you started manually, select its mode, check **Run in progress** and click **Join run**. The current run counts toward the limit. A limit of 1 finishes just that run. A limit of 3 adds two more. In the CLI, use `--join` with a new directory. Earlier skills are unknown. The table marks the run as partial. It counts toward frame timings but is excluded from win, skill and duration summaries.
 
-To resume an interrupted series, reopen the same run on your phone. If the bot already logged its result, open the game menu. Click **Resume previous series**. The bot restores the mode, limit and skills from the log.
+To resume an interrupted series, reopen the same run on your device. If the bot already logged its result, open the game menu. Click **Resume previous series**. The bot restores the mode, limit and skills from the log.
 
 ## Run analytics
 

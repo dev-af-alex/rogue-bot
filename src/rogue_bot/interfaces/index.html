@@ -143,6 +143,7 @@
         <section class="panel" id="series">
           <div id="recovery" hidden>
             <p id="error" role="alert" hidden></p>
+            <small id="intervene" data-i18n="device.inspect" hidden></small>
             <details id="resumeOptions" hidden>
               <summary data-i18n="form.resume_options"></summary>
             </details>
@@ -215,7 +216,32 @@
           </form>
         </section>
         <section class="panel" id="viewer">
-          <div class="row">
+          <div id="devicePanel" hidden>
+            <details id="deviceDetails">
+              <summary>
+                <span data-i18n="device.title"></span>
+                <span id="deviceState" role="status" data-i18n="device.checking"></span>
+              </summary>
+              <small id="deviceIdentity"></small>
+              <small id="renderer"></small>
+              <small id="captureStats" hidden></small>
+              <small id="recovered" hidden></small>
+              <small id="viewerLock" data-i18n="device.viewing" hidden></small>
+              <small id="shutdownNote" data-i18n="device.shutdown" hidden></small>
+              <div id="alertSettings"></div>
+              <div id="powerActions" hidden>
+                <button id="restartDevice" type="button" data-i18n="device.restart"></button>
+                <button id="stopDevice" type="button" data-i18n="device.stop"></button>
+              </div>
+            </details>
+            <label id="shutdownField" class="checkbox" hidden>
+              <input type="checkbox" id="shutdown" />
+              <span data-i18n="device.shutdown"></span>
+            </label>
+            <small id="deviceError" role="alert" hidden></small>
+            <button type="button" id="startDevice" data-i18n="device.start" hidden></button>
+          </div>
+          <div class="row" id="viewHeader">
             <h2 id="viewTitle" data-i18n="video.watch"></h2>
             <small id="codec"></small>
           </div>

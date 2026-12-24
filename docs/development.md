@@ -28,6 +28,14 @@ The [protobuf schema](../src/rogue_bot/adapters/device/screenshot.proto) contain
 uv run --locked --with grpcio-tools==1.86.1 python -m grpc_tools.protoc -I src --python_out=src src/rogue_bot/adapters/device/screenshot.proto
 ```
 
+## Managed emulator sessions
+
+The Linux launcher opts the emulator dashboard into device management with `ROGUE_MANAGED_AVD=1`. Standard dashboard, CLI and portable sessions keep their own setup. [ManagedAVD](../src/rogue_bot/adapters/device/managed.py) binds ADB commands to the configured serial and AVD name, and checks the systemd user unit and process arguments before shutdown. The controller serializes power operations with series and viewer ownership. It holds the device lock from managed preflight through optional shutdown.
+
+`GET /device` returns the foreground state. `?details=true` adds renderer and frame diagnostics if available. The local-origin POST routes under `/device/` accept only `start`, `restart` and `stop`. These commands never start a series. `POST /start` and `POST /resume/{run_id}` accept an optional `shutdown=true` query parameter. Inspect `/state` for pending actions, failures and the recovery count.
+
+[Autonomy](../src/rogue_bot/application/autonomy.py) handles transient failures in the original worker. It checks pending journal inputs before reconnecting, retires a stale shared capture source and validates the new screen. The next step always takes a fresh frame. Never recreate the run from scratch on transport loss. Use `uv run --locked python -m unittest tests.test_autonomy tests.test_emulator_launcher tests.test_http` for synthetic recovery, cancellation and ownership checks.
+
 ## Dashboard localization
 
 Each [catalog](../src/rogue_bot/locales) is a UTF-8 TOML file named after its language code. To add a language, copy `en.toml`, translate the values, set `locale.name` to the language’s own name and restart. Keep keys and `{placeholders}` in sync. For plurals, provide the language’s `Intl.PluralRules` forms and an `other` fallback. The wheel and Portable builds include the directory.

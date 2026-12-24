@@ -2,14 +2,18 @@
 
 import subprocess
 import time
+from contextlib import closing
 from threading import Lock, Thread
 
+from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.storage.history import latest_folder, saved_options
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
+from rogue_bot.application.autonomy import Autonomy, PreparationCancelled
 from rogue_bot.application.session import Run, log_failure
+from rogue_bot.bootstrap.config import data_dir
 from rogue_bot.bootstrap.messages import Message, panel_error
 from rogue_bot.bootstrap.portable import is_portable, prepare_tools
 from rogue_bot.bootstrap.preflight import check_login, check_ocr
@@ -36,12 +40,14 @@ def check_phone(phone, level):
     raise RuntimeError(Message("entry_screen"))
 
 
-def create_run(folder, options, phone, recorder, *, resume):
+def create_run(folder, options, phone, recorder, *, resume, autonomy=None, device_lock=None):
     if options.mode == "fishing":
         if phone.mode not in ("scrcpy", "grpc", "grpc-rgb"):
             raise RuntimeError(Message("fishing_capture"))
         if not resume and not fishing.detect(phone.frame(), "initial"):
             raise RuntimeError(Message("fishing_entry"))
+    elif autonomy and not resume:
+        autonomy.prepare(phone, options.level, playing=options.join)
     elif not resume and not options.join:
         check_phone(phone, options.level)
     run = Run(
@@ -53,10 +59,14 @@ def create_run(folder, options, phone, recorder, *, resume):
         phone=phone,
         join=options.join and not resume,
         recorder=recorder,
+        **({"device_lock": device_lock} if device_lock else {}),
         **({"release_rare": True} if options.release_rare else {}),
     )
     try:
         if not resume or options.mode == "fishing":
+            return run
+        if autonomy:
+            autonomy.prepare(phone, options.level, playing=run.series.phase == "playing")
             return run
         menu = entry_screen(phone.frame(), options.level)
         if run.series.phase == "playing" and menu:
@@ -71,7 +81,7 @@ def create_run(folder, options, phone, recorder, *, resume):
 
 
 class Controller:
-    def __init__(self, root):
+    def __init__(self, root, *, device=None):
         self.root = root
         self.wizard = Wizard(root.parent) if is_portable() else None
         self.lock = Lock()
@@ -83,6 +93,42 @@ class Controller:
         self.recorder = None
         self.view = None
         self.parked = False
+        self.device = device
+        self.device_action = self.device_error = None
+        self.shutdown_after = False
+        self.recoveries = 0
+
+    def device_command(self, action):
+        with self.lock:
+            if not self.device or self.active or self.device_action or self.view:
+                raise SessionConflict(Message("avd_busy"))
+            self.device_action = action
+            self.device_error = None
+            self.thread = Thread(target=self._device_worker, args=(action,), daemon=True)
+            self.thread.start()
+
+    def _device_worker(self, action):
+        error = None
+        try:
+            with closing(lock_phone(data_dir() / "phone.lock")):
+                if action in ("stop", "restart"):
+                    self.device.shutdown()
+                if action in ("start", "restart"):
+                    self.device.ensure(lambda: False, explicit=True)
+        except RuntimeError as exc:
+            error = panel_error(exc)
+        except OSError, subprocess.SubprocessError:
+            error = Message("connection").payload()
+        finally:
+            with self.lock:
+                self.device_error = error
+                self.device_action = None
+
+    def _report(self, status, attempts):
+        with self.lock:
+            if self.status != "stopping":
+                self.status = status
+                self.recoveries = attempts
 
     def _pause_wait(self):
         # A pause file requests a handover. Only the worker can confirm it has
@@ -104,6 +150,8 @@ class Controller:
 
     def attach(self, view):
         with self.lock:
+            if self.device_action or self.status == "powering_off":
+                raise SessionConflict(Message("avd_busy"))
             self.view = view
 
     def detach(self, view):
@@ -136,14 +184,23 @@ class Controller:
 
     @property
     def active(self):
-        return self.status in {"checking", "running", "stopping"}
+        return self.status in {"checking", "running", "recovering", "powering_off", "stopping"}
 
     def start(
-        self, options, *, resume_id=None, local_only=True, frames=None, context_seconds=None
+        self,
+        options,
+        *,
+        resume_id=None,
+        local_only=True,
+        frames=None,
+        context_seconds=None,
+        shutdown=False,
     ):
         with self.lock:
             if self.manual:
                 raise SessionConflict(Message("manual_active"))
+            if self.device_action or (shutdown and not self.device):
+                raise SessionConflict(Message("avd_busy"))
             if self.active:
                 raise SessionConflict(Message("active"))
             if self.wizard:
@@ -173,6 +230,9 @@ class Controller:
                 encoding="utf-8",
             )
             self.folder = folder
+            self.shutdown_after = shutdown
+            self.recoveries = 0
+            self.device_error = None
             self.status = "checking"
             self.error = None
             self.options = options
@@ -185,16 +245,36 @@ class Controller:
             self.thread.start()
 
     def _worker(self, folder, options, *, resume=False):
-        run = phone = None
+        run = phone = device_lock = autonomy = None
         error = None
         try:
             check_components(options, portable=bool(self.wizard))
+            if self.device:
+                device_lock = lock_phone(data_dir() / "phone.lock")
+
+                def cancelled():
+                    return self.status == "stopping" or (
+                        not resume and (folder / "stop").exists()
+                    )
+
+                self.device.ensure(cancelled)
+                if cancelled():
+                    raise PreparationCancelled
+                autonomy = Autonomy(self.device, cancelled, self._report)
             phone = Phone()
             with self.lock:
                 if self.status == "stopping":
                     return
             self.recorder = Recorder(options.frames, options.context_seconds)
-            run = create_run(folder, options, phone, self.recorder, resume=resume)
+            run = create_run(
+                folder,
+                options,
+                phone,
+                self.recorder,
+                resume=resume,
+                autonomy=autonomy,
+                device_lock=device_lock,
+            )
             with self.lock:
                 if self.status == "stopping":
                     return
@@ -203,8 +283,28 @@ class Controller:
                     for flag in ("stop", "pause"):
                         (folder / flag).unlink(missing_ok=True)
             run.pause_wait = self._pause_wait
+            if autonomy:
+                autonomy.cancelled = lambda: (folder / "stop").exists()
+                run.recover = autonomy.recover
             run.play()
+            if self.shutdown_after and run.series.phase == "done":
+                with self.lock:
+                    if self.status == "stopping" or self.manual:
+                        return
+                    self.status = "powering_off"
+                phone.close()
+                try:
+                    self.device.shutdown()
+                except RuntimeError as exc:
+                    self.device_error = panel_error(exc)
+                except OSError, subprocess.SubprocessError:
+                    self.device_error = Message("avd_shutdown").payload()
+        except PreparationCancelled:
+            with self.lock:
+                self.status = "stopping"
         except Exception as exc:
+            if self.status == "stopping":
+                return
             log_failure(folder, "play" if run else "startup", exc)
             if isinstance(exc, subprocess.SubprocessError):
                 error = Message("connection").payload()
@@ -219,6 +319,8 @@ class Controller:
                 run.close()
             if phone:
                 phone.close()
+            if device_lock:
+                device_lock.close()
             with self.lock:
                 if self.manual:
                     self.view.disable()
@@ -233,7 +335,7 @@ class Controller:
         with self.lock:
             if self.manual:
                 self.view.disable()
-            if self.active:
+            if self.active and self.status != "powering_off":
                 (self.folder / "stop").touch()
                 self.status = "stopping"
 
@@ -257,6 +359,12 @@ class Controller:
                     if self.recorder and self.status == "running"
                     else None,
                     status=self.status,
+                    managed=bool(self.device),
+                    viewing=self.view is not None,
+                    device_action=self.device_action,
+                    device_error=self.device_error,
+                    shutdown=self.shutdown_after,
+                    recoveries=self.recoveries,
                     error=self.error,
                     active=self.active,
                     manual=self.manual,

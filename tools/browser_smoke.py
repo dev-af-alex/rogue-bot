@@ -217,6 +217,62 @@ def check_manual(browser, url):
     page.close()
 
 
+def check_managed(browser, url):
+    page = browser.new_page(locale="ru-RU", viewport={"width": 1280, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    state = dict(status="idle", paused=False, active=False, history=[], managed=True)
+    device = {"state": "off", "owned": False}
+    starts = []
+    commands = []
+
+    def launch(route):
+        starts.append((route.request.url, route.request.post_data_json))
+        state.update(active=True, status="checking", options=starts[0][1], run="simulated")
+        route.fulfill(json={"ok": True})
+
+    def power(route):
+        commands.append(route.request.url.split("/")[-1])
+        device.update(
+            state="game", owned=True, renderer="Simulated GPU", capture={"fps": 22, "ms": 16}
+        )
+        route.fulfill(json={"ok": True})
+
+    page.route("**/state", lambda route: route.fulfill(json=state))
+    page.route("**/device?details=*", lambda route: route.fulfill(json=device))
+    page.route("**/device/*", power)
+    page.route(url + "/start*", launch)
+    page.goto(url)
+    expect(page.locator("#deviceState")).to_have_text("Выключено")
+    expect(page.locator("#watch")).to_be_hidden()
+    expect(page.locator("#shutdown")).not_to_be_checked()
+    with page.expect_response("**/device/start"):
+        page.locator("#startDevice").click()
+    expect(page.locator("#deviceState")).to_have_text("Игра открыта")
+    assert commands == ["start"]
+    page.locator("#deviceDetails summary").click()
+    expect(page.locator("#renderer")).to_contain_text("Simulated GPU")
+    expect(page.locator("#captureStats")).to_contain_text("22")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.locator("#stopDevice").click()
+    assert commands == ["start"]
+    page.locator("#shutdown").check()
+    page.locator("#start").click()
+    expect(page.locator("#powerActions")).to_be_hidden()
+    expect(page.locator("#monitor")).to_be_visible()
+    assert starts[0][0].endswith("/start?shutdown=true")
+    state.update(status="recovering", recoveries=1)
+    expect(page.locator("#activity")).to_contain_text("1 из 2")
+    expect(page.locator("#pause")).to_be_disabled()
+    state.update(status="error", active=False, error={"key": "errors.resume_run"})
+    expect(page.locator("#intervene")).to_be_visible()
+    expect(page.locator("#shutdown")).not_to_be_checked()
+    page.set_viewport_size({"width": 360, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not errors, errors
+    page.close()
+
+
 def check_panel(browser, url, control):
     page = browser.new_page(locale="ru-RU")
     mock_video(page)
@@ -321,6 +377,7 @@ def smoke():
                 check_language_fallback(browser, url)
                 check_panel(browser, url, control)
                 check_manual(browser, url)
+                check_managed(browser, url)
                 check_translated_data(browser, url)
                 phone.tap.assert_not_called()
                 browser.close()

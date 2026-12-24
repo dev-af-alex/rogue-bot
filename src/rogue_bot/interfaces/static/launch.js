@@ -1,7 +1,7 @@
 import { $, bind, t } from './i18n.js';
 
 let modes, command, saved, configuredRun;
-let active = false;
+let active = false, managed = false;
 let choice = 'elite';
 
 function selectMode(id) {
@@ -13,7 +13,8 @@ function selectMode(id) {
   $('join').disabled = $('localOnly').disabled = active || fishing;
   $('privacy').hidden = fishing;
   $('releaseRareField').hidden = !fishing;
-  $('formHint').hidden = $('runFields').hidden = $('totalRow').hidden = fishing;
+  $('formHint').hidden = fishing || managed;
+  $('runFields').hidden = $('totalRow').hidden = fishing;
   $('runs').disabled = active || fishing;
   choice = id;
   for (const node of $('choices').children)
@@ -31,7 +32,7 @@ function renderPrice() {
     ? t('form.energy', { value: price * (count - Number(join)) })
     : '—';
   bind('start', join ? 'controls.join' : 'controls.start');
-  bind('help', fishing ? 'form.fishing_help' : join ? 'form.join_help' : 'form.help');
+  bind('help', fishing ? 'form.fishing_help' : join ? 'form.join_help' : managed ? 'device.auto' : 'form.help');
   bind('route', 'form.' + choice, { level: $('level').value || '…', energy: price });
 }
 function drawOptions() {
@@ -69,6 +70,7 @@ function showLaunchForm(newSeries) {
   if ($('preferences').parentElement !== target) {
     target.append($('preferences'));
     $('localOnly').checked = true;
+    $('shutdown').checked = false;
     $('resumeOptions').open = $('advanced').open = false;
     if (saved) {
       $('frames').value = saved.frames;
@@ -83,6 +85,11 @@ function showLaunchForm(newSeries) {
 
 export function renderLaunch(s) {
   const wasActive = active;
+  if (managed !== !!s.managed) {
+    managed = !!s.managed;
+    $('formHint').hidden = managed || choice === 'fishing';
+    renderPrice();
+  }
   active = s.active;
   saved = active ? null : s.saved;
   showLaunchForm(!!saved && $('newSeries').getAttribute('aria-expanded') === 'true');
@@ -119,7 +126,7 @@ export function renderLaunch(s) {
           '&frames=' +
           $('frames').value +
           '&context_seconds=' +
-          contextSeconds(),
+          contextSeconds() + (managed && $('shutdown').checked ? '&shutdown=true' : ''),
       );
     };
   }
@@ -129,7 +136,7 @@ export function renderLaunch(s) {
     $('level').value = s.options.level;
     selectMode(s.options.mode);
   }
-  $('start').disabled = $('resume').disabled = !!s.manual;
+  $('start').disabled = $('resume').disabled = !!s.manual || !!s.device_action;
   for (const item of document.querySelectorAll('.choice,#runs,#level')) item.disabled = active;
   if (choice === 'fishing') $('runs').disabled = true;
   if ($('levelField').hidden) $('level').disabled = true;
@@ -145,7 +152,7 @@ function contextSeconds() {
 $('setup').onsubmit = (e) => {
   e.preventDefault();
   if (!active && !$('setup').hidden)
-    command('/start', {
+    command(managed && $('shutdown').checked ? '/start?shutdown=true' : '/start', {
       mode: choice,
       release_rare: choice === 'fishing' && $('releaseRare').checked,
       frames: $('frames').value,

@@ -27,7 +27,7 @@ export function renderManual(snapshot) {
   if (!ready) drag = null;
   $('codec').textContent = visible ? state.encoder || '' : '';
   $('manual').hidden = !visible;
-  $('manual').disabled = !!pending || ['checking', 'stopping'].includes(state.status);
+  $('manual').disabled = !!pending || ['checking', 'recovering', 'powering_off', 'stopping'].includes(state.status);
   $('manual').setAttribute('aria-pressed', String(!!enabled));
   bind('manual', enabled ? 'video.release' : 'video.manual');
   bind('viewTitle', enabled ? 'video.manual_title' : visible ? 'video.read_only' : 'video.watch');

@@ -1,0 +1,275 @@
+import subprocess
+import unittest
+from unittest.mock import Mock, patch
+
+from rogue_bot.adapters.device import managed
+from rogue_bot.adapters.storage import journal
+from rogue_bot.application.autonomy import Autonomy
+from rogue_bot.application.controller import Controller, SessionConflict
+from rogue_bot.bootstrap.config import Options
+from rogue_bot.bootstrap.messages import Message
+from tests.support import make_session
+
+
+class RecoveryTest(unittest.TestCase):
+    def setUp(self):
+        self.run_bot = run = make_session(self)
+        self.device = Mock()
+        self.report = Mock()
+        self.automation = Autonomy(self.device, lambda: False, self.report)
+        run.recover = self.automation.recover
+        run.phone.source = None
+        run.phone.serial = managed.SERIAL
+        run.phone.mode = "grpc"
+        self.menu = self.enterContext(
+            patch(
+                "rogue_bot.application.autonomy.entry_screen", return_value={"screen": "home"}
+            )
+        )
+
+    def test_disconnect_rechecks_state_in_same_run(self):
+        run = self.run_bot
+        run.series.phase = "playing"
+        run.owned.add("Test")
+        self.menu.return_value = None
+
+        def step():
+            if not self.automation.attempts:
+                raise RuntimeError(Message("grpc_error", error="UNAVAILABLE"))
+            run.series.phase = "done"
+
+        with (
+            patch.object(run, "step", side_effect=step),
+            patch("rogue_bot.application.autonomy.local", return_value={"screen": "skills"}),
+        ):
+            run.play()
+        self.device.ensure.assert_called_once()
+        run.phone.close.assert_called_once()
+        self.assertEqual(run.owned, {"Test"})
+        self.assertEqual(run.db.execute("SELECT COUNT(*) FROM launches").fetchone()[0], 1)
+        run.phone.tap.assert_not_called()
+
+    def test_never_retry_uncertain_input(self):
+        run = self.run_bot
+        journal.begin_input(run.db, "start", "home")
+        with (
+            patch.object(run, "step", side_effect=subprocess.TimeoutExpired("adb", 3)),
+            self.assertRaises(RuntimeError) as error,
+        ):
+            run.play()
+        self.assertEqual(error.exception.args[0].key, "input_unknown")
+        self.device.ensure.assert_not_called()
+
+    def test_never_start_again_after_return_to_menu(self):
+        run = self.run_bot
+        run.series.phase = "playing"
+        with self.assertRaises(RuntimeError) as error:
+            run.recover(run, RuntimeError(Message("foreground")))
+        self.assertEqual(error.exception.args[0].key, "resume_run")
+        run.phone.tap.assert_not_called()
+
+    def test_bounded_and_only_for_transport_errors(self):
+        run = self.run_bot
+        for reason in [
+            Message("no_transition", action="home"),
+            Message("grpc_error", error="UNAUTHENTICATED"),
+            Message("elite_cost"),
+        ]:
+            with self.assertRaises(RuntimeError):
+                run.recover(run, RuntimeError(reason))
+        self.device.ensure.assert_not_called()
+        with (
+            patch.object(run, "step", side_effect=RuntimeError(Message("no_frame"))),
+            self.assertRaises(RuntimeError),
+        ):
+            run.play()
+        self.assertEqual(self.device.ensure.call_count, 2)
+
+    def test_start_then_shutdown_only_after_done(self):
+        run = self.run_bot
+        controller = Controller(run.folder)
+        controller.device = self.device
+        controller.shutdown_after = True
+        with (
+            patch("rogue_bot.application.controller.lock_phone"),
+            patch("rogue_bot.application.controller.check_components"),
+            patch("rogue_bot.application.controller.Phone"),
+            patch("rogue_bot.application.controller.create_run", return_value=run),
+        ):
+            for phase in ["playing", "done"]:
+                run.series.phase = phase
+                with patch.object(run, "play"), patch.object(run, "close"):
+                    controller._worker(run.folder, Options(mode="adventure"))
+                self.assertEqual(self.device.shutdown.call_count, int(phase == "done"))
+        self.assertEqual(self.device.ensure.call_count, 2)
+
+    def test_block_power_during_series_or_view(self):
+        c = Controller(self.run_bot.folder)
+        c.device = self.device
+        c.status = "recovering"
+        with self.assertRaises(SessionConflict):
+            c.device_command("stop")
+        c.status = "idle"
+        c.view = Mock()
+        with self.assertRaises(SessionConflict):
+            c.device_command("restart")
+
+    def test_foreign_avd_never_receives_commands(self):
+        avd = managed.ManagedAVD()
+        with (
+            patch.object(avd, "inspect", return_value="foreign"),
+            patch.object(avd, "adb") as adb,
+        ):
+            with self.assertRaises(RuntimeError):
+                avd.ensure(lambda: False)
+            with self.assertRaises(RuntimeError):
+                avd.shutdown()
+            adb.assert_not_called()
+
+    def test_disconnect_during_shutdown_requires_confirmation(self):
+        avd = managed.ManagedAVD()
+        with (
+            patch.object(avd, "snapshot", return_value={"owned": True}),
+            patch.object(
+                avd, "adb", side_effect=subprocess.CalledProcessError(1, "adb")
+            ) as adb,
+            patch("rogue_bot.adapters.device.managed.unit_pid", return_value=0),
+            patch.object(
+                avd, "inspect", side_effect=[subprocess.CalledProcessError(1, "adb"), "off"]
+            ),
+            patch("rogue_bot.adapters.device.managed.time.sleep"),
+        ):
+            avd.shutdown()
+            adb.assert_called_once_with("emu", "kill")
+
+    def test_stop_during_boot_never_creates_a_game_session(self):
+        controller = Controller(self.run_bot.folder)
+        controller.device = self.device
+        controller.folder = self.run_bot.folder
+        controller.status = "checking"
+        self.device.ensure.side_effect = lambda cancelled: controller.stop()
+        with (
+            patch("rogue_bot.application.controller.lock_phone") as lock,
+            patch("rogue_bot.application.controller.check_components"),
+            patch("rogue_bot.application.controller.Phone") as phone,
+        ):
+            controller._worker(controller.folder, Options(mode="adventure"))
+            phone.assert_not_called()
+            lock.return_value.close.assert_called_once()
+        self.assertEqual(controller.status, "stopped")
+        self.device.shutdown.assert_not_called()
+
+    def test_cancellation_during_readiness_must_not_record_join(self):
+        from rogue_bot.application.controller import create_run
+
+        run = self.run_bot
+        self.automation.cancelled = lambda: True
+        with patch("rogue_bot.application.controller.Run") as factory:
+            with self.assertRaises(RuntimeError):
+                create_run(
+                    run.folder,
+                    Options(mode="adventure", join=True),
+                    run.phone,
+                    run.recorder,
+                    resume=False,
+                    autonomy=self.automation,
+                )
+            factory.assert_not_called()
+        run.phone.frame.assert_not_called()
+
+    def test_new_reader_survives_old_viewer_disconnecting(self):
+        from rogue_bot.adapters.device import capture
+
+        with patch.object(capture, "Thread") as thread, patch.object(capture, "_source", None):
+            thread.return_value.ident = 1
+            old = capture.acquire(managed.SERIAL, mode="grpc")
+            viewer = capture.acquire(managed.SERIAL, mode="grpc")
+            old.frames.publish(None, 1)
+            capture.retire(old)
+            self.assertFalse(old.running)
+            self.assertIsNone(old.frames.latest)
+            capture.release(old)
+            current = capture.acquire(managed.SERIAL, mode="grpc")
+            capture.release(viewer)
+            self.assertIs(capture._source, current)
+            self.assertTrue(current.running)
+            capture.release(current)
+
+    def test_diagnostics_do_not_start_capture_and_reset_on_reconnect(self):
+        from rogue_bot.adapters.device import capture
+
+        with patch.object(capture, "_source", None):
+            self.assertIsNone(capture.diagnostics(managed.SERIAL))
+        source = capture.Source(managed.SERIAL, "grpc")
+        with (
+            patch.object(capture, "_source", source),
+            patch.object(capture.time, "monotonic", return_value=3),
+        ):
+            for ts in [1.1, 2.1, 2.975]:
+                source.frames.publish(None, ts)
+            self.assertEqual(capture.diagnostics(managed.SERIAL), dict(fps=2, ms=25))
+            source.frames.reset()
+            self.assertIsNone(capture.diagnostics(managed.SERIAL))
+
+
+class LifecycleTest(unittest.TestCase):
+    def setUp(self):
+        self.avd = managed.ManagedAVD()
+        self.adb = self.enterContext(patch.object(self.avd, "adb"))
+        self.sleep = self.enterContext(patch.object(managed.time, "sleep"))
+        self.boot = self.enterContext(patch.object(self.avd, "boot"))
+
+    def test_wait_for_android_without_sending_to_offline_device(self):
+        with (
+            patch.object(
+                managed,
+                "output",
+                return_value="List of devices attached\nemulator-5554\toffline",
+            ),
+            patch.object(managed, "unit_pid", return_value=31),
+        ):
+            self.assertEqual(self.avd.inspect(), "booting")
+        self.adb.assert_not_called()
+
+    def test_boot_only_once_after_disconnected_process_finishes(self):
+        with patch.object(self.avd, "inspect", side_effect=["booting", "off", "game"]):
+            self.avd.ensure(lambda: False)
+        self.boot.assert_called_once()
+        self.adb.assert_not_called()
+
+    def test_reopen_only_from_android_home(self):
+        with patch.object(self.avd, "inspect", side_effect=["home", "home", "game"]):
+            self.avd.ensure(lambda: False)
+        self.assertIn("am", self.adb.call_args.args)
+        self.assertNotIn("input", self.adb.call_args.args)
+        self.adb.reset_mock()
+        with (
+            patch.object(self.avd, "inspect", return_value="other"),
+            self.assertRaises(RuntimeError),
+        ):
+            self.avd.ensure(lambda: False)
+        self.adb.assert_not_called()
+
+    def test_no_shutdown_of_unmanaged_device(self):
+        with (
+            patch.object(self.avd, "inspect", return_value="game"),
+            patch.object(managed, "unit_pid", return_value=0),
+            self.assertRaises(RuntimeError),
+        ):
+            self.avd.shutdown()
+        self.adb.assert_not_called()
+
+    def test_wait_for_service_unload_before_reusing_name(self):
+        avd = managed.ManagedAVD()
+        with (
+            patch.object(
+                managed, "output", side_effect=["loaded", "loaded", "not-found"]
+            ) as state,
+            patch.object(managed.subprocess, "Popen") as start,
+        ):
+            process = start.return_value.__enter__.return_value
+            process.poll.return_value = 0
+            process.returncode = 0
+            avd.boot(lambda: False)
+            self.assertEqual(state.call_count, 3)
+            start.assert_called_once()

@@ -50,6 +50,17 @@ case "$mode" in
     swiftshader) ;;
     *) echo "Use ROGUE_GPU=host or swiftshader" >&2; exit 1 ;;
 esac
+if [[ ${1:-} != --avd-only ]]; then
+    unset VK_ICD_FILENAMES VK_DRIVER_FILES
+    if [[ $# == 0 ]] && systemctl --user is-active --quiet rogue-panel-grpc; then
+        echo "Using the running emulator panel at http://127.0.0.1:8766"
+        unset LD_LIBRARY_PATH
+        exec xdg-open http://127.0.0.1:8766
+    fi
+    export ROGUE_MANAGED_AVD=1
+    exec uv run --locked rogue-panel --port 8766 "$@"
+fi
+
 selected_avd() {
     adb -s "$ANDROID_SERIAL" emu avd name 2>/dev/null | sed -n '1{s/\r$//;p;}'
 }
@@ -91,11 +102,3 @@ else
     fi
 fi
 adb -s "$ANDROID_SERIAL" shell 'dumpsys SurfaceFlinger | grep "GLES:"'
-if [[ ${1:-} == --avd-only ]]; then exit 0; fi
-unset VK_ICD_FILENAMES VK_DRIVER_FILES
-if [[ $# == 0 ]] && systemctl --user is-active --quiet rogue-panel-grpc; then
-    echo "Using the running emulator panel at http://127.0.0.1:8766"
-    unset LD_LIBRARY_PATH
-    exec xdg-open http://127.0.0.1:8766
-fi
-exec uv run --locked rogue-panel --port 8766 "$@"

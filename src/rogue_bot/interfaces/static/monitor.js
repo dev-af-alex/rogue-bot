@@ -39,19 +39,24 @@ function progress(s) {
     bind('stall', 'status.' + warning, {
       seconds: warning === 'static' ? activity.unchanged : activity.silence,
     });
-  bind('title', warning ? 'page.warning' : 'page.title');
+  const error = s.error || s.device_error;
+  const alert = error ? s.run + error.key : warning;
+  bind('title', alert ? 'page.warning' : 'page.title');
   if (
-    warning &&
-    !notified &&
+    alert &&
+    notified !== alert &&
     !$('notify').hidden &&
     Notification.permission === 'granted' &&
     localStorage.stallAlerts === 'on'
   ) {
     try {
-      new Notification('Rogue Bot', { body: $('stall').textContent, tag: 'rogue-stall' });
+      new Notification('Rogue Bot', {
+        body: error ? t(error.key, error.params) : $('stall').textContent,
+        tag: 'rogue-stall',
+      });
     } catch {}
   }
-  notified = !!warning;
+  notified = alert;
 }
 
 export function initMonitor(command) {
@@ -84,9 +89,13 @@ export function renderMonitor(s, modes) {
     drawProgress(s);
   }
   progress(s);
+  if (s.status === 'recovering' || (s.managed && s.status === 'checking')) {
+    $('activity').hidden = false;
+    bind('activity', s.status === 'checking' ? 'device.ready' : 'device.retry', { count: s.recoveries });
+  } else delete $('activity').dataset.i18n;
   $('pause').disabled = s.status !== 'running';
   bind('pause', paused ? 'controls.continue' : 'controls.pause');
-  $('stop').disabled = s.status === 'stopping';
+  $('stop').disabled = ['stopping', 'powering_off'].includes(s.status);
   const status = paused && s.status === 'running' ? 'paused' : s.status;
   bind('status', 'status.' + status);
   $('status').dataset.status = status;

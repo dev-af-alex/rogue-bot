@@ -1,6 +1,7 @@
 import { $, bind, initLanguage, showError } from './i18n.js';
 import { initLaunch, renderLaunch } from './launch.js';
 import { initMonitor, renderMonitor } from './monitor.js';
+import { initDevice, renderDevice } from './device.js';
 import { renderHistory } from './history.js';
 import { renderManual } from './manual.js';
 import { loadAnalytics } from './analytics.js';
@@ -17,6 +18,7 @@ function render(s) {
   renderManual(s);
   renderLaunch(s);
   renderMonitor(s, modes);
+  renderDevice(s);
   $('recovery').hidden = !s.error && $('resume').hidden;
   showError('error', s.error);
   renderHistory(s, modes);
@@ -61,7 +63,10 @@ async function command(url, payload) {
     showError('error', error);
     return;
   }
-  if (url === '/start' || url.startsWith('/resume/')) $('localOnly').checked = true;
+  if (url.startsWith('/start') || url.startsWith('/resume/')) {
+    $('localOnly').checked = true;
+    $('shutdown').checked = false;
+  }
   await refresh();
 }
 function reports(show) {
@@ -94,6 +99,7 @@ async function init() {
   modes = catalog;
   initLaunch(catalog, config, command);
   initMonitor(command);
+  initDevice(command);
   initSetup(refresh);
 }
 init().catch((error) => {

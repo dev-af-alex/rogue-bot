@@ -5,12 +5,14 @@ import subprocess
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from rogue_bot.adapters.device import managed
 from rogue_bot.adapters.storage.history import latest_folder, recent, saved_options
 from rogue_bot.application.controller import Controller, SessionConflict
 from rogue_bot.application.manual import Gesture
@@ -71,6 +73,24 @@ def state(request: Request):
     return data
 
 
+@router.get("/device")
+def device_status(request: Request, details: bool = False):
+    device = request.app.state.control.device
+    if not device:
+        raise HTTPException(404)
+    try:
+        return device.snapshot(details)
+    except OSError, subprocess.SubprocessError, RuntimeError, ValueError:
+        return {"state": "unavailable", "owned": False}
+
+
+@router.post("/device/{action}")
+def device_command(action: Literal["start", "stop", "restart"], request: Request):
+    validate_origin(request)
+    request.app.state.control.device_command(action)
+    return {"ok": True}
+
+
 @router.post("/live")
 async def video(request: Request):
     validate_origin(request)
@@ -103,9 +123,9 @@ def gesture(action: Gesture, request: Request, x_rogue_view: str = Header()):
 
 
 @router.post("/start")
-def start(options: Options, request: Request):
+def start(options: Options, request: Request, shutdown: bool = False):
     validate_origin(request)
-    request.app.state.control.start(options)
+    request.app.state.control.start(options, shutdown=shutdown)
     return {"ok": True}
 
 
@@ -113,6 +133,7 @@ def start(options: Options, request: Request):
 def resume(
     run_id: str,
     request: Request,
+    shutdown: bool = False,
     local_only: bool = True,
     frames: Retention | None = None,
     context_seconds: int | None = Query(None, ge=1, le=60),
@@ -121,6 +142,7 @@ def resume(
     request.app.state.control.start(
         None,
         resume_id=run_id,
+        shutdown=shutdown,
         local_only=local_only,
         frames=frames,
         context_seconds=context_seconds,
@@ -181,7 +203,7 @@ def panel_defaults():
 
 
 def create_app(controller=None):
-    control = controller or Controller(series_root())
+    control = controller or Controller(series_root(), device=managed.configured())
 
     @asynccontextmanager
     async def lifespan(app):

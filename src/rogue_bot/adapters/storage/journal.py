@@ -76,7 +76,7 @@ def bind_series(db, mode, level, count):
     limit = db.execute("SELECT requested FROM launches LIMIT 1").fetchone()
     if mode != "fishing" and limit and count != limit[0]:
         raise ValueError(Message("run_limit"))
-    if db.execute("SELECT 1 FROM inputs WHERE completed IS NULL").fetchone():
+    if input_pending(db):
         raise RuntimeError(Message("input_unknown"))
     db.execute("INSERT OR IGNORE INTO settings VALUES (1,?,?)", (mode, level))
 
@@ -96,6 +96,13 @@ def actions(db):
         "SELECT view,action FROM log WHERE action IS NOT NULL ORDER BY rowid"
     ):
         yield json.loads(raw), action
+
+
+def input_pending(db):
+    return (
+        db.execute("SELECT 1 FROM inputs WHERE completed IS NULL LIMIT 1").fetchone()
+        is not None
+    )
 
 
 def begin_input(db, frame, action):

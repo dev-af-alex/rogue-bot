@@ -40,6 +40,11 @@ def endpoint(serial):
         timeout=5,
     )
     name = result.splitlines()[0].strip() if result else ""
+    if os.getenv("ROGUE_MANAGED_AVD") == "1":
+        from rogue_bot.adapters.device.managed import AVD, SERIAL
+
+        if name != AVD or serial != SERIAL:
+            raise RuntimeError(Message("grpc_device"))
     matches = []
     for path in discovery_dir().glob("pid_*.ini"):
         try:

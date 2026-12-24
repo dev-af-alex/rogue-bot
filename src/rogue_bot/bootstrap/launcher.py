@@ -44,6 +44,7 @@ def launch():
             "panel.js",
             "launch.js",
             "monitor.js",
+            "device.js",
             "i18n.js",
             "analytics.js",
             "video.js",

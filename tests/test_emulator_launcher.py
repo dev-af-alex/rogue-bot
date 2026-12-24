@@ -60,3 +60,19 @@ esac
         self.assertEqual(self.launch("RogueLegend37").returncode, 0)
         self.assertNotEqual(self.launch("Other").returncode, 0)
         self.assertNotIn("am start", (self.sdk / "log").read_text())
+
+    def test_opening_panel_does_not_boot_the_avd(self):
+        self.tool("uv", 'echo "$ROGUE_MANAGED_AVD $ANDROID_SERIAL $ROGUE_CAPTURE $*"')
+        result = subprocess.run(
+            ["bash", "tools/emulator.sh", "--no-browser"],
+            env=dict(os.environ, ANDROID_HOME=str(self.sdk), ROGUE_GPU="swiftshader"),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        self.assertIn(
+            "1 emulator-5554 grpc run --locked rogue-panel --port 8766 --no-browser",
+            result.stdout,
+        )
+        self.assertFalse((self.sdk / "log").exists())

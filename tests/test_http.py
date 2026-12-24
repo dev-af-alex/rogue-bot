@@ -29,6 +29,7 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
             "/static/panel.js",
             "/static/launch.js",
             "/static/monitor.js",
+            "/static/device.js",
             "/static/i18n.js",
             "/static/video.js",
             "/static/manual.js",
@@ -88,3 +89,44 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
             "/gesture", headers=headers | {"origin": "http://localhost:8765"}, json=gesture
         )
         self.assertEqual(response.status_code, 422)
+
+    async def test_device_commands_require_dedicated_panel_and_origin(self):
+        headers = {"origin": "http://localhost:8765"}
+        self.assertEqual((await self.client.get("/device")).status_code, 404)
+        self.assertEqual(
+            (await self.client.post("/device/start", headers=headers)).status_code, 409
+        )
+        self.assertEqual(
+            (
+                await self.client.post(
+                    "/start?shutdown=true", json={"mode": "adventure"}, headers=headers
+                )
+            ).status_code,
+            409,
+        )
+        with patch.object(self.controller, "device") as device:
+            device.snapshot.return_value = {"state": "game", "owned": True}
+            self.assertEqual(
+                (await self.client.get("/device?details=true")).json()["state"], "game"
+            )
+            device.snapshot.assert_called_once_with(True)
+            for op in ("start", "restart", "stop"):
+                self.assertEqual((await self.client.post("/device/" + op)).status_code, 403)
+            self.assertEqual(
+                (await self.client.post("/device/wipe", headers=headers)).status_code, 422
+            )
+            with patch("rogue_bot.application.controller.Thread"):
+                self.assertEqual(
+                    (await self.client.post("/device/start", headers=headers)).status_code, 200
+                )
+                self.assertEqual(
+                    (await self.client.post("/device/stop", headers=headers)).status_code, 409
+                )
+                self.assertEqual(
+                    (
+                        await self.client.post(
+                            "/start", json={"mode": "adventure"}, headers=headers
+                        )
+                    ).status_code,
+                    409,
+                )

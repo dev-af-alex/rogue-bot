@@ -812,3 +812,51 @@ canvas.interactive { cursor: crosshair; touch-action: none; }
   #viewer.watching .videoControls { flex-wrap: wrap; }
   #viewer.watching #manual { flex-basis: 100%; order: 2; }
 }
+
+#devicePanel {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+}
+#deviceDetails summary {
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 15px;
+}
+#deviceState {
+  float: right;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--soft);
+}
+#deviceState[data-state='game'] { color: var(--mint); }
+#deviceState:is([data-state='other'], [data-state='foreign'], [data-state='unavailable']) {
+  color: var(--gold);
+}
+#devicePanel small, #intervene {
+  display: block;
+  margin-top: 9px;
+  overflow-wrap: anywhere;
+}
+#devicePanel small:empty { display: none; }
+#powerActions { display: flex; gap: 8px; }
+#devicePanel button { flex: 1; padding: 9px; margin-top: 12px; font-size: 14px; }
+#stopDevice, #deviceError { color: #ffa798; }
+#startDevice { width: 100%; }
+#shutdownField { margin-top: 12px; }
+#intervene { margin-bottom: 12px; }
+#viewer.offline > :not(#devicePanel) { display: none; }
+#viewer.offline #devicePanel { margin: 0; padding: 0; border: 0; }
+#viewer.watching #devicePanel:not([hidden]) { margin-bottom: 10px; padding-bottom: 10px; }
+#viewer.watching:has(#devicePanel:not([hidden])) .phone {
+  width: min(100%, max(170px, calc((100dvh - 402px) * 318 / 693)));
+}
+#viewer.watching:has(#devicePanel:not([hidden])):has(.interactive) .phone {
+  width: min(100%, max(170px, calc((100dvh - 444px) * 318 / 693)));
+}
+@media (max-width: 820px) {
+  #viewer.watching:has(#devicePanel:not([hidden])) .phone,
+  #viewer.watching:has(#devicePanel:not([hidden])):has(.interactive) .phone {
+    width: min(100%, max(178px, calc((100dvh - 294px) * 318 / 693)));
+  }
+}

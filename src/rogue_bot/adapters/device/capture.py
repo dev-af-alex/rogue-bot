@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass
 from queue import Full, Queue
 from threading import Condition, Lock, Thread
@@ -40,6 +41,7 @@ class FrameBuffer:
     def __init__(self):
         self.changed = Condition()
         self.latest = None
+        self.samples = deque(maxlen=240)
         self.sequence = 0
         self.generation = 0
         self.error = None
@@ -47,15 +49,27 @@ class FrameBuffer:
     def reset(self, error=None):
         with self.changed:
             self.latest = None
+            self.samples.clear()
             self.generation += 1
             self.error = error
             self.changed.notify_all()
 
     def publish(self, image, timestamp):
         with self.changed:
+            self.samples.append(timestamp)
             self.sequence += 1
             self.latest = VideoFrame(image, self.sequence, timestamp, self.generation)
             self.changed.notify_all()
+
+    def diagnostics(self):
+        with self.changed:
+            if not self.latest:
+                return None
+            now = time.monotonic()
+            return dict(
+                fps=sum(ts > now - 1 for ts in self.samples),
+                ms=max(0, round((now - self.latest.timestamp) * 1000)),
+            )
 
     def read(self, after, timeout=12):
         with self.changed:
@@ -210,6 +224,13 @@ _lock = Lock()
 _source = None
 
 
+def diagnostics(serial):
+    with _lock:
+        if _source and _source.serial == serial and _source.running:
+            return _source.frames.diagnostics()
+    return None
+
+
 def acquire(serial, viewer=None, *, mode="scrcpy"):
     global _source
     with _lock:
@@ -227,6 +248,15 @@ def acquire(serial, viewer=None, *, mode="scrcpy"):
         return source
 
 
+def retire(source):
+    global _source
+    with _lock:
+        if source is _source:
+            source.stop()
+            source.frames.reset(Message("stream_lost"))
+            _source = None
+
+
 def release(source, viewer=None):
     global _source
     with _lock:
@@ -236,6 +266,6 @@ def release(source, viewer=None):
             source.readers -= 1
             if not source.readers:
                 source.frames.reset()
-        if not source.readers and not source.viewer:
+        if not source.readers and not source.viewer and source is _source:
             source.stop()
             _source = None
