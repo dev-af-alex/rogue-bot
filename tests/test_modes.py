@@ -48,6 +48,18 @@ class AdventureEntryTest(unittest.TestCase):
             labels[143, 578, 165, 594] = "X5"
             labels[74, 179, 247, 205] = "100. Mystery"
             self.assertIsNone(entry.entry_screen(image, 82))
+            labels[74, 179, 247, 205] = "Longest survived: 30 rolls"
+            labels[74, 143, 247, 170] = "2-100. Atlantis XXV"
+            view = entry.entry_screen(image, 82)
+            self.assertIsNotNone(view)
+            self.assertEqual(view["map_name"], "Atlantis")
+            self.assertEqual(entry_action(view, series), ("home", (141, 573)))
+            self.assertFalse(verification.stale(image, view, None, series, None))
+            labels[143, 578, 165, 594] = "X15"
+            self.assertTrue(verification.stale(image, view, None, series, None))
+            labels[143, 578, 165, 594] = "X5"
+            labels[74, 143, 247, 170] = "Time Left: 11h 40m"
+            self.assertIsNone(entry.entry_screen(image, 82))
 
 
 class EliteFlowTest(unittest.TestCase):

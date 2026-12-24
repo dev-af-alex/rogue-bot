@@ -187,6 +187,10 @@ def home_title(frame):
         r"\d{1,3}\. [A-Za-z' ]+ [IVXLCDM]+", title
     ):
         return title
+    # In the seasonal layout the usual title row shows the roll record.
+    title = read(frame, (74, 143, 247, 170))
+    if re.fullmatch(r"\d{1,3}(?:-\d{1,3})?\. [A-Za-z' ]+ [IVXLCDM]+", title):
+        return title
     return None
 
 
