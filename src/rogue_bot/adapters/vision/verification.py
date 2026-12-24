@@ -30,10 +30,10 @@ def changed(a, b):
     return (np.max(diff, axis=2) > 55).mean() > 0.09
 
 
-def shop_progress(before, after, action):
+def shop_progress(before, after, action, shifted=False):
     # The balance is rounded above 1000. Compare the stock digit or product names.
     if action == "stat":
-        region = np.s_[420:450, 364:386]
+        region = np.s_[388:418, 364:386] if shifted else np.s_[420:450, 364:386]
     elif action == "refresh":
         region = np.s_[606:1140, 32:186]
     else:
@@ -91,6 +91,8 @@ def stale(latest, view, point, series, snapshot):
         from rogue_bot.adapters.vision.screens import power_next
 
         return not power_next(latest)
+    if screen == "shop" and view.get("shifted"):
+        return local(latest) != view
     if screen == "skills" and view.get("shifted"):
         return vision.quick_dialog(latest, None) != view
     if screen == "skills" and view.get("settled"):

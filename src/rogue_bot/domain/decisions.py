@@ -115,6 +115,8 @@ def target(view, action, skills):
         return miner.center(view["cell"])
     if action == "reroll" and view.get("shifted"):
         return 158, 587
+    if action == "stat" and view.get("shifted"):
+        return 178, 267
     if action in TAPS:
         return TAPS[action]
     if action in ("left", "right"):
@@ -123,7 +125,7 @@ def target(view, action, skills):
         return (103 if action == "left" else 215, 553)
     index = [skills.canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":
-        return 270, 355 + 89 * index
+        return 270, (339 if view.get("shifted") else 355) + 89 * index
     if view.get("shifted"):
         return 156, 291 + 83 * index
     raised = len(view["skills"]) == 4 or (len(view["skills"]) == 3 and view.get("settled"))

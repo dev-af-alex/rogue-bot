@@ -480,7 +480,7 @@ class Run:
             if (
                 old_action == action
                 and old_view == view
-                and not shop_progress(old_snap, self.snap, action)
+                and not shop_progress(old_snap, self.snap, action, view.get("shifted"))
             ):
                 self.record({"screen": "wait", "reason": "transition"})
                 return
@@ -498,7 +498,7 @@ class Run:
             if (
                 action == old_action
                 and old_view == view
-                and not shop_progress(old_snap, self.snap, action)
+                and not shop_progress(old_snap, self.snap, action, view.get("shifted"))
                 and not changed(self.snap, old_snap)
                 and not button_changed(self.snap, old_snap, point)
             ):

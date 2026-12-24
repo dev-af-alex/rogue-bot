@@ -205,6 +205,33 @@ class LocalRecognitionTest(unittest.TestCase):
         with patch("rogue_bot.adapters.vision.screens.read", return_value="x2 Rewards"):
             self.assertIsNone(vision.continue_point(frame))
 
+    def test_higher_shop_requires_silver_footer_and_unchanged_stock(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        vision.crop(frame, (168, 264, 174, 270))[:] = (242, 203, 152)
+        frame[336 * 4, 250 * 4] = (5, 200, 220)
+        labels = {
+            (40, 640, 123, 670): "Exit",
+            (150, 632, 238, 657): "Reroll",
+            (85, 291, 290, 312): "Fire Weapon",
+            (24, 36, 69, 57): "243",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertIsNotNone(view)
+            self.assertEqual(view["skills"], ["Fire Weapon", "", ""])
+            self.assertEqual(view["balance_label"], "243")
+            point = target(view, "Fire Weapon")
+            self.assertEqual(point, (270, 339))
+            self.assertFalse(stale(frame, view, point, Series(1), None))
+            labels[85, 291, 290, 312] = "Ice Weapon"
+            self.assertTrue(stale(frame, view, point, Series(1), None))
+            del labels[40, 640, 123, 670]
+            self.assertIsNone(vision.local(frame))
+
     def test_silver_shop_skips_board_ocr_and_retries_unreadable_stock(self):
         frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
         vision.crop(frame, (168, 280, 174, 286))[:] = (242, 203, 152)

@@ -18,9 +18,10 @@ def enabled(frame, x, y):
     return blue < 50 and green > 145 and red > 205
 
 
-def silver_shop_layout(frame):
+def silver_shop_layout(frame, offset=0):
     # Both SHOP and BLACK MARKET have the same silver tokens and bottom controls.
     for x, y in [(171, 283), (261, 360), (261, 445), (261, 535), (259, 284)]:
+        y -= offset
         icon = crop(frame, (x - 3, y - 3, x + 3, y + 3))
         b, g, r = cv2.split(icon)
         if ((b > 210) & (g > 155) & (r < 200)).mean() > 0.3:
@@ -31,9 +32,10 @@ def silver_shop_layout(frame):
     return False
 
 
-def shop(frame):
+def shop(frame, offset=0):
     names = []
     for y in (307, 397, 487):
+        y -= offset
         if not enabled(frame, 250, y + 45):
             names.append("")
             continue
@@ -49,12 +51,12 @@ def shop(frame):
             return None
         names.append(name)
     stat = ""
-    if enabled(frame, 156, 280):
-        label = read(frame, (143, 246, 213, 268))
+    if enabled(frame, 156, 280 - offset):
+        label = read(frame, (143, 246 - offset, 213, 268 - offset))
         stat = next((key for key in ("HP", "ATK", "DEF") if key in label), None)
         if not stat:
             # Exclude the green upgrade arrow and the sides of the stat tile.
-            short = read(frame, (152, 248, 194, 266))
+            short = read(frame, (152, 248 - offset, 194, 266 - offset))
             if short not in ("HP", "Max HP", "ATK", "DEF"):
                 return None
             stat = "HP" if short == "Max HP" else short
@@ -67,7 +69,8 @@ def shop(frame):
         "skills": names,
         "stat": stat,
         "refresh": can_refresh,
-        "balance_label": read(frame, (24, 71, 69, 92)),
+        "balance_label": read(frame, (24, 36, 69, 57) if offset else (24, 71, 69, 92)),
+        **({"shifted": True} if offset else {}),
     }
 
 
@@ -662,8 +665,9 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         return {"screen": "wait", "reason": "victory animation"}
     # A silver price icon and both footer labels identify the shop without
     # running OCR for unrelated map banners and minigames on every purchase.
-    if silver_shop_layout(frame):
-        return shop(frame) or shop(resample(frame))
+    for offset in (0, 16):
+        if silver_shop_layout(frame, offset):
+            return shop(frame, offset) or shop(resample(frame), offset)
     dialog = quick_dialog(frame, retry_owned)
     if dialog:
         return dialog
