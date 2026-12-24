@@ -259,6 +259,11 @@ class LifecycleTest(unittest.TestCase):
             self.avd.shutdown()
         self.adb.assert_not_called()
 
+    def test_cancellation_during_inspection_prevents_launch(self):
+        with patch.object(self.avd, "inspect", return_value="home") as inspect:
+            self.avd.ensure(lambda: inspect.called)
+        self.adb.assert_not_called()
+
     def test_wait_for_service_unload_before_reusing_name(self):
         avd = managed.ManagedAVD()
         with (

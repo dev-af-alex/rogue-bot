@@ -1,0 +1,122 @@
+"""Power control for a headless Android Emulator started by this panel."""
+
+import subprocess
+import time
+from pathlib import Path
+
+import psutil
+
+from rogue_bot.adapters.device.managed import AVD, GRPC_PORT, PORT, BaseAVD
+from rogue_bot.bootstrap.messages import Message
+from rogue_bot.bootstrap.portable import android_sdk
+
+PORTS = {PORT, PORT + 1, GRPC_PORT}
+
+
+def listeners():
+    return {
+        (conn.laddr.port, conn.pid)
+        for conn in psutil.net_connections(kind="tcp")
+        if conn.status == psutil.CONN_LISTEN and conn.laddr.port in PORTS
+    }
+
+
+class WindowsAVD(BaseAVD):
+    def __init__(self):
+        self.emulator = android_sdk() / "emulator" / "emulator.exe"
+        self.launcher = None
+        self.qemu = None
+
+    def running(self):
+        return self.launcher is not None and self.launcher.poll() is None
+
+    def disconnected(self, listed):
+        if self.running():
+            return "booting"
+        return "unavailable" if listed or listeners() else "off"
+
+    def owned(self):
+        # emulator.exe stays alive while its QEMU child owns all three ports.
+        # Do not adopt a process on a subsequent panel launch.
+        if not self.running():
+            return False
+        try:
+            sockets = listeners()
+            owners = {pid for _, pid in sockets}
+            if len(owners) != 1 or {port for port, _ in sockets} != PORTS:
+                return False
+            pid = owners.pop()
+            if not pid:
+                return False
+            child = psutil.Process(pid)
+            expected = (
+                self.emulator.parent / "qemu/windows-x86_64/qemu-system-x86_64-headless.exe"
+            )
+            if child.ppid() != self.launcher.pid or Path(child.exe()) != expected:
+                return False
+            args = child.cmdline()
+            for flag, value in (("-avd", AVD), ("-port", str(PORT)), ("-grpc", str(GRPC_PORT))):
+                if args.count(flag) != 1 or args[args.index(flag) + 1] != value:
+                    return False
+            if "-no-window" not in args or "-grpc-use-token" not in args:
+                return False
+            if not self.running() or not child.is_running():
+                return False
+            self.qemu = child
+            return True
+        except psutil.Error, OSError, IndexError:
+            return False
+
+    def stopped(self):
+        return (
+            not self.running()
+            and (self.qemu is None or not self.qemu.is_running())
+            and not listeners()
+        )
+
+    def boot(self, cancelled):
+        if cancelled():
+            return
+        if not self.emulator.is_file():
+            raise RuntimeError(Message("avd_sdk"))
+        if not self.stopped():
+            raise RuntimeError(Message("avd_busy"))
+        args = [
+            str(self.emulator),
+            "-avd",
+            AVD,
+            "-port",
+            str(PORT),
+            "-grpc",
+            str(GRPC_PORT),
+            "-grpc-use-token",
+            "-gpu",
+            "host",
+            "-no-snapshot",
+            "-no-audio",
+            "-no-metrics",
+            "-no-window",
+        ]
+        self.launcher = subprocess.Popen(
+            args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
+        deadline = time.monotonic() + 300
+        while not cancelled() and time.monotonic() < deadline:
+            if not self.running():
+                break
+            try:
+                state = self.inspect()
+            except subprocess.SubprocessError:
+                # ADB comes online before Android's window service is ready.
+                state = "booting"
+            if state == "foreign":
+                raise RuntimeError(Message("grpc_device"))
+            if state in {"home", "game", "other"} and self.owned():
+                return
+            time.sleep(0.5)
+        if not cancelled():
+            raise RuntimeError(Message("avd_boot"))

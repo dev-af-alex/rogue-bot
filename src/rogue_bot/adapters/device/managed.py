@@ -1,10 +1,11 @@
-"""Lifecycle of the dedicated Linux AVD. Never select a device implicitly."""
+"""Shared AVD lifecycle and Linux service. Never select a device implicitly."""
 
 import logging
 import os
 import subprocess
 import sys
 import time
+from abc import ABC, abstractmethod
 from pathlib import Path
 
 from rogue_bot.adapters.device import capture
@@ -13,7 +14,9 @@ from rogue_bot.bootstrap.config import defaults, install_dir
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
 
-SERIAL = "emulator-5554"
+PORT = 5554
+SERIAL = f"emulator-{PORT}"
+GRPC_PORT = 8554
 log = logging.getLogger(__name__)
 AVD = "RogueLegend37"
 UNIT = "roguelegend37-avd"
@@ -23,13 +26,15 @@ LAUNCHERS = ("com.google.android.apps.nexuslauncher/", "com.android.launcher3/")
 def configured():
     if os.getenv("ROGUE_MANAGED_AVD") != "1":
         return None
-    if not (
-        sys.platform == "linux"
-        and os.getenv("ANDROID_SERIAL") == SERIAL
-        and defaults().capture.startswith("grpc")
-    ):
+    if os.getenv("ANDROID_SERIAL") != SERIAL or not defaults().capture.startswith("grpc"):
         raise RuntimeError(Message("grpc_device"))
-    return ManagedAVD()
+    if sys.platform == "linux":
+        return ManagedAVD()
+    if sys.platform == "win32":
+        from rogue_bot.adapters.device.windows import WindowsAVD
+
+        return WindowsAVD()
+    raise RuntimeError(Message("grpc_device"))
 
 
 def output(*args, timeout=6):
@@ -49,26 +54,45 @@ def owns_process(pid):
         args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
         return (
             args[args.index(b"-avd") + 1] == AVD.encode()
-            and args[args.index(b"-port") + 1] == b"5554"
+            and args[args.index(b"-port") + 1] == str(PORT).encode()
             and b"-no-window" in args
         )
     except OSError, ValueError, IndexError:
         return False
 
 
-class ManagedAVD:
+class BaseAVD(ABC):
+    @abstractmethod
+    def disconnected(self, listed):
+        """Classify a missing or offline ADB serial."""
+
+    @abstractmethod
+    def owned(self):
+        """Verify the process before enabling power controls."""
+
+    @abstractmethod
+    def stopped(self):
+        """Confirm that the previous instance released its resources."""
+
+    @abstractmethod
+    def boot(self, cancelled):
+        """Start the dedicated AVD and wait for Android."""
+
     def adb(self, *args, timeout=6):
         return output(adb_executable() or "adb", "-s", SERIAL, *args, timeout=timeout)
 
     def inspect(self):
         devices = output(adb_executable() or "adb", "devices").splitlines()
         serial = next((row for row in devices if row.startswith(SERIAL + "\t")), None)
-        if not serial:
-            return "booting" if unit_pid() else "off"
-        if serial.split() != [SERIAL, "device"]:
-            return "booting" if unit_pid() else "unavailable"
-        if self.adb("emu", "avd", "name").partition("\n")[0] != AVD:
+        if not serial or serial.split() != [SERIAL, "device"]:
+            return self.disconnected(bool(serial))
+        name = self.adb("emu", "avd", "name").partition("\n")[0].strip()
+        if not name or name.startswith(("KO:", "error:")):
+            return "unavailable"
+        if name != AVD:
             return "foreign"
+        if self.adb("shell", "getprop", "sys.boot_completed") != "1":
+            return "booting"
         focus = self.adb("shell", "dumpsys window | grep mCurrentFocus")
         if GAME in focus:
             return "game"
@@ -80,46 +104,12 @@ class ManagedAVD:
 
     def snapshot(self, details=False):
         state = self.inspect()
-        info = dict(
-            state=state, owned=state in {"game", "home", "other"} and owns_process(unit_pid())
-        )
+        info = dict(state=state, owned=state in {"game", "home", "other"} and self.owned())
         if details and state in {"game", "home", "other"}:
             info["capture"] = capture.diagnostics(SERIAL)
             info["renderer"] = self.adb("shell", 'dumpsys SurfaceFlinger | grep "GLES:"')[:240]
             info["size"] = self.adb("shell", "wm", "size")[:80]
         return info
-
-    def boot(self, cancelled):
-        # A collected transient unit can retain its name after MainPID becomes 0.
-        deadline = time.monotonic() + 20
-        while (
-            output("systemctl", "--user", "show", UNIT, "-p", "LoadState", "--value")
-            != "not-found"
-        ):
-            if cancelled():
-                return
-            if time.monotonic() >= deadline:
-                raise RuntimeError(Message("avd_boot"))
-            time.sleep(0.35)
-        if cancelled():
-            return
-        with subprocess.Popen(
-            ["bash", str(install_dir() / "tools/emulator.sh"), "--avd-only"],
-        ) as process:
-            deadline = time.monotonic() + 300
-            try:
-                while process.poll() is None:
-                    if cancelled():
-                        return
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError(Message("avd_boot"))
-                    time.sleep(0.25)
-                if process.returncode:
-                    log.warning("AVD launcher exited with status %s", process.returncode)
-                    raise RuntimeError(Message("avd_boot"))
-            finally:
-                if process.poll() is None:
-                    process.terminate()
 
     def ensure(self, cancelled, *, explicit=False):
         booted = False
@@ -127,7 +117,7 @@ class ManagedAVD:
         launches = 0
         while not cancelled() and time.monotonic() < deadline:
             state = self.inspect()
-            if state == "game":
+            if cancelled() or state == "game":
                 return
             if state == "off" and not booted:
                 self.boot(cancelled)
@@ -165,7 +155,7 @@ class ManagedAVD:
             raise RuntimeError(Message("avd_boot"))
 
     def shutdown(self):
-        # Restrict power actions to our own service even if a manually started
+        # Restrict power actions to our own process even if a manually started
         # AVD has the same serial and name.
         if not self.snapshot()["owned"]:
             raise RuntimeError(Message("avd_unowned"))
@@ -178,9 +168,54 @@ class ManagedAVD:
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
             try:
-                if not unit_pid() and self.inspect() == "off":
+                if self.stopped() and self.inspect() == "off":
                     return
             except subprocess.SubprocessError:
                 pass
             time.sleep(0.25)
         raise RuntimeError(Message("avd_shutdown"))
+
+
+class ManagedAVD(BaseAVD):
+    def disconnected(self, listed):
+        if unit_pid():
+            return "booting"
+        return "unavailable" if listed else "off"
+
+    def owned(self):
+        return owns_process(unit_pid())
+
+    def stopped(self):
+        return not unit_pid()
+
+    def boot(self, cancelled):
+        # A collected transient unit can retain its name after MainPID becomes 0.
+        deadline = time.monotonic() + 20
+        while (
+            output("systemctl", "--user", "show", UNIT, "-p", "LoadState", "--value")
+            != "not-found"
+        ):
+            if cancelled():
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(Message("avd_boot"))
+            time.sleep(0.35)
+        if cancelled():
+            return
+        with subprocess.Popen(
+            ["bash", str(install_dir() / "tools/emulator.sh"), "--avd-only"],
+        ) as process:
+            deadline = time.monotonic() + 300
+            try:
+                while process.poll() is None:
+                    if cancelled():
+                        return
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(Message("avd_boot"))
+                    time.sleep(0.25)
+                if process.returncode:
+                    log.warning("AVD launcher exited with status %s", process.returncode)
+                    raise RuntimeError(Message("avd_boot"))
+            finally:
+                if process.poll() is None:
+                    process.terminate()

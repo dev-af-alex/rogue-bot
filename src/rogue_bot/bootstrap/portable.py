@@ -75,6 +75,10 @@ def android_dir():
     return data_dir() / "tools" / "android-37.0.3"
 
 
+def android_sdk():
+    return Path(os.getenv("ANDROID_HOME") or Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
+
+
 def adb_executable():
     bundled = android_dir() / "platform-tools/adb.exe"
     if is_portable() and verified(bundled, ADB_FILES["platform-tools/adb.exe"]):
@@ -82,6 +86,10 @@ def adb_executable():
     local = install_dir() / "platform-tools/adb.exe"
     if os.name == "nt" and local.is_file():
         return str(local)
+    if os.name == "nt" and os.getenv("ROGUE_MANAGED_AVD") == "1":
+        sdk_adb = android_sdk() / "platform-tools/adb.exe"
+        if sdk_adb.is_file():
+            return str(sdk_adb)
     return shutil.which("adb")
 
 
