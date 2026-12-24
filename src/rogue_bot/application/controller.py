@@ -102,10 +102,18 @@ class Controller:
         self.shutdown_after = False
         self.recoveries = 0
 
+    def _require_setup(self):
+        if self.wizard:
+            status = self.wizard.snapshot()
+            if status["busy"] or not status["ready"] or not status["completed"]:
+                raise SessionConflict(Message("finish_setup"))
+
     def device_command(self, action):
         with self.lock:
             if not self.device or self.active or self.device_action or self.view:
                 raise SessionConflict(Message("avd_busy"))
+            if action != "stop":
+                self._require_setup()
             self.device_action = action
             self.device_error = None
             self.thread = Thread(target=self._device_worker, args=(action,), daemon=True)
@@ -207,10 +215,7 @@ class Controller:
                 raise SessionConflict(Message("avd_busy"))
             if self.active:
                 raise SessionConflict(Message("active"))
-            if self.wizard:
-                status = self.wizard.snapshot()
-                if status["busy"] or not status["ready"] or not status["completed"]:
-                    raise SessionConflict(Message("finish_setup"))
+            self._require_setup()
             if resume_id is not None:
                 folder = self.folder or latest_folder(self.root)
                 if (

@@ -195,6 +195,19 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(error.exception.args[0].key, "resume_run")
         run.phone.tap.assert_not_called()
 
+    def test_blank_wait_does_not_confirm_a_playing_run(self):
+        self.menu.return_value = None
+        with (
+            patch("rogue_bot.application.autonomy.time.sleep"),
+            patch(
+                "rogue_bot.application.autonomy.local",
+                side_effect=[{"screen": "wait"}, {"screen": "home"}],
+            ),
+            self.assertRaises(RuntimeError) as error,
+        ):
+            self.automation.wait_screen(self.run_bot.phone, 82, playing=True)
+        self.assertEqual(error.exception.args[0].key, "resume_run")
+
     def test_bounded_and_only_for_transport_errors(self):
         run = self.run_bot
         for reason in [

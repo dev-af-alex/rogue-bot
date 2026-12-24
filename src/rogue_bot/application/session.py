@@ -116,6 +116,13 @@ class Run:
     def close(self):
         self.resources.close()
 
+    def reset_observation(self):
+        """Discard incomplete detections without forgetting the last confirmed input."""
+        self.series.selected = False
+        self.partial_cards = self.retry_reason = self.retry_since = self.uncertain_since = None
+        self.skill_offer = self.home_seen = self.codex_snap = None
+        self.recorder.reset()
+
     def restore(self):
         for view, action in journal.actions(self.db):
             self.apply(view, action)
@@ -565,14 +572,10 @@ class Run:
                     while pause.exists() and not stop.exists():
                         time.sleep(0.1)
                 elapsed = self.clock() - paused
-                self.recorder.reset()
+                self.reset_observation()
                 self.last_action += elapsed
                 self.deadline += elapsed
-                self.series.selected = False
-                self.retry_reason = self.partial_cards = self.uncertain_since = None
-                self.home_seen = None
-                self.skill_offer = None
-                self.previous = self.codex_snap = None
+                self.previous = None
                 self.phone.before_input = None
                 continue
             now = self.clock()

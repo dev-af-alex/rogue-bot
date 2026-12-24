@@ -207,6 +207,24 @@ class SetupTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 controller.wizard.finish()
 
+    def test_device_commands_require_setup_before_launch_but_allow_shutdown(self):
+        from unittest.mock import Mock
+
+        from rogue_bot.application.controller import Controller, SessionConflict
+
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch("rogue_bot.application.controller.is_portable", return_value=True),
+            patch("rogue_bot.application.controller.Thread") as thread,
+        ):
+            controller = Controller(Path(d) / "series", device=Mock())
+            for action in ("start", "restart"):
+                with self.assertRaises(SessionConflict):
+                    controller.device_command(action)
+            thread.assert_not_called()
+            controller.device_command("stop")
+            thread.assert_called_once()
+
     def test_only_same_origin_can_launch_login(self):
         from starlette.requests import Request
 

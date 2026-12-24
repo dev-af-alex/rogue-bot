@@ -52,11 +52,8 @@ class Autonomy:
                 view = local(frame)
                 if view and view["screen"] == "home":
                     raise RuntimeError(Message("resume_run"))
-                if (
-                    view
-                    and view["screen"] not in {"unknown", "popup"}
-                    and view.get("reason") not in {"loading", "intro"}
-                ):
+                # A blank frame can be classified as an unqualified wait.
+                if view and view["screen"] not in {"unknown", "popup", "wait", "retry"}:
                     return
             time.sleep(0.35)
         if not self.cancelled():
@@ -95,9 +92,5 @@ class Autonomy:
         self.reconnect(run.phone, run.series.level, run.series.phase == "playing", exc)
         if self.cancelled():
             return
-        run.series.selected = False
-        run.partial_cards = run.retry_reason = run.uncertain_since = None
-        run.skill_offer = run.home_seen = run.codex_snap = None
-        run.recorder.reset()
-        # Keep previous, owned, counters and the original deadline.
+        run.reset_observation()
         self.report("running", self.attempts)
