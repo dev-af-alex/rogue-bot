@@ -90,7 +90,7 @@ class SetupTests(unittest.TestCase):
     def test_requires_explicit_consent_to_download_adb(self):
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch("rogue_bot.bootstrap.portable.shutil.which", return_value=None),
+            patch.object(portable, "adb_executable", return_value=None),
             patch("rogue_bot.bootstrap.portable.download") as download,
             patch("rogue_bot.bootstrap.portable.data_dir", return_value=Path(folder)),
         ):

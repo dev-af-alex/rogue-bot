@@ -4,10 +4,11 @@ import logging
 import mmap
 import os
 import re
+import secrets
 import subprocess
 import tempfile
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 
 import cv2
@@ -79,19 +80,28 @@ class SharedMemoryError(Exception):
 
 @contextmanager
 def shared_buffer():
+    size = WIDTH * HEIGHT * 4
     try:
-        with tempfile.TemporaryDirectory(prefix="rogue-frames-") as directory:
-            path = Path(directory) / "rgba"
-            with path.open("w+b") as output:
-                output.truncate(WIDTH * HEIGHT * 4)
-                with mmap.mmap(output.fileno(), 0) as buffer:
-                    request = ImageFormat(
-                        format=ImageFormat.RGBA8888,
-                        transport=ImageTransport(
-                            channel=ImageTransport.MMAP, handle=path.as_uri()
-                        ),
-                    )
-                    yield request, buffer
+        with ExitStack() as stack:
+            if os.name == "nt":
+                # Android Emulator's SharedMemory_win32.cpp prefixes non-file handles.
+                handle = "rogue-" + secrets.token_hex(16)
+                mapping = mmap.mmap(-1, size, tagname="SHM_" + handle)
+            else:
+                directory = stack.enter_context(
+                    tempfile.TemporaryDirectory(prefix="rogue-frames-")
+                )
+                path = Path(directory) / "rgba"
+                output = stack.enter_context(path.open("w+b"))
+                output.truncate(size)
+                handle = path.as_uri()
+                mapping = mmap.mmap(output.fileno(), 0)
+            buffer = stack.enter_context(mapping)
+            request = ImageFormat(
+                format=ImageFormat.RGBA8888,
+                transport=ImageTransport(channel=ImageTransport.MMAP, handle=handle),
+            )
+            yield request, buffer
     except OSError as exc:
         raise SharedMemoryError from exc
 
@@ -114,6 +124,10 @@ def decode(message, buffer):
     if pixels != buffer[:]:
         raise SharedMemoryError
     rgba = np.frombuffer(pixels, np.uint8).reshape(HEIGHT, WIDTH, 4)
+    # Some Windows builds return valid metadata without writing to our mapping.
+    # A black display still has an alpha channel.
+    if not rgba.any():
+        raise SharedMemoryError
     return cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
 
 

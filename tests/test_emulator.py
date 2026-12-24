@@ -1,3 +1,5 @@
+import mmap
+import os
 import tempfile
 import time
 import unittest
@@ -12,6 +14,19 @@ from rogue_bot.adapters.device.screenshot_pb2 import Image, ImageFormat
 
 
 class EmulatorTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows named mappings")
+    def test_windows_emulator_can_write_to_shared_buffer(self):
+        size = emulator.WIDTH * emulator.HEIGHT * 4
+        with emulator.shared_buffer() as (request, buffer):
+            handle = request.transport.handle
+            self.assertFalse(handle.startswith("file:"))
+            with mmap.mmap(-1, size, tagname="SHM_" + handle) as producer:
+                producer[-4:] = b"rgba"
+                self.assertEqual(buffer[-4:], b"rgba")
+            with emulator.shared_buffer() as (other, _):
+                self.assertNotEqual(handle, other.transport.handle)
+        self.assertTrue(buffer.closed)
+
     def test_grpc_requires_fresh_frame_and_cancels_after_reset(self):
         with (
             patch("rogue_bot.adapters.device.phone.adb_executable", return_value="adb"),
@@ -86,6 +101,16 @@ class EmulatorTest(unittest.TestCase):
         buffer.__getitem__.side_effect = [b"first", b"second"]
         with self.assertRaises(emulator.SharedMemoryError):
             emulator.decode(image, buffer)
+
+    def test_unwritten_shared_memory_is_never_published(self):
+        image = Image(
+            format=ImageFormat(
+                width=emulator.WIDTH, height=emulator.HEIGHT, format=ImageFormat.RGBA8888
+            )
+        )
+        with emulator.shared_buffer() as (_, buffer):
+            with self.assertRaises(emulator.SharedMemoryError):
+                emulator.decode(image, buffer)
 
     def test_receive_checks_source_sequence_and_capture_time_and_cancels(self):
         for invalid in (
