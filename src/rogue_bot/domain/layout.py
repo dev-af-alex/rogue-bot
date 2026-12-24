@@ -13,6 +13,9 @@ class Layout:
     def candidates(self):
         return (self, STANDARD if self == HIGHER else HIGHER)
 
+    def dialog(self, x, y, right, bottom):
+        return x, y - self.center, right, bottom - self.center
+
 
 STANDARD = Layout()
 HIGHER = Layout(top=35, center=18, shop=16, skills=14)

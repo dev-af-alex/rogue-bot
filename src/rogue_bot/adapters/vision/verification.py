@@ -82,7 +82,7 @@ def stale(latest, view, point, series, snapshot):
     if screen == "spin":
         return vision.lucky_treasure(latest, layout_of(view)) != view
     if screen == "vendor":
-        return cursed_vendor(latest) != view
+        return cursed_vendor(latest, layout_of(view)) != view
     if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
         return vision.claim_reward(latest) != view
     if screen == "dismiss" and view.get("reason") == "open chest":

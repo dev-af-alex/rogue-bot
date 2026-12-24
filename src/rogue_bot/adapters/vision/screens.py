@@ -533,20 +533,27 @@ def choice_event(frame, title):
     return None
 
 
-def cursed_vendor(frame):
+def cursed_vendor(frame, layout=STANDARD):
     # The burgundy header is above both contracts. Read only the penalties.
-    b, g, r = frame[80 * 4, 38 * 4]
+    b, g, r = frame[(80 - layout.center) * 4, 38 * 4]
     if not (45 < b < 85 and g < 50 and 120 < r < 170):
         return None
-    if read(frame, (50, 65, 272, 95)) != "Cursed Vendor":
+    if read(frame, layout.dialog(50, 65, 272, 95)) != "Cursed Vendor":
         return None
-    if any(read(frame, box) != "Sign" for box in ((30, 641, 130, 670), (183, 641, 282, 670))):
+    if any(
+        read(frame, layout.dialog(*box)) != "Sign"
+        for box in ((30, 641, 130, 670), (183, 641, 282, 670))
+    ):
         return None
     curses = [
-        " ".join(read(frame, (x, 541, x + 136, 621), 0, multiline=True).split())
+        " ".join(read(frame, layout.dialog(x, 541, x + 136, 621), 0, multiline=True).split())
         for x in (12, 169)
     ]
-    return {"screen": "vendor", "curses": curses}
+    return {
+        "screen": "vendor",
+        "curses": curses,
+        **({"shifted": True} if layout.center else {}),
+    }
 
 
 def moving_on_board(frame):
@@ -711,9 +718,9 @@ def local(frame, *, prefer_shop=False, retry_owned=None, layout=STANDARD):
     cards = treasure_cards(frame)
     if cards:
         return cards
-    vendor = cursed_vendor(frame)
-    if vendor:
-        return vendor
+    for candidate in layout.candidates():
+        if vendor := cursed_vendor(frame, candidate):
+            return vendor
     if level_modifiers(frame):
         return {"screen": "modifiers"}
     # Loading can leave the previous result and its buttons visible but dim.

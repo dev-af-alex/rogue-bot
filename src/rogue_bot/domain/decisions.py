@@ -126,7 +126,7 @@ def target(view, action, skills):
         return x, y
     if action in ("left", "right"):
         if view["screen"] == "vendor":
-            return (80 if action == "left" else 237, 657)
+            return (80 if action == "left" else 237, 657 - layout.center)
         return (103 if action == "left" else 215, 553)
     index = [skills.canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":

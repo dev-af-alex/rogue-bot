@@ -793,6 +793,31 @@ class LocalRecognitionTest(unittest.TestCase):
         with patch("rogue_bot.adapters.vision.screens.read", side_effect=["", "-VICTORY!."]):
             self.assertEqual(vision.battle_result(None)["screen"], "retry")
 
+    def test_higher_vendor_checks_both_sign_buttons_and_curses(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        frame[62 * 4, 38 * 4] = (65, 20, 145)
+        labels = {
+            (50, 47, 272, 77): "Cursed Vendor",
+            (30, 623, 130, 652): "Sign",
+            (183, 623, 282, 652): "Sign",
+            (12, 523, 148, 603): "EXP gain is halved.",
+            (169, 523, 305, 603): "Lose HP.",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertIsNotNone(view)
+            run = Series(1, phase="playing")
+            self.assertEqual(plan(view, run, set(), frame), ("left", (80, 639)))
+            self.assertFalse(stale(frame, view, (80, 639), run, None))
+            labels[169, 523, 305, 603] = "Enemies act first."
+            self.assertTrue(stale(frame, view, (80, 639), run, None))
+            del labels[183, 623, 282, 652]
+            self.assertIsNone(vision.local(frame))
+
     def test_vendor_checks_both_contracts_again_before_tapping(self):
         run = make_session(self)
         run.phone = Mock()
