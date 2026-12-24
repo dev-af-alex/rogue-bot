@@ -32,7 +32,12 @@ TAPS = {
 def settled_offer(view, previous):
     cards = view.get("cards")
     if cards and cards == previous:
-        return {"screen": "skills", "skills": cards, "settled": True}
+        return {
+            "screen": "skills",
+            "skills": cards,
+            "settled": True,
+            **({"shifted": True} if view.get("shifted") else {}),
+        }
     return None
 
 
@@ -111,7 +116,7 @@ def decide(view, owned, skills, *, prefer_shop=False):
 
 def target(view, action, skills):
     if action == "forced_trash":
-        return 156, 305
+        return 156, 305 - layout_of(view).skills
     if action == "dig":
         return miner.center(view["cell"])
     layout = layout_of(view)

@@ -66,6 +66,32 @@ class GameSpeedTest(unittest.TestCase):
 
 
 class PowerUpTest(unittest.TestCase):
+    def test_higher_forced_trash_requires_empty_slots_and_two_matching_frames(self):
+        from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.application.context import EventContext
+
+        frame = np.full((2772, 1272, 3), 25, np.uint8)
+        frame[199 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
+        vision.crop(frame, (100, 289, 260, 315))[:] = 180
+        labels = {
+            (70, 183, 245, 218): "POWER UP!",
+            (89, 252, 285, 272): "Trash ;",
+            (89, 252, 200, 272): "Trash",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            event = EventContext()
+            partial = vision.local(frame)
+            self.assertEqual(partial.get("cards"), ["Trash"])
+            self.assertEqual(event.recheck(partial, lambda: 0)["screen"], "wait")
+            view = event.recheck(partial, lambda: 1)
+            series = Series(1, phase="playing")
+            self.assertEqual(plan(view, series, set(), frame), ("forced_trash", (156, 291)))
+            self.assertFalse(stale(frame, view, (156, 291), series, None))
+            vision.crop(frame, (100, 372, 260, 398))[:] = 180
+            self.assertTrue(stale(frame, view, (156, 291), series, None))
+
     def test_higher_skill_dialog_requires_fresh_matching_cards(self):
         from rogue_bot.adapters.vision.verification import stale
 

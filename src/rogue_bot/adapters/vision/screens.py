@@ -420,13 +420,11 @@ def skill_offer(frame, header, retry_owned=None, *, shifted=False):
             "reroll": reroll.lower().replace(" ", "") == "reroll(1)",
             **({"shifted": True} if shifted else {}),
         }
-    if shifted:
-        return {"screen": "settling"}
     # A missing OCR label is not evidence that the slot is empty.
-    brightness = [crop(frame, (100, y, 260, y + 26)).mean() for y in (303, 386, 469)]
+    brightness = [crop(frame, (100, y + 37, 260, y + 63)).mean() for y in rows]
     visible = [135 < value < 240 for value in brightness]
     count = sum(visible)
-    if "POWER" in header and retry_owned and all(visible):
+    if not shifted and "POWER" in header and retry_owned and all(visible):
         recovered = recover_power_up(names, retry_owned, frame)
         if recovered:
             return recovered
@@ -437,14 +435,19 @@ def skill_offer(frame, header, retry_owned=None, *, shifted=False):
         and not any(names[count:])
     ):
         if count == 1 and not any(names):
-            title = read(frame, (89, 266, 285, 286), 185, green=True)
+            y = rows[0]
+            title = read(frame, (89, y, 285, y + 20), 185, green=True)
             if title.strip(" )") == "Trash" or (
-                title.strip(" )|") == "Trash"
-                and read(frame, (89, 266, 200, 286), 185, green=True) == "Trash"
+                title.strip(" )|;") == "Trash"
+                and read(frame, (89, y, 200, y + 20), 185, green=True) == "Trash"
             ):
-                return {"screen": "settling", "cards": ["Trash"]}
+                names = ["Trash"]
         if all(names[:count]):
-            return {"screen": "settling", "cards": names[:count]}
+            return {
+                "screen": "settling",
+                "cards": names[:count],
+                **({"shifted": True} if shifted else {}),
+            }
     return {"screen": "settling"}
 
 

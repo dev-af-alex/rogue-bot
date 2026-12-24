@@ -45,6 +45,7 @@ class EventContext:
     retry_since: float | None = None
     uncertain_since: float | None = None
     partial_cards: list[str] | None = None
+    partial_layout: Layout = STANDARD
     skill_offer: tuple[dict, float] | None = None
     home_seen: float | None = None
 
@@ -54,6 +55,9 @@ class EventContext:
         if not view:
             reason = "unknown"
         elif view["screen"] == "settling":
+            if self.partial_layout != layout_of(view):
+                previous = None
+            self.partial_layout = layout_of(view)
             self.partial_cards = view.get("cards")
             offer = settled_offer(view, previous)
             if offer:
