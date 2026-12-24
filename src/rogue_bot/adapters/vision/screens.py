@@ -392,12 +392,12 @@ def revive_offer(frame):
     return {"screen": "revive", "free_left": int(match[1])}
 
 
-def recover_power_up(names, owned, frame):
+def recover_power_up(names, owned, frame, rows=SKILL_ROWS):
     # A lingering glow can erase the dark outline of a learned skill.
     if names.count(None) != 1:
         return None
     index = names.index(None)
-    y = SKILL_ROWS[index]
+    y = rows[index]
     name = canonical(read(frame, (89, y, 285, y + 20), 230, green=True))
     if not name or name not in owned:
         return None
@@ -424,9 +424,11 @@ def skill_offer(frame, header, retry_owned=None, *, shifted=False):
     brightness = [crop(frame, (100, y + 37, 260, y + 63)).mean() for y in rows]
     visible = [135 < value < 240 for value in brightness]
     count = sum(visible)
-    if not shifted and "POWER" in header and retry_owned and all(visible):
-        recovered = recover_power_up(names, retry_owned, frame)
+    if "POWER" in header and retry_owned and all(visible):
+        recovered = recover_power_up(names, retry_owned, frame, rows)
         if recovered:
+            if shifted:
+                recovered["shifted"] = True
             return recovered
     if (
         0 < count < 3
@@ -676,22 +678,34 @@ def power_next(frame):
     )
 
 
-def quick_dialog(frame, retry_owned, layout=STANDARD):
-    # Color probes only select an OCR path. Require the same text confirmations.
-    def near(x, y, bgr):
-        return np.max(np.abs(frame[y * 4, x * 4].astype(int) - bgr)) < 18
+def near(frame, x, y, bgr):
+    return np.max(np.abs(frame[y * 4, x * 4].astype(int) - bgr)) < 18
 
+
+def skill_dialog(frame, retry_owned, layout, *, quick=False):
+    # Both the fast color probe and the OCR fallback must inspect the same rows.
+    partial = None
     for candidate in layout.candidates():
         dy = candidate.skills
-        if not all(near(x, 213 - dy, [0, 168, 217]) for x in (51, 266)):
+        if quick and not all(near(frame, x, 213 - dy, [0, 168, 217]) for x in (51, 266)):
             continue
         header = read(frame, (70, 197 - dy, 245, 232 - dy)).upper()
         if header in ("LEVEL UP!", "POWER UP!"):
             return skill_offer(frame, header, retry_owned, shifted=bool(dy))
+        if not quick and not dy and ("LEVEL" in header or "POWER" in header):
+            partial = header
+    if partial:
+        return skill_offer(frame, partial, retry_owned)
+    return None
+
+
+def quick_dialog(frame, retry_owned, layout=STANDARD):
+    if offer := skill_dialog(frame, retry_owned, layout, quick=True):
+        return offer
     if (
-        near(40, 378, [79, 47, 59])
-        and near(271, 377, [79, 47, 59])
-        and near(193, 521, [140, 68, 87])
+        near(frame, 40, 378, [79, 47, 59])
+        and near(frame, 271, 377, [79, 47, 59])
+        and near(frame, 193, 521, [140, 68, 87])
         and "moment" in read(frame, (4, 360, 315, 395)).lower()
         and "train" in read(frame, (175, 470, 252, 502), 0).lower()
     ):
@@ -803,9 +817,8 @@ def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
     for candidate in layout.candidates():
         if treasure := lucky_treasure(frame, candidate):
             return treasure
-    header = read(frame, (70, 197, 245, 232)).upper()
-    if "LEVEL" in header or "POWER" in header:
-        return skill_offer(frame, header, retry_owned)
+    if offer := skill_dialog(frame, retry_owned, layout):
+        return offer
     if read(frame, (50, 145, 264, 180)).upper() == "POWER UP!":
         names = skill_names(frame, (241, 324, 407, 490))
         # A second upgrade can keep the raised layout with only three cards.

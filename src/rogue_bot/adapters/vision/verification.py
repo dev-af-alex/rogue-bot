@@ -107,14 +107,14 @@ def stale(latest, view, point, series, snapshot):
         return local(latest, layout=HIGHER) != view
     if screen == "skills" and view.get("settled"):
         # A third card can arrive after two matching animation frames.
-        offer = local(latest)
+        offer = local(latest, layout=layout_of(view))
         return (
             not offer
             or layout_of(offer) != layout_of(view)
             or offer.get("cards") != view["skills"]
         )
     if screen == "skills" and view.get("shifted"):
-        return vision.quick_dialog(latest, None, HIGHER) != view
+        return vision.skill_dialog(latest, series.attempt.skills, HIGHER) != view
     if screen == "path" and "shop_side" in view and "side" not in view:
         # Dice and arrows can still move while both route cards stay put.
         return shop_path(latest, prefer_shop=series.prefer_shop) != view

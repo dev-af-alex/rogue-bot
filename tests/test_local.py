@@ -66,6 +66,40 @@ class GameSpeedTest(unittest.TestCase):
 
 
 class PowerUpTest(unittest.TestCase):
+    def test_single_trash_fallback_has_same_contract_for_both_layouts(self):
+        from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.application.context import EventContext
+        from rogue_bot.domain.layout import HIGHER, STANDARD
+
+        for layout in (STANDARD, HIGHER):
+            dy = layout.skills
+            frame = np.full((2772, 1272, 3), 35, np.uint8)
+            vision.crop(frame, (100, 303 - dy, 260, 329 - dy))[:] = 180
+            labels = {
+                (70, 197 - dy, 245, 232 - dy): "POWER UP!",
+                (89, 266 - dy, 285, 286 - dy): "Trash |",
+                (89, 266 - dy, 200, 286 - dy): "Trash",
+            }
+            with (
+                self.subTest(layout=layout),
+                patch.object(
+                    vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+                ),
+            ):
+                # Color probes can be absent while the title and cards are legible.
+                offer = vision.local(frame)
+                self.assertIsNotNone(offer)
+                self.assertEqual(offer.get("cards"), ["Trash"])
+                event = EventContext()
+                self.assertEqual(event.recheck(offer, lambda: 0)["screen"], "wait")
+                view = event.recheck(offer, lambda: 1)
+                run = Series(1, phase="playing")
+                point = (156, 305 - dy)
+                self.assertEqual(plan(view, run, set(), frame), ("forced_trash", point))
+                self.assertFalse(stale(frame, view, point, run, None))
+                labels[89, 266 - dy, 200, 286 - dy] = "Trask"
+                self.assertTrue(stale(frame, view, point, run, None))
+
     def test_higher_forced_trash_requires_empty_slots_and_two_matching_frames(self):
         from rogue_bot.adapters.vision.verification import stale
         from rogue_bot.application.context import EventContext
