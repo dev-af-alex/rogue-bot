@@ -360,16 +360,22 @@ def recover_power_up(names, owned, frame):
     return {"screen": "skills", "skills": recovered, "reroll": False}
 
 
-def skill_offer(frame, header, retry_owned=None):
-    names = skill_names(frame)
+def skill_offer(frame, header, retry_owned=None, *, shifted=False):
+    offset = 14 if shifted else 0
+    rows = tuple(y - offset for y in SKILL_ROWS)
+    names = skill_names(frame, rows)
     if not all(names):
-        names = skill_names(resample(frame))
+        names = skill_names(resample(frame), rows)
     if all(names):
+        reroll = read(frame, (113, 588 - offset, 206, 614 - offset))
         return {
             "screen": "skills",
             "skills": names,
-            "reroll": read(frame, (113, 588, 206, 614)).lower().replace(" ", "") == "reroll(1)",
+            "reroll": reroll.lower().replace(" ", "") == "reroll(1)",
+            **({"shifted": True} if shifted else {}),
         }
+    if shifted:
+        return {"screen": "settling"}
     # A missing OCR label is not evidence that the slot is empty.
     brightness = [crop(frame, (100, y, 260, y + 26)).mean() for y in (303, 386, 469)]
     visible = [135 < value < 240 for value in brightness]
@@ -606,6 +612,10 @@ def quick_dialog(frame, retry_owned):
         header = read(frame, (70, 197, 245, 232)).upper()
         if header in ("LEVEL UP!", "POWER UP!"):
             return skill_offer(frame, header, retry_owned)
+    if all(near(x, 199, [0, 168, 217]) for x in (51, 266)):
+        header = read(frame, (70, 183, 245, 218)).upper()
+        if header in ("LEVEL UP!", "POWER UP!"):
+            return skill_offer(frame, header, shifted=True)
     if (
         near(40, 378, [79, 47, 59])
         and near(271, 377, [79, 47, 59])

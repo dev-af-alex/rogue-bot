@@ -11,6 +11,28 @@ from tests.support import decide, make_session, target
 
 
 class PowerUpTest(unittest.TestCase):
+    def test_higher_skill_dialog_requires_fresh_matching_cards(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        frame[199 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
+        cards = ["Ice Weapon", "Fire Weapon", "Lightning Weapon"]
+        labels = {(70, 183, 245, 218): "POWER UP!"}
+        for row, name in zip((252, 335, 418), cards, strict=True):
+            labels[89, row, 285, row + 20] = name
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.quick_dialog(frame, None)
+            self.assertIsNotNone(view)
+            self.assertEqual(view["skills"], cards)
+            self.assertEqual(target(view, "Fire Weapon"), (156, 374))
+            self.assertFalse(stale(frame, view, (156, 374), Series(1), None))
+            labels[89, 335, 285, 355] = "Corrosion"
+            self.assertTrue(stale(frame, view, (156, 374), Series(1), None))
+            labels[70, 183, 245, 218] = ""
+            self.assertIsNone(vision.quick_dialog(frame, None))
+
     def test_raised_three_upgrades_require_empty_fourth_slot(self):
         from rogue_bot.adapters.vision.verification import stale
         from rogue_bot.domain.decisions import settled_offer
