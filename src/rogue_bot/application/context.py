@@ -11,7 +11,7 @@ from rogue_bot.domain.strategy import vendor_side
 def apply_action(series, view, action):
     """Apply the same confirmed transition in live play, restore and offline tools."""
     series.apply(action, view.get("map_name"))
-    if view.get("screen") == "path":
+    if view.get("screen") == "path" or "tokens" in view:
         series.attempt.tokens = view.get("tokens")
     elif view.get("screen") == "shop":
         balance = view.get("balance_label", "")

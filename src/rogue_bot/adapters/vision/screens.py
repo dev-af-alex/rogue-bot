@@ -24,6 +24,10 @@ def silver_icon(frame, box):
     return ((b > 210) & (g > 155) & (r < 200)).mean() > 0.3
 
 
+def token_layout(frame):
+    return HIGHER if silver_icon(frame, (4, 42, 26, 49)) else STANDARD
+
+
 def silver_shop_layout(frame, offset=0):
     # Both SHOP and BLACK MARKET have the same silver tokens and bottom controls.
     for x, y in [(171, 283), (261, 360), (261, 445), (261, 535), (259, 284)]:
@@ -38,7 +42,8 @@ def silver_shop_layout(frame, offset=0):
     return False
 
 
-def shop(frame, offset=0):
+def shop(frame, layout=STANDARD):
+    offset = layout.shop
     names = []
     for y in (307, 397, 487):
         y -= offset
@@ -76,7 +81,7 @@ def shop(frame, offset=0):
         "skills": names,
         "stat": stat,
         "refresh": can_refresh,
-        "balance_label": read(frame, (24, 36, 69, 57) if offset else (24, 71, 69, 92)),
+        "balance_label": read(frame, layout.token_box),
         **({"shifted": True} if offset else {}),
     }
 
@@ -335,8 +340,7 @@ def read_path(frame, icons, prefer_shop):
     if prefer_shop:
         return view
     # Touching digits (notably 88) can merge at the default threshold.
-    higher = silver_icon(frame, (4, 42, 26, 49))
-    balance = (24, 36, 69, 57) if higher else (24, 71, 69, 92)
+    balance = token_layout(frame).token_box
     tokens = read(frame, balance)
     if not tokens.isdecimal():
         tokens = read(frame, balance, 225)
@@ -514,14 +518,19 @@ def choice_event(frame, title):
             return None
         loss = read(frame, (50, 601, 153, 666), 0, multiline=True)
         cost = read(frame, (163, 601, 287, 679), 0, multiline=True)
-        balance = read(frame, (25, 70, 72, 93))
+        balance = read(frame, token_layout(frame).header(25, 70, 72, 93))
         if (
             loss.split() == ["-25%", "Max", "HP"]
             and cost.split() == ["Lose", "100", "Shop", "Tokens"]
             and balance.isdecimal()
             and int(balance) >= 100
         ):
-            return {"screen": "event", "side": "right", "reason": "Pay Them"}
+            return {
+                "screen": "event",
+                "side": "right",
+                "reason": "Pay Them",
+                "tokens": int(balance),
+            }
         return None
     if title in HP_TRADE_EVENTS:
         if labels != HP_TRADE_EVENTS[title]:
@@ -741,7 +750,7 @@ def local(frame, *, prefer_shop=False, retry_owned=None, layout=STANDARD):
     for candidate in layout.candidates():
         offset = candidate.shop
         if silver_shop_layout(frame, offset):
-            return shop(frame, offset) or shop(resample(frame), offset)
+            return shop(frame, candidate) or shop(resample(frame), candidate)
     dialog = quick_dialog(frame, retry_owned, layout)
     if dialog:
         return dialog

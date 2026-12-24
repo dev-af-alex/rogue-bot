@@ -10,7 +10,7 @@ from rogue_bot.domain.layout import STANDARD, layout_of
 
 
 def energy_balance(frame, layout=STANDARD):
-    rect = (138, 49 - layout.top, 187, 69 - layout.top)
+    rect = layout.header(138, 49, 187, 69)
     label = read(frame, rect)
     # Compression can turn the capacity "44" into "b4". Keep the
     # original balance and require a complete numeric reading on retry.

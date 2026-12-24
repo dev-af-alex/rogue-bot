@@ -16,6 +16,13 @@ class Layout:
     def dialog(self, x, y, right, bottom):
         return x, y - self.center, right, bottom - self.center
 
+    def header(self, x, y, right, bottom):
+        return x, y - self.top, right, bottom - self.top
+
+    @property
+    def token_box(self):
+        return self.header(24, 71, 69, 92)
+
     def skill_rows(self, *, raised=False):
         first = (241 if raised else 266) - self.skills
         return tuple(first + 83 * index for index in range(4 if raised else 3))

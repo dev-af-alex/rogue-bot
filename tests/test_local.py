@@ -752,10 +752,37 @@ class LocalRecognitionTest(unittest.TestCase):
             del labels[footer]
             self.assertEqual(vision.local(frame)["screen"], "unknown")
 
+    def test_higher_token_cost_requires_silver_icon_and_rechecked_balance(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        icon = vision.crop(frame, (4, 42, 26, 49))
+        icon[:] = (242, 203, 152)
+        labels = {
+            (4, 360, 315, 395): "Kidnapped!",
+            (40, 470, 161, 500): "Escape",
+            (166, 470, 284, 500): "Pay Them",
+            (50, 601, 153, 666): "-25% Max HP",
+            (163, 601, 287, 679): "Lose 100 Shop Tokens",
+            (25, 35, 72, 58): "375",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertEqual(view["reason"], "Pay Them")
+            self.assertFalse(stale(frame, view, (215, 553), Series(1), None))
+            labels[25, 35, 72, 58] = "99"
+            self.assertTrue(stale(frame, view, (215, 553), Series(1), None))
+            labels[25, 35, 72, 58] = "375"
+            icon[:] = 75
+            self.assertTrue(stale(frame, view, (215, 553), Series(1), None))
+
     def test_kidnapped_only_pays_confirmed_affordable_token_cost(self):
+        frame = np.zeros((2772, 1272, 3), np.uint8)
         labels = ["Escape", "Pay Them", "-25% Max\nHP", "Lose 100\nShop\nTokens", "100"]
         with patch("rogue_bot.adapters.vision.screens.read", side_effect=labels):
-            view = vision.choice_event(None, "kidnapped!")
+            view = vision.choice_event(frame, "kidnapped!")
         self.assertEqual(
             plan(view, Series(1, phase="playing"), set(), None), ("right", (215, 553))
         )
@@ -771,7 +798,7 @@ class LocalRecognitionTest(unittest.TestCase):
             altered = labels.copy()
             altered[index] = value
             with patch("rogue_bot.adapters.vision.screens.read", side_effect=altered):
-                self.assertIsNone(vision.choice_event(None, "kidnapped!"))
+                self.assertIsNone(vision.choice_event(frame, "kidnapped!"))
         run = make_session(self)
         run.phone = Mock()
         with patch("rogue_bot.adapters.vision.verification.local", side_effect=[view, None]):
