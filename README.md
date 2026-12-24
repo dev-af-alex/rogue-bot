@@ -70,6 +70,12 @@ The bot never records the video stream or sends it to Codex. Logs and fallback r
 
 Use an Android 17 Google Play AVD named `RogueLegend37` with the game installed and a **1272×2772** portrait display. Keep the emulator and the dashboard local.
 
+#### Headless launcher on Windows
+
+From the source checkout, run [StartEmulator.cmd](StartEmulator.cmd) or the IDEA configuration [Rogue Panel Emulator Windows](.run/Rogue%20Panel%20Emulator%20Windows.run.xml). Set `ANDROID_HOME` if the SDK is outside `%LOCALAPPDATA%\Android\Sdk`. The [dashboard](http://127.0.0.1:8766) uses `emulator-5554` and authenticated `grpc-rgb` capture.
+
+Click **Start emulator** to boot Android and open the game without starting a series. Use **Open game** to return from Android Home. Close the stream and expand **Device** to restart or shut down the AVD. Stop the AVD before closing the panel if you want to use these controls. A new panel can reuse a matching AVD but cannot shut down an instance it did not launch.
+
 #### Headless launcher on Linux
 
 The [launcher](tools/emulator.sh) targets a systemd user session with the Android SDK in `$ANDROID_HOME` or `~/Android/Sdk`. The GPU profile was tested on Ubuntu with `libnvidia-compute-595-server:amd64`, Mesa Zink and an RTX 4070 Ti SUPER. Prepare matching NVIDIA graphics and codec libraries once per driver version. This downloads packages into the user cache without installing system packages.

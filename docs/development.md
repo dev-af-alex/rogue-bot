@@ -30,7 +30,7 @@ uv run --locked --with grpcio-tools==1.86.1 python -m grpc_tools.protoc -I src -
 
 ## Managed emulator sessions
 
-The Linux launcher opts the emulator dashboard into device management with `ROGUE_MANAGED_AVD=1`. Standard dashboard, CLI and portable sessions keep their own setup. [ManagedAVD](../src/rogue_bot/adapters/device/managed.py) binds ADB commands to the configured serial and AVD name, and checks the systemd user unit and process arguments before shutdown. The controller serializes power operations with series and viewer ownership. It holds the device lock from managed preflight through optional shutdown.
+The [Linux launcher](../tools/emulator.sh) and [Windows launcher](../StartEmulator.cmd) enable device management with `ROGUE_MANAGED_AVD=1`. Standard dashboard, CLI and portable sessions keep their own setup. The [shared lifecycle](../src/rogue_bot/adapters/device/managed.py) checks the serial and AVD name. Linux verifies the systemd user unit and process arguments. [Windows](../src/rogue_bot/adapters/device/windows.py) checks the live launcher, its QEMU child, the executable path, arguments and listening ports. The controller serializes power operations with series and viewer ownership. It holds the device lock from managed preflight through optional shutdown.
 
 `GET /device` returns the foreground state. `?details=true` adds renderer and frame diagnostics if available. The local-origin POST routes under `/device/` accept only `start`, `restart` and `stop`. These commands never start a series. `POST /start` and `POST /resume/{run_id}` accept an optional `shutdown=true` query parameter. Inspect `/state` for pending actions, failures and the recovery count.
 
