@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import struct
+import sys
 import time
 from dataclasses import replace
 from fractions import Fraction
@@ -18,11 +19,15 @@ viewer = asyncio.Lock()
 log = logging.getLogger(__name__)
 
 
+def stream_fps():
+    return 30 if sys.platform == "win32" else 20
+
+
 def encoder(name):
     codec = av.CodecContext.create(name, "w")
     codec.width, codec.height = 1272, 2772
     codec.pix_fmt = "yuv420p"
-    codec.time_base = Fraction(1, 20)
+    codec.time_base = Fraction(1, stream_fps())
     codec.thread_count = 2
     if name == "h264_nvenc":
         codec.options = dict(
@@ -39,15 +44,19 @@ def emulator_packets(frames, view=None):
     hardware = os.getenv("ROGUE_NVENC") == "1"
     codec = None
     after = time.monotonic()
-    last_encoded = 0
+    fps = stream_fps()
+    last_slot = None
     pending = {}
     pts = 0
     while True:
         frame = frames.read(after)
         after = frame.timestamp
-        if view and after - last_encoded < 0.05:
+        # Use fixed time slots. Spacing from the last accepted frame halves
+        # the output rate when the source runs just above the limit.
+        slot = int(after * fps)
+        if view and slot == last_slot:
             continue
-        last_encoded = after
+        last_slot = slot
         image = av.VideoFrame.from_ndarray(frame.image, format="bgr24")
         image.pts = pts
         if view:

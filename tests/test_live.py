@@ -95,6 +95,43 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         frames.read.assert_called_with(2)
         packets.close()
 
+    def test_windows_view_keeps_25_fps_and_limits_faster_sources(self):
+        import sys
+
+        import av
+        import numpy as np
+
+        from rogue_bot.adapters.device.capture import VideoFrame
+        from rogue_bot.application.manual import View
+        from rogue_bot.interfaces import live
+
+        image = np.zeros((16, 16, 3), np.uint8)
+        codec = Mock()
+
+        def encode(frame):
+            output = av.Packet(b"packet")
+            output.pts = frame.pts
+            return [output]
+
+        codec.encode.side_effect = encode
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(live, "encoder", return_value=codec),
+        ):
+            for fps, expected in ((11, 11), (25, 25), (30, 30), (60, 30)):
+                with self.subTest(fps=fps):
+                    frames = Mock()
+                    frames.read.side_effect = [
+                        VideoFrame(image, i + 1, 100 + i / fps, 0) for i in range(fps)
+                    ] + [EOFError()]
+                    stream = live.emulator_packets(frames, View())
+                    sent = []
+                    with self.assertRaises(EOFError):
+                        for packet_data in stream:
+                            sent.append(int.from_bytes(packet_data[4:8], "big"))
+                    self.assertEqual(len(sent), expected)
+                    self.assertEqual(sent, sorted(set(sent)))
+
     def test_nvenc_failure_falls_back_and_tags_the_presented_frame(self):
         import os
 
