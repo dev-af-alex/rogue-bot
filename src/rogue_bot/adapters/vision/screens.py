@@ -82,29 +82,28 @@ def shop(frame, offset=0):
 
 
 def dice_dialog(frame, layout=STANDARD):
-    dy = layout.center
-    if "Dice Battle" not in read(frame, (70, 43 - dy, 245, 80 - dy)):
+    if "Dice Battle" not in read(frame, layout.dialog(70, 43, 245, 80)):
         return None
-    view = dice_battle(frame, dy)
-    if view and dy and view["screen"] != "wait":
+    view = dice_battle(frame, layout)
+    if view and layout.center and view["screen"] != "wait":
         view["shifted"] = True
     return view
 
 
-def dice_battle(frame, dy=0):
+def dice_battle(frame, layout=STANDARD):
     # The left control becomes CLAIM on the first win. Ignore the rematch offer.
-    button = read(frame, (46, 642 - dy, 140, 677 - dy)).upper()
+    button = read(frame, layout.dialog(46, 642, 140, 677)).upper()
     if "CLAIM" in button:
         return {"screen": "claim"}
     if "STAND" not in button:
-        if read(frame, (108, 644 - dy, 205, 680 - dy)).lower() == "leave":
+        if read(frame, layout.dialog(108, 644, 205, 680)).lower() == "leave":
             return {"screen": "dice_leave"}
         # During the opponent's turn the controls disappear.
-        if crop(frame, (50, 645 - dy, 133, 673 - dy))[:, :, 2].mean() < 120:
+        if crop(frame, layout.dialog(50, 645, 133, 673))[:, :, 2].mean() < 120:
             return {"screen": "wait"}
         return None
     # Exclude the clipped "Me" label, which makes OCR read 4 as h.
-    score = read(frame, (137, 540 - dy, 208, 573 - dy))
+    score = read(frame, layout.dialog(137, 540, 208, 573))
     match = re.fullmatch(r"(?:Me\s+)?(\d{1,2})\s*/\s*21", score)
     if match and int(match[1]) > 21:
         return {"screen": "wait"}
@@ -180,9 +179,9 @@ def continue_point(frame, layout=STANDARD):
     dy = layout.center
 
     def locate(image):
-        if read(image, (26, 592 - dy, 154, 649 - dy)) == "Continue":
+        if read(image, layout.dialog(26, 592, 154, 649)) == "Continue":
             return (92, 616 - dy)
-        if read(image, (99, 583 - dy, 219, 622 - dy)) == "Continue":
+        if read(image, layout.dialog(99, 583, 219, 622)) == "Continue":
             return (159, 602 - dy)
         return None
 
@@ -194,7 +193,7 @@ def continue_point(frame, layout=STANDARD):
 
 def battle_result(frame, layout=STANDARD):
     dy = layout.center
-    rolls = read(frame, (80, 245 - dy, 239, 288 - dy))
+    rolls = read(frame, layout.dialog(80, 245, 239, 288))
 
     def title(offset):
         text = read(frame, (74, 158 - offset, 245, 199 - offset), 0).upper()
@@ -207,20 +206,20 @@ def battle_result(frame, layout=STANDARD):
         victory = title(dy - 4).replace("G", "C") == "VICTORY"
     if not re.fullmatch(r"\d+ Rolls?", rolls) or not continue_point(frame, layout):
         return {"screen": "retry", "reason": "victory animation"} if victory else None
-    if banner == "DEFEAT" and read(frame, (96, 228 - dy, 223, 250 - dy)) == "You Survived":
+    if banner == "DEFEAT" and read(frame, layout.dialog(96, 228, 223, 250)) == "You Survived":
         return {"screen": "defeat", "shifted": True} if dy else {"screen": "defeat"}
     if rolls == "30 Rolls" and victory:
         return {"screen": "victory", "shifted": True} if dy else {"screen": "victory"}
     return None
 
 
-def reward(frame, offset=0):
-    label = read(frame, (39, 252 - offset, 282, 296 - offset))
+def reward(frame, layout=STANDARD):
+    label = read(frame, layout.dialog(39, 252, 282, 296))
     if label not in ("You Forgot", "You Received"):
         return None
-    name = canonical(read(frame, (45, 293 - offset, 275, 316 - offset), 185, True))
+    name = canonical(read(frame, layout.dialog(45, 293, 275, 316), 185, True))
     if not name and label == "You Received":
-        name = canonical(read(frame, (89, 311 - offset, 288, 334 - offset), 185, True))
+        name = canonical(read(frame, layout.dialog(89, 311, 288, 334), 185, True))
     field = "lost" if label == "You Forgot" else "gained"
     return {"screen": "dismiss", field: name}
 
@@ -599,16 +598,16 @@ def claim_reward(frame):
     if read(frame, (59, 626, 262, 662)).casefold() == "tap anywhere to claim":
         offer = reward(frame)
         if not offer and gold_ribbon(frame, 252):
-            offer = reward(frame, HIGHER.center)
+            offer = reward(frame, HIGHER)
         if offer and "gained" in offer:
             return {**offer, "reason": "tap anywhere to claim"}
 
 
 def lucky_treasure(frame, layout=STANDARD):
     dy = layout.center
-    if "LUCKY TREASURE" not in read(frame, (32, 204 - dy, 290, 245 - dy)):
+    if "LUCKY TREASURE" not in read(frame, layout.dialog(32, 204, 290, 245)):
         return None
-    button = (91, 580 - dy, 228, 619 - dy)
+    button = layout.dialog(91, 580, 228, 619)
     # The green button disappears completely while the reels are spinning.
     b, g, r = cv2.split(crop(frame, button))
     if ((r > 110) & (g < 80) & (b < 100)).mean() > 0.9:
@@ -654,8 +653,9 @@ def treasure_cards(frame):
 def chest_prompt(frame, *, shifted=False):
     if shifted:
         if (
-            read(frame, (52, 73, 266, 108)).casefold() == "you found a chest!"
-            and read(frame, (60, 557, 255, 590), 0).casefold() == "tap anywhere to open!"
+            read(frame, HIGHER.dialog(52, 91, 266, 126)).casefold() == "you found a chest!"
+            and read(frame, HIGHER.dialog(60, 575, 255, 608), 0).casefold()
+            == "tap anywhere to open!"
         ):
             return {"screen": "dismiss", "reason": "open chest", "shifted": True}
         return None
@@ -746,8 +746,8 @@ def local(frame, *, prefer_shop=False, retry_owned=None, layout=STANDARD):
 
 def higher_anvil(frame):
     return (
-        read(frame, (40, 38, 279, 72)) == "Blacksmith's Anvil"
-        and read(frame, (49, 593, 149, 634)) == "Take"
+        read(frame, HIGHER.dialog(40, 56, 279, 90)) == "Blacksmith's Anvil"
+        and read(frame, HIGHER.dialog(49, 611, 149, 652)) == "Take"
     )
 
 
@@ -755,7 +755,7 @@ def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
     dice = dice_state(frame)
     if dice and (
         "30" in read(frame, (0, 378, 46, 403))
-        or re.fullmatch(r"\d{1,2}/30", read(frame, (0, 360, 46, 385)))
+        or re.fullmatch(r"\d{1,2}/30", read(frame, HIGHER.dialog(0, 378, 46, 403)))
     ):
         return {"screen": dice}
     path = shop_path(frame, prefer_shop=prefer_shop)
