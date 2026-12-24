@@ -37,10 +37,13 @@ class WindowsAVDTest(unittest.TestCase):
         self.sleep = self.enterContext(patch.object(managed.time, "sleep"))
         self.sockets = self.enterContext(patch.object(windows, "listeners", return_value=set()))
         self.start = self.enterContext(patch.object(subprocess, "Popen"))
+        self.kernel = self.enterContext(patch.object(windows, "kernel32"))
+        self.kernel.OpenProcess.return_value = 1234
         self.launcher = self.start.return_value
         self.launcher.poll.return_value = None
         self.launcher.pid = 17
         self.child = self.enterContext(patch.object(windows.psutil, "Process")).return_value
+        self.child.pid = 18
         self.child.ppid.return_value = 17
         self.child.exe.return_value = str(
             self.sdk / "emulator/qemu/windows-x86_64/qemu-system-x86_64-headless.exe"
@@ -131,6 +134,40 @@ class WindowsAVDTest(unittest.TestCase):
         self.assertEqual(args[args.index("-gpu") + 1], "swiftshader")
         self.assertNotIn("host", args)
 
+    def test_only_owned_qemu_gets_high_qos_and_keeps_timer_policy(self):
+        def read_policy(handle, kind, output, size):
+            self.assertEqual((handle, kind, size), (1234, 4, 12))
+            output._obj.ControlMask = 5
+            output._obj.StateMask = 5
+            return True
+
+        self.kernel.GetProcessInformation.side_effect = read_policy
+        self.boot_args()
+        self.kernel.OpenProcess.assert_called_once_with(0x1200, False, 18)
+        handle, kind, data, size = self.kernel.SetProcessInformation.call_args.args
+        self.assertEqual((handle, kind, size), (1234, 4, 12))
+        policy = data._obj
+        self.assertEqual((policy.Version, policy.ControlMask, policy.StateMask), (1, 5, 4))
+        self.kernel.CloseHandle.assert_called_once_with(1234)
+
+    def test_unsupported_qos_does_not_fail_boot_or_leak_handle(self):
+        self.kernel.SetProcessInformation.return_value = False
+        with self.assertLogs(windows.__name__, level="WARNING"):
+            self.boot_args()
+        self.kernel.CloseHandle.assert_called_once_with(1234)
+
+    def test_exited_process_cannot_pass_qos_to_reused_pid(self):
+        self.child.is_running.side_effect = [True, False]
+        self.boot_args()
+        self.kernel.SetProcessInformation.assert_not_called()
+        self.kernel.CloseHandle.assert_called_once_with(1234)
+
+    def test_cancel_after_android_boot_skips_qos(self):
+        self.sockets.side_effect = [set(), self.ports]
+        with patch.object(self.avd, "inspect", return_value="home"):
+            self.avd.boot(lambda: self.child.is_running.called)
+        self.kernel.OpenProcess.assert_not_called()
+
     def test_slow_game_load_allows_late_menu_without_input(self):
         phone = Mock(serial=managed.SERIAL, mode="grpc-rgb")
         automation = Autonomy(self.avd, lambda: False, Mock())
@@ -179,6 +216,7 @@ class WindowsAVDTest(unittest.TestCase):
         self.start.assert_called_once()
         self.launcher.terminate.assert_not_called()
         adb.assert_not_called()
+        self.kernel.OpenProcess.assert_not_called()
 
     def test_timeout_and_early_process_exit(self):
         with (

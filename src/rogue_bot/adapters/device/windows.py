@@ -1,7 +1,10 @@
 """Power control for a headless Android Emulator started by this panel."""
 
+import ctypes
+import logging
 import subprocess
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 import psutil
@@ -11,6 +14,58 @@ from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import android_sdk
 
 PORTS = {PORT, PORT + 1, GRPC_PORT}
+log = logging.getLogger(__name__)
+
+PROCESS_SET_INFORMATION = 0x0200
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+PROCESS_POWER_THROTTLING = 4
+EXECUTION_SPEED = 1
+
+
+class PowerThrottlingState(ctypes.Structure):
+    _fields_ = [
+        ("Version", wintypes.DWORD),
+        ("ControlMask", wintypes.DWORD),
+        ("StateMask", wintypes.DWORD),
+    ]
+
+
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.GetProcessInformation.argtypes = kernel32.SetProcessInformation.argtypes = [
+    wintypes.HANDLE,
+    ctypes.c_int,
+    ctypes.POINTER(PowerThrottlingState),
+    wintypes.DWORD,
+]
+
+
+def request_high_qos(child):
+    """Keep headless software rendering responsive without pinning CPU cores."""
+    handle = kernel32.OpenProcess(
+        PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, False, child.pid
+    )
+    try:
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        # Verify process identity again after opening the handle in case of PID reuse.
+        if not child.is_running():
+            return
+        policy = PowerThrottlingState(Version=1)
+        args = (handle, PROCESS_POWER_THROTTLING, ctypes.byref(policy), ctypes.sizeof(policy))
+        if not kernel32.GetProcessInformation(*args):
+            raise ctypes.WinError(ctypes.get_last_error())
+        policy.ControlMask |= EXECUTION_SPEED
+        policy.StateMask &= ~EXECUTION_SPEED
+        if not kernel32.SetProcessInformation(*args):
+            raise ctypes.WinError(ctypes.get_last_error())
+    except OSError, psutil.Error:
+        log.warning("Could not request HighQoS for QEMU", exc_info=True)
+    finally:
+        if handle:
+            kernel32.CloseHandle(handle)
 
 
 def listeners():
@@ -136,6 +191,8 @@ class WindowsAVD(BaseAVD):
             if state == "foreign":
                 raise RuntimeError(Message("grpc_device"))
             if state in {"home", "game", "other"} and self.owned():
+                if not cancelled():
+                    request_high_qos(self.qemu)
                 return
             time.sleep(0.5)
         if not cancelled():
