@@ -220,6 +220,31 @@ class LocalRecognitionTest(unittest.TestCase):
         with patch("rogue_bot.adapters.vision.screens.read", return_value="x2 Rewards"):
             self.assertIsNone(vision.continue_point(frame))
 
+    def test_higher_dice_battle_rechecks_title_and_score(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        labels = {
+            (70, 25, 245, 62): "Dice Battle!",
+            (46, 624, 140, 659): "STAND",
+            (137, 522, 208, 555): "0/21",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertEqual(view, {"screen": "dice", "points": 0, "shifted": True})
+            run = Series(1, phase="playing")
+            self.assertEqual(plan(view, run, set(), frame), ("throw", (224, 637)))
+            self.assertFalse(stale(frame, view, (224, 637), run, None))
+            labels[137, 522, 208, 555] = "18/21"
+            self.assertTrue(stale(frame, view, (224, 637), run, None))
+            self.assertEqual(plan(vision.local(frame), run, set(), frame), ("stand", (91, 637)))
+            labels[46, 624, 140, 659] = "CLAIM"
+            self.assertEqual(plan(vision.local(frame), run, set(), frame), ("claim", (91, 637)))
+            del labels[70, 25, 245, 62]
+            self.assertTrue(stale(frame, view, (224, 637), run, None))
+
     def test_higher_anvil_requires_take_before_input(self):
         from rogue_bot.adapters.vision.verification import stale
 

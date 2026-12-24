@@ -10,6 +10,7 @@ from rogue_bot.adapters.vision.ocr import crop, read
 from rogue_bot.application.miner import choose_tile
 from rogue_bot.application.skills import canonical
 from rogue_bot.domain.events import CARD_EVENTS, card_choice
+from rogue_bot.domain.layout import HIGHER, STANDARD
 
 
 def enabled(frame, x, y):
@@ -77,20 +78,30 @@ def shop(frame, offset=0):
     }
 
 
-def dice_battle(frame):
+def dice_dialog(frame, layout=STANDARD):
+    dy = layout.center
+    if "Dice Battle" not in read(frame, (70, 43 - dy, 245, 80 - dy)):
+        return None
+    view = dice_battle(frame, dy)
+    if view and dy and view["screen"] != "wait":
+        view["shifted"] = True
+    return view
+
+
+def dice_battle(frame, dy=0):
     # The left control becomes CLAIM on the first win. Ignore the rematch offer.
-    button = read(frame, (46, 642, 140, 677)).upper()
+    button = read(frame, (46, 642 - dy, 140, 677 - dy)).upper()
     if "CLAIM" in button:
         return {"screen": "claim"}
     if "STAND" not in button:
-        if read(frame, (108, 644, 205, 680)).lower() == "leave":
+        if read(frame, (108, 644 - dy, 205, 680 - dy)).lower() == "leave":
             return {"screen": "dice_leave"}
         # During the opponent's turn the controls disappear.
-        if crop(frame, (50, 645, 133, 673))[:, :, 2].mean() < 120:
+        if crop(frame, (50, 645 - dy, 133, 673 - dy))[:, :, 2].mean() < 120:
             return {"screen": "wait"}
         return None
     # Exclude the clipped "Me" label, which makes OCR read 4 as h.
-    score = read(frame, (137, 540, 208, 573))
+    score = read(frame, (137, 540 - dy, 208, 573 - dy))
     match = re.fullmatch(r"(?:Me\s+)?(\d{1,2})\s*/\s*21", score)
     if match and int(match[1]) > 21:
         return {"screen": "wait"}
@@ -747,8 +758,8 @@ def board_screen(frame, prefer_shop, retry_owned, crown):
     chest = chest_prompt(frame) or chest_prompt(frame, shifted=True)
     if chest:
         return chest
-    if "Dice Battle" in read(frame, (70, 43, 245, 80)):
-        return dice_battle(frame)
+    if battle := dice_dialog(frame) or dice_dialog(frame, HIGHER):
+        return battle
     if read(frame, (80, 88, 235, 146), 0) == "SHOP":
         return shop(frame) or shop(resample(frame))
 

@@ -18,6 +18,7 @@ from rogue_bot.adapters.vision.screens import (
     treasure_miner,
 )
 from rogue_bot.domain.fishing import cast_delay, pull_ms
+from rogue_bot.domain.layout import HIGHER
 from rogue_bot.domain.modes import ENTRY_SCREENS
 
 
@@ -109,6 +110,8 @@ def stale(latest, view, point, series, snapshot):
     if screen == "minigame" and view.get("game") == "treasure":
         return treasure_cards(latest) != view
     if screen in {"dice", "claim", "dice_leave"}:
+        if view.get("shifted"):
+            return vision.dice_dialog(latest, HIGHER) != view
         now = dice_battle(latest)
         return not now or now["screen"] != screen or now.get("points") != view.get("points")
     current = preview(latest)

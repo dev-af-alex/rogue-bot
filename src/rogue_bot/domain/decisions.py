@@ -1,6 +1,7 @@
 from typing import NamedTuple
 
 from rogue_bot.domain import fishing, miner
+from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS, entry_action
 from rogue_bot.domain.series import FINISH
 from rogue_bot.domain.strategy import shop_or_camp, vendor_side
@@ -114,6 +115,9 @@ def target(view, action, skills):
         return 156, 305
     if action == "dig":
         return miner.center(view["cell"])
+    if action in {"throw", "stand", "claim", "dice_leave"}:
+        x, y = TAPS[action]
+        return x, y - layout_of(view).center
     if view.get("shifted") and action in SHIFTED_TAPS:
         return SHIFTED_TAPS[action]
     if action in TAPS:
