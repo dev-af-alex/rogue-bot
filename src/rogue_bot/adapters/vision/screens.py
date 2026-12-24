@@ -673,7 +673,10 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
 
 def board_screen(frame, prefer_shop, retry_owned, crown):
     dice = dice_state(frame)
-    if dice and "30" in read(frame, (0, 378, 46, 403)):
+    if dice and (
+        "30" in read(frame, (0, 378, 46, 403))
+        or re.fullmatch(r"\d{1,2}/30", read(frame, (0, 360, 46, 385)))
+    ):
         return {"screen": dice}
     path = shop_path(frame, prefer_shop=prefer_shop)
     if path:

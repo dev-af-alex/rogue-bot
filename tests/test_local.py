@@ -229,6 +229,24 @@ class LocalRecognitionTest(unittest.TestCase):
         patch_area[110:145, 80:115] = (180, 160, 45)
         self.assertEqual(vision.path_icon(frame, 219), "shop")
 
+    def test_higher_roll_counter_requires_a_die_and_a_full_counter(self):
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        die = vision.crop(frame, (127, 574, 184, 617))
+        die[:] = (40, 50, 230)
+        die[:35] = (210, 230, 250)
+        counter = "0/30"
+
+        def read(_, box, *args, **kwargs):
+            return counter if box == (0, 360, 46, 385) else ""
+
+        with patch.object(vision, "read", side_effect=read):
+            self.assertEqual(vision.local(frame), {"screen": "roll"})
+            counter = "30"
+            self.assertIsNone(vision.local(frame))
+            counter = "0/30"
+            die[:] = 0
+            self.assertIsNone(vision.local(frame))
+
     def test_red_skill_during_auto_combat_does_not_hide_roll(self):
         frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
         badge = vision.crop(frame, (15, 646, 68, 672))
