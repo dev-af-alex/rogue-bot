@@ -587,16 +587,17 @@ def claim_reward(frame):
             return {**offer, "reason": "tap anywhere to claim"}
 
 
-def lucky_treasure(frame):
-    if "LUCKY TREASURE" not in read(frame, (32, 204, 290, 245)):
+def lucky_treasure(frame, layout=STANDARD):
+    dy = layout.center
+    if "LUCKY TREASURE" not in read(frame, (32, 204 - dy, 290, 245 - dy)):
         return None
-    button = (91, 580, 228, 619)
+    button = (91, 580 - dy, 228, 619 - dy)
     # The green button disappears completely while the reels are spinning.
     b, g, r = cv2.split(crop(frame, button))
     if ((r > 110) & (g < 80) & (b < 100)).mean() > 0.9:
         return {"screen": "wait", "reason": "lucky treasure animation"}
     if read(frame, button) == "SPIN!":
-        return {"screen": "spin"}
+        return {"screen": "spin", "shifted": True} if dy else {"screen": "spin"}
 
 
 def treasure_cards(frame):
@@ -778,9 +779,9 @@ def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
         return outcome
     if power_next(frame):
         return {"screen": "power_next"}
-    treasure = lucky_treasure(frame)
-    if treasure:
-        return treasure
+    for candidate in layout.candidates():
+        if treasure := lucky_treasure(frame, candidate):
+            return treasure
     header = read(frame, (70, 197, 245, 232)).upper()
     if "LEVEL" in header or "POWER" in header:
         return skill_offer(frame, header, retry_owned)

@@ -12,6 +12,23 @@ from tests.support import make_session
 
 
 class LuckyTreasureTest(unittest.TestCase):
+    def test_higher_spin_requires_same_free_spin_prompt(self):
+        from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.domain.layout import HIGHER
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        labels = {(32, 186, 290, 227): "LUCKY TREASURE", (91, 562, 228, 601): "SPIN!"}
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame, layout=HIGHER)
+            self.assertEqual(view, {"screen": "spin", "shifted": True})
+            run = Series(1, phase="playing")
+            self.assertEqual(plan(view, run, set(), frame), ("spin", (158, 581)))
+            self.assertFalse(stale(frame, view, (158, 581), run, None))
+            labels[91, 562, 228, 601] = "Buy"
+            self.assertTrue(stale(frame, view, (158, 581), run, None))
+
     def setUp(self):
         self.frame = np.zeros((2772, 1272, 3), np.uint8)
         self.frame[1080, [204, 1080]] = [0, 166, 217]

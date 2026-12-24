@@ -117,7 +117,7 @@ def target(view, action, skills):
     layout = layout_of(view)
     if action in TAPS:
         x, y = TAPS[action]
-        if action in {"anvil", "throw", "stand", "claim", "dice_leave"}:
+        if action in {"anvil", "throw", "stand", "claim", "dice_leave", "spin"}:
             y -= layout.center
         elif action == "reroll":
             y -= layout.skills

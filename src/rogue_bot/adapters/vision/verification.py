@@ -18,7 +18,7 @@ from rogue_bot.adapters.vision.screens import (
     treasure_miner,
 )
 from rogue_bot.domain.fishing import cast_delay, pull_ms
-from rogue_bot.domain.layout import HIGHER
+from rogue_bot.domain.layout import HIGHER, layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS
 
 
@@ -72,6 +72,8 @@ def stale(latest, view, point, series, snapshot):
         return vision.speed_control(latest) != view
     if screen == "revive":
         return revive_offer(latest) != view
+    if screen == "spin":
+        return vision.lucky_treasure(latest, layout_of(view)) != view
     if screen == "vendor":
         return cursed_vendor(latest) != view
     if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
