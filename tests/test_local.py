@@ -285,6 +285,25 @@ class LocalRecognitionTest(unittest.TestCase):
             labels[49, 593, 149, 634] = "Enhance"
             self.assertTrue(stale(frame, view, (100, 612), run, None))
 
+    def test_higher_shop_price_icon_can_cover_the_yellow_probe(self):
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        vision.crop(frame, (258, 422, 264, 426))[:] = (242, 203, 152)
+        frame[332 * 4, 250 * 4] = (0, 193, 249)
+        frame[336 * 4, 250 * 4] = (52, 26, 0)
+        labels = {
+            (40, 640, 123, 670): "Exit",
+            (150, 632, 238, 657): "Reroll",
+            (85, 291, 290, 312): "Poison Strike",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertIsNotNone(view)
+            self.assertEqual(view["skills"], ["Poison Strike", "", ""])
+            frame[332 * 4, 250 * 4] = 90
+            self.assertEqual(vision.local(frame)["skills"], ["", "", ""])
+
     def test_higher_shop_requires_silver_footer_and_unchanged_stock(self):
         from rogue_bot.adapters.vision.verification import stale
 

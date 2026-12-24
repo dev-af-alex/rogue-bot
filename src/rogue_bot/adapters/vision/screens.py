@@ -28,7 +28,9 @@ def silver_shop_layout(frame, offset=0):
     # Both SHOP and BLACK MARKET have the same silver tokens and bottom controls.
     for x, y in [(171, 283), (261, 360), (261, 445), (261, 535), (259, 284)]:
         y -= offset
-        if silver_icon(frame, (x - 3, y - 3, x + 3, y + 3)):
+        if silver_icon(frame, (x - 3, y - 3, x + 3, y + 3)) or (
+            offset and silver_icon(frame, (x - 3, y - 7, x + 3, y - 1))
+        ):
             return (
                 read(frame, (40, 640, 123, 670)) == "Exit"
                 and read(frame, (150, 632, 238, 657)) == "Reroll"
@@ -40,7 +42,8 @@ def shop(frame, offset=0):
     names = []
     for y in (307, 397, 487):
         y -= offset
-        if not enabled(frame, 250, y + 45):
+        # A wider price label moves the coin across the original yellow probe.
+        if not (enabled(frame, 250, y + 45) or (offset and enabled(frame, 250, y + 41))):
             names.append("")
             continue
         label = read(frame, (85, y, 290, y + 21), 170)
