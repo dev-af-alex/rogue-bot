@@ -423,7 +423,7 @@ class Run:
             age = self.clock() - self.last_action
             grace = {"dig": 0.85, "dismiss": 1.4}.get(last, 0)
             if last == "dig" and age < 3 and view["picks"] < prior["picks"]:
-                board, _ = miner.scan(frame)
+                board, _ = miner.scan(frame, layout_of(view))
                 if treasure_complete(board, prior["cell"]):
                     grace = 3  # Wait for the delayed treasure overlay.
             if age < grace:

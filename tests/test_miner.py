@@ -6,6 +6,39 @@ from rogue_bot.domain.series import Series
 
 
 class MinerTest(unittest.TestCase):
+    def test_higher_board_shares_tile_centers_with_taps_and_rechecks_footer(self):
+        from unittest.mock import patch
+
+        import numpy as np
+
+        from rogue_bot.adapters.vision import miner, screens, verification
+        from rogue_bot.application.session import plan
+        from rogue_bot.domain.layout import HIGHER
+        from rogue_bot.domain.miner import center
+
+        frame = np.full((2772, 1272, 3), 40, np.uint8)
+        screens.crop(frame, (20, 279, 298, 557))[:] = (80, 120, 190)
+        screens.crop(frame, (20, 247, 299, 267))[:] = 160
+        labels = {
+            (70, 49, 246, 79): "Treasure Miner",
+            (42, 612, 278, 642): "Tap tiles to dig up hidden treasures",
+        }
+        with patch.object(
+            screens, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = screens.local(frame, layout=HIGHER)
+            self.assertIsNotNone(view)
+            self.assertEqual(view["picks"], 9)
+            series = Series(1, phase="playing")
+            x, y = center(view["cell"])
+            self.assertEqual(plan(view, series, set(), frame), ("dig", (x, y - 18)))
+            self.assertFalse(verification.stale(frame, view, (x, y - 18), series, None))
+            del labels[42, 612, 278, 642]
+            self.assertTrue(verification.stale(frame, view, (x, y - 18), series, None))
+            screens.crop(frame, (x - 18, y - 36, x + 18, y))[:] = 20
+            board, _ = miner.scan(frame, HIGHER)
+            self.assertEqual(board.revealed[tuple(view["cell"])], "empty")
+
     def test_depleted_board_keeps_its_border(self):
         import numpy as np
 

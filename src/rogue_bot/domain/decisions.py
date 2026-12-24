@@ -113,11 +113,11 @@ def target(view, action, skills):
     if action == "forced_trash":
         return layout_of(view).skill_point(0)
     if action == "dig":
-        return miner.center(view["cell"])
+        return miner.center(view["cell"], layout_of(view))
     layout = layout_of(view)
     if action in TAPS:
         x, y = TAPS[action]
-        if action in {"anvil", "throw", "stand", "claim", "dice_leave", "spin"}:
+        if action in {"anvil", "throw", "stand", "claim", "dice_leave", "spin", "leave"}:
             y -= layout.center
         elif action == "reroll":
             y -= layout.skills

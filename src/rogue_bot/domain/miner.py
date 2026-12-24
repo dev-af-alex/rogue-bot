@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from functools import cache
 
+from rogue_bot.domain.layout import STANDARD
+
 Cell = tuple[int, int]
 SHAPES = {
     "red": (1, 1),
@@ -64,6 +66,6 @@ def treasure_complete(board, cell):
     return list(board.revealed.values()).count(color) == width * height
 
 
-def center(cell):
+def center(cell, layout=STANDARD):
     x, y = cell
-    return round(39.5 + 39.8 * x), round(316.5 + 39.8 * y)
+    return round(39.5 + 39.8 * x), round(316.5 + 39.8 * y) - layout.center

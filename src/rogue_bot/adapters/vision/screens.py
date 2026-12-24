@@ -260,10 +260,19 @@ def waiting_banner(text):
     return bool(re.search(r"round\s*\d+|boss in.*rolls|wave \d+/\d+", text, re.I))
 
 
-def treasure_miner(frame):
-    board, picks = miner.scan(frame)
-    view = {"screen": "miner", "picks": picks}
-    footer = read(frame, (42, 630, 278, 660)).lower()
+def miner_dialog(frame, layout):
+    if (
+        miner.looks_like_board(frame, layout)
+        and "miner" in read(frame, layout.dialog(70, 67, 246, 97)).lower()
+    ):
+        return treasure_miner(frame, layout)
+    return None
+
+
+def treasure_miner(frame, layout=STANDARD):
+    board, picks = miner.scan(frame, layout)
+    view = layout.mark({"screen": "miner", "picks": picks})
+    footer = read(frame, layout.dialog(42, 630, 278, 660)).lower()
     if picks == 0 and footer == "leave":
         return {**view, "leave": True}
     # Do not dig during reveals, reward overlays or counter animations.
@@ -805,8 +814,9 @@ def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
     # The intro fades over the fully lit board, sometimes for several frames.
     if "Survive 30 Rolls" in read(frame, (76, 145, 242, 174), 0):
         return {"screen": "wait", "reason": "intro"}
-    if miner.looks_like_board(frame) and "miner" in read(frame, (70, 67, 246, 97)).lower():
-        return treasure_miner(frame)
+    for candidate in layout.candidates():
+        if board := miner_dialog(frame, candidate):
+            return board
     if waiting_banner(read(frame, (80, 489, 235, 515))):
         return {"screen": "wait"}
     for candidate in layout.candidates():

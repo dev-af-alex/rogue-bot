@@ -119,6 +119,8 @@ def stale(latest, view, point, series, snapshot):
         # Dice and arrows can still move while both route cards stay put.
         return shop_path(latest, prefer_shop=series.prefer_shop) != view
     if screen == "miner":
+        if view.get("shifted"):
+            return vision.miner_dialog(latest, HIGHER) != view
         return treasure_miner(latest) != view
     if screen == "minigame" and view.get("game") == "treasure":
         return treasure_cards(latest) != view
