@@ -603,9 +603,15 @@ class LocalRecognitionTest(unittest.TestCase):
 
     def test_moving_board_retries_clipped_counter_but_excludes_forks_and_roll(self):
         frame = np.full((2772, 1272, 3), [255, 239, 240], dtype=np.uint8)
-        labels = {(0, 378, 46, 403): "28/30"}
+
+        def read(_, box, threshold=180):
+            if box == (0, 378, 46, 403) and threshold < 220:
+                return ""
+            return labels.get(box, "")
+
+        labels = {(0, 378, 46, 403): "26/30"}
         with (
-            patch.object(vision, "read", side_effect=lambda _, box: labels.get(box, "")),
+            patch.object(vision, "read", side_effect=read),
             patch.object(vision, "dice_state", return_value=None) as die,
         ):
             self.assertTrue(vision.moving_on_board(frame))
