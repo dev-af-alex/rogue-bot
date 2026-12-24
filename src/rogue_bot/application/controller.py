@@ -248,9 +248,10 @@ class Controller:
         run = phone = device_lock = autonomy = None
         error = None
         try:
-            check_components(options, portable=bool(self.wizard))
             if self.device:
                 device_lock = lock_phone(data_dir() / "phone.lock")
+            check_components(options, portable=bool(self.wizard))
+            if self.device:
 
                 def cancelled():
                     return self.status == "stopping" or (

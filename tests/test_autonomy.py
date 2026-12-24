@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from rogue_bot.adapters.device import managed
+from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.storage import journal
 from rogue_bot.application.autonomy import Autonomy
 from rogue_bot.application.controller import Controller, SessionConflict
@@ -59,6 +60,67 @@ class RecoveryTest(unittest.TestCase):
             run.play()
         self.assertEqual(error.exception.args[0].key, "input_unknown")
         self.device.ensure.assert_not_called()
+
+    def test_managed_lock_covers_preflight_recovery_and_optional_shutdown(self):
+        root = self.run_bot.folder
+        path = root / "phone.lock"
+        controller = Controller(root, device=self.device)
+        controller.shutdown_after = True
+        phone = self.run_bot.phone
+        seen = []
+
+        def verify_lock(*args, **kwargs):
+            with self.assertRaises(RuntimeError):
+                with lock_phone(path):
+                    pass
+            seen.append(controller.status)
+
+        def step(run):
+            if not controller.recoveries:
+                run.series.completed = 3
+                run.series.phase = "returning"
+                run.owned.add("Test")
+                run.deadline = 1e12
+                raise RuntimeError(Message("grpc_error", error="UNAVAILABLE"))
+            self.assertEqual(run.series.completed, 3)
+            self.assertEqual(run.owned, {"Test"})
+            self.assertEqual(run.deadline, 1e12)
+            run.series.phase = "done"
+
+        self.device.ensure.side_effect = self.device.shutdown.side_effect = verify_lock
+        with (
+            patch("rogue_bot.application.controller.data_dir", return_value=root),
+            patch("rogue_bot.application.controller.check_components", side_effect=verify_lock),
+            patch("rogue_bot.application.controller.Phone", return_value=phone),
+            patch("rogue_bot.application.session.Run.step", step),
+        ):
+            for mode in ("adventure", "elite"):
+                seen.clear()
+                controller.status = "checking"
+                controller.recoveries = 0
+                controller.folder = root / mode
+                controller._worker(controller.folder, Options(mode=mode, runs=4))
+                self.assertEqual(controller.status, "done", controller.error)
+                self.assertEqual(seen, ["checking", "checking", "recovering", "powering_off"])
+                with lock_phone(path), journal.reader(controller.folder) as db:
+                    self.assertEqual(
+                        db.execute("SELECT COUNT(*) FROM launches").fetchone(), (1,)
+                    )
+                    self.assertFalse(journal.input_pending(db))
+        phone.tap.assert_not_called()
+
+    def test_fishing_requires_manual_recovery(self):
+        self.run_bot.series.mode = "fishing"
+        with self.assertRaises(RuntimeError):
+            self.automation.recover(self.run_bot, RuntimeError(Message("stream_lost")))
+        self.device.ensure.assert_not_called()
+        self.run_bot.phone.tap.assert_not_called()
+
+    def test_cancel_during_recovery_never_reopens_a_stream(self):
+        self.automation.cancelled = lambda: self.device.ensure.called
+        self.automation.recover(self.run_bot, RuntimeError(Message("stream_lost")))
+        self.run_bot.phone.frame.assert_not_called()
+        self.report.assert_called_once_with("recovering", 1)
 
     def test_never_start_again_after_return_to_menu(self):
         run = self.run_bot
