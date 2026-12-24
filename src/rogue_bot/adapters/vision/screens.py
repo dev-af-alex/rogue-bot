@@ -168,13 +168,13 @@ def battle_result(frame):
     return None
 
 
-def reward(frame):
-    label = read(frame, (39, 252, 282, 296))
+def reward(frame, offset=0):
+    label = read(frame, (39, 252 - offset, 282, 296 - offset))
     if label not in ("You Forgot", "You Received"):
         return None
-    name = canonical(read(frame, (45, 293, 275, 316), 185, True))
+    name = canonical(read(frame, (45, 293 - offset, 275, 316 - offset), 185, True))
     if not name and label == "You Received":
-        name = canonical(read(frame, (89, 311, 288, 334), 185, True))
+        name = canonical(read(frame, (89, 311 - offset, 288, 334 - offset), 185, True))
     field = "lost" if label == "You Forgot" else "gained"
     return {"screen": "dismiss", field: name}
 
@@ -525,12 +525,18 @@ def moving_on_board(frame):
     )
 
 
-def claim_visible(frame):
-    # Cheap wake-up hint only. The gold ribbon must have a white footer.
+def gold_ribbon(frame, y):
     for x in (51, 270):
-        b, g, r = frame[270 * 4, x * 4]
+        b, g, r = frame[y * 4, x * 4]
         if b > 45 or g < 135 or r < 190:
             return False
+    return True
+
+
+def claim_visible(frame):
+    # Cheap wake-up hint only. The gold ribbon must have a white footer.
+    if not (gold_ribbon(frame, 270) or gold_ribbon(frame, 252)):
+        return False
     footer = crop(frame, (59, 626, 262, 662))[::4, ::4]
     return (footer.min(axis=2) > 180).mean() > 0.04
 
@@ -538,6 +544,8 @@ def claim_visible(frame):
 def claim_reward(frame):
     if read(frame, (59, 626, 262, 662)).casefold() == "tap anywhere to claim":
         offer = reward(frame)
+        if not offer and gold_ribbon(frame, 252):
+            offer = reward(frame, 18)
         if offer and "gained" in offer:
             return {**offer, "reason": "tap anywhere to claim"}
 

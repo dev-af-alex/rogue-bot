@@ -32,6 +32,23 @@ class LuckyTreasureTest(unittest.TestCase):
             plan(self.claim, Series(1), set(), self.frame), ("dismiss", (159, 540))
         )
 
+    def test_higher_reward_ribbon_requires_receipt_and_footer(self):
+        self.frame[1080] = 0
+        self.frame[252 * 4, [204, 1080]] = [0, 166, 217]
+        self.frame[2520:2610, 360:820] = 255
+        labels = {
+            (59, 626, 262, 662): "Tap anywhere to claim",
+            (39, 234, 282, 278): "You Received",
+        }
+        with patch.object(vision, "read", side_effect=lambda _, box, *a: labels.get(box, "")):
+            self.assertTrue(vision.claim_visible(self.frame))
+            self.assertEqual(vision.local(self.frame), self.claim)
+            labels[39, 234, 282, 278] = "Buy"
+            self.assertIsNone(vision.claim_reward(self.frame))
+            labels[39, 234, 282, 278] = "You Received"
+            del labels[59, 626, 262, 662]
+            self.assertIsNone(vision.claim_reward(self.frame))
+
     def test_recheck_before_claiming(self):
         run = make_session(self)
         run.phone = Mock()
