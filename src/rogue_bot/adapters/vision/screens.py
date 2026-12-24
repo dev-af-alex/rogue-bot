@@ -500,7 +500,10 @@ def moving_on_board(frame):
         return False
     return (
         dice_state(frame) != "roll"
-        and re.fullmatch(r"\d{1,2}/30", read(frame, (0, 380, 46, 398)))
+        and any(
+            re.fullmatch(r"\d{1,2}/30", read(frame, box))
+            for box in ((0, 380, 46, 398), (0, 378, 46, 403))
+        )
         and read(frame, (57, 606, 142, 631)) != "Path A"
         and read(frame, (176, 606, 262, 631)) != "Path B"
     )

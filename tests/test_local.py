@@ -601,6 +601,22 @@ class LocalRecognitionTest(unittest.TestCase):
         self.assertIsNone(run.recheck(dealing))
         run.phone.tap.assert_not_called()
 
+    def test_moving_board_retries_clipped_counter_but_excludes_forks_and_roll(self):
+        frame = np.full((2772, 1272, 3), [255, 239, 240], dtype=np.uint8)
+        labels = {(0, 378, 46, 403): "28/30"}
+        with (
+            patch.object(vision, "read", side_effect=lambda _, box: labels.get(box, "")),
+            patch.object(vision, "dice_state", return_value=None) as die,
+        ):
+            self.assertTrue(vision.moving_on_board(frame))
+            die.return_value = "roll"
+            self.assertFalse(vision.moving_on_board(frame))
+            die.return_value = None
+            labels[57, 606, 142, 631] = "Path A"
+            self.assertFalse(vision.moving_on_board(frame))
+            labels.clear()
+            self.assertFalse(vision.moving_on_board(frame))
+
     def test_long_board_movement_uses_elapsed_time_before_fallback(self):
         run = make_session(self)
         run.retry_reason = None
