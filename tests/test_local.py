@@ -589,6 +589,18 @@ class LocalRecognitionTest(unittest.TestCase):
             self.assertFalse(run.stale(view, (237, 657)))
             self.assertTrue(run.stale(view, (237, 657)))
 
+    def test_glare_during_deal_allows_fresh_local_read_before_codex(self):
+        run = make_session(self)
+        run.clock = Mock(side_effect=[0, 0.39, 0.8, 2, 3.5])
+        dealing = {"screen": "settling"}
+        for _ in range(3):
+            self.assertEqual(run.recheck(dealing), {"screen": "wait", "reason": "dealing"})
+        offer = {"screen": "skills", "skills": ["Dispel", "Skilled Fighter", "Exoplating"]}
+        self.assertEqual(decide(run.recheck(offer), set()), "Dispel")
+        self.assertEqual(run.recheck(dealing)["screen"], "wait")
+        self.assertIsNone(run.recheck(dealing))
+        run.phone.tap.assert_not_called()
+
     def test_long_board_movement_uses_elapsed_time_before_fallback(self):
         run = make_session(self)
         run.retry_reason = None
