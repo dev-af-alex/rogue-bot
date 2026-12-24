@@ -13,9 +13,9 @@ import cv2
 from rogue_bot.adapters.codex import Settings, codex_executable, inspect_game
 from rogue_bot.adapters.storage.journal import reader
 from rogue_bot.adapters.vision.screens import local
+from rogue_bot.application.context import apply_action
 from rogue_bot.application.replay import frame_path
 from rogue_bot.application.session import plan
-from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.series import Series
 
 
@@ -31,27 +31,24 @@ def samples(folder, selected):
             "SELECT requested FROM launches ORDER BY ts DESC LIMIT 1"
         ).fetchone()[0]
     series = Series(limit, mode=mode, level=level)
-    owned = set()
     for index, frame, raw, action, screen, phase in rows:
         if action == "join":
             series.apply(action)
             continue
         image = frame_path(folder, frame)
         if screen and (not selected or index in selected):
+            attempt = replace(series.attempt, skills=series.attempt.skills.copy())
             yield (
                 index,
                 image,
                 screen,
                 action,
-                owned.copy(),
-                replace(series, phase=phase),
+                attempt.skills,
+                replace(series, phase=phase, attempt=attempt),
             )
         if action:
-            if action == "home":
-                owned.clear()
             view = json.loads(raw)
-            series.apply(action, view.get("map_name"))
-            update_skills(owned, view, action)
+            apply_action(series, view, action)
 
 
 def benchmark(folder, selected, models, repeat):

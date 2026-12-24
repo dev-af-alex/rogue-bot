@@ -685,13 +685,9 @@ class LocalRecognitionTest(unittest.TestCase):
     def fallback_run(self):
         run = make_session(self)
         run.series = Series(1, phase="playing")
-        run.owned = set()
         run.allow_codex = True
         run.codex_settings = None
-        run.partial_cards = None
-        run.retry_reason = None
         run.path = run.folder / "test.png"
-        run.codex_snap = None
         run.snap = np.zeros((100, 100, 3), dtype=np.uint8)
         return run
 
@@ -829,8 +825,6 @@ class LocalRecognitionTest(unittest.TestCase):
 
     def test_long_board_movement_uses_elapsed_time_before_fallback(self):
         run = make_session(self)
-        run.retry_reason = None
-        run.partial_cards = None
         run.clock = Mock(side_effect=[0, 0.05, 2.86, 3.99, 4, 5])
         moving = {"screen": "retry", "reason": "moving"}
         for _ in range(4):

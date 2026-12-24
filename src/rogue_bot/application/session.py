@@ -22,16 +22,16 @@ from rogue_bot.adapters.vision.verification import (
     preview,
     shop_progress,
 )
-from rogue_bot.application.skills import policy, update_skills
+from rogue_bot.application.context import EventContext, apply_action
+from rogue_bot.application.skills import policy
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain import decisions
-from rogue_bot.domain.decisions import TAPS, settled_offer
+from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import RESULTS, Exchange, Line, pull_ms
 from rogue_bot.domain.miner import treasure_complete
 from rogue_bot.domain.modes import MODES, SCROLL
 from rogue_bot.domain.series import FINISH, Series
-from rogue_bot.domain.strategy import vendor_side
 
 SECONDS_PER_ATTEMPT = 20 * 60
 MAX_IDLE_SECONDS = 120
@@ -82,14 +82,8 @@ class Run:
         if mode == "fishing":
             count = None
         self.series = Series(count, mode=mode, level=level)
-        self.owned = set()
         self.previous = None
-        self.uncertain_since = None
-        self.retry_reason = None
-        self.retry_since = None
-        self.partial_cards = None
-        self.home_seen = None
-        self.skill_offer = None
+        self.event = EventContext()
         self.exchange = Exchange() if release_rare else None
         self.bait_cost = None
         self.allow_codex = allow_codex
@@ -119,8 +113,8 @@ class Run:
     def reset_observation(self):
         """Discard incomplete detections without forgetting the last confirmed input."""
         self.series.selected = False
-        self.partial_cards = self.retry_reason = self.retry_since = self.uncertain_since = None
-        self.skill_offer = self.home_seen = self.codex_snap = None
+        self.event = EventContext()
+        self.codex_snap = None
         self.recorder.reset()
 
     def restore(self):
@@ -135,7 +129,7 @@ class Run:
     def apply(self, view, action):
         self.codex_snap = None
         self.last_action = self.clock()
-        self.series.apply(action, view.get("map_name"))
+        apply_action(self.series, view, action)
         if self.exchange and "exchange" in view:
             self.exchange = Exchange(**view["exchange"])
             self.exchange.apply(view, action)
@@ -151,37 +145,9 @@ class Run:
             self.let_go = False
             self.line.floor = view.get("floor")
             self.line.learn(view.get("samples", ()))
-        if action == "home":
-            self.owned.clear()
-        update_skills(self.owned, view, action)
 
     def recheck(self, view):
-        previous = self.partial_cards
-        self.partial_cards = None
-        if not view:
-            reason = "unknown"
-        elif view["screen"] == "settling":
-            self.partial_cards = view.get("cards")
-            offer = settled_offer(view, previous)
-            if offer:
-                self.retry_reason = None
-                return offer
-            reason = "dealing"
-        elif view["screen"] == "retry":
-            reason = view["reason"]
-        elif view["screen"] == "vendor" and not vendor_side(*view["curses"]):
-            reason = "unclear curses"
-        else:
-            self.retry_reason = None
-            return view
-        now = self.clock()
-        if self.retry_reason != reason:
-            self.retry_reason = reason
-            self.retry_since = now
-        grace = {"moving": 4.0, "bandit dice": 2.5, "dealing": 1.5}.get(reason, 0.75)
-        if not self.partial_cards and now - self.retry_since >= grace:
-            return None
-        return {"screen": "wait", "reason": reason}
+        return self.event.recheck(view, self.clock)
 
     def recognize_fishing(self, frame):
         age = self.clock() - self.last_action
@@ -270,7 +236,9 @@ class Run:
             view = local(
                 frame,
                 prefer_shop=self.series.prefer_shop,
-                retry_owned=self.owned if self.retry_reason == "dealing" else None,
+                retry_owned=self.series.attempt.skills
+                if self.event.retry_reason == "dealing"
+                else None,
             )
         view = self.recheck(view)
         self.local_time = time.monotonic() - start
@@ -293,7 +261,7 @@ class Run:
         try:
             view = inspect_game(
                 self.path,
-                self.owned,
+                self.series.attempt.skills,
                 self.series.phase,
                 prefer_shop=self.series.prefer_shop,
                 settings=self.codex_settings,
@@ -370,14 +338,14 @@ class Run:
     def process_observation(self, frame, view):
         screen = view["screen"]
         if screen != "home":
-            self.home_seen = None
+            self.event.home_seen = None
         if screen != "skills":
-            self.skill_offer = None
+            self.event.skill_offer = None
         if screen == "wait":
-            self.uncertain_since = None
+            self.event.uncertain_since = None
             self.record(view)
             return
-        action, point = plan(view, self.series, self.owned, frame)
+        action, point = plan(view, self.series, self.series.attempt.skills, frame)
         if screen in FINISH and point:
             view = {**view, "verified_continue": list(point)}
         if not action:
@@ -400,13 +368,13 @@ class Run:
             ):
                 raise RuntimeError(Message("elite_cost"))
             now = self.clock()
-            if self.uncertain_since is None:
-                self.uncertain_since = now
-            elif now - self.uncertain_since >= UNKNOWN_SECONDS:
+            if self.event.uncertain_since is None:
+                self.event.uncertain_since = now
+            elif now - self.event.uncertain_since >= UNKNOWN_SECONDS:
                 reason = view.get("reason") or view.get("error") or screen
                 raise RuntimeError(Message("uncertain", seconds=UNKNOWN_SECONDS, reason=reason))
             return
-        self.uncertain_since = None
+        self.event.uncertain_since = None
         if self.animation_pending(frame, view):
             return
         self.verify_and_execute(view, action, point)
@@ -423,9 +391,9 @@ class Run:
         # On the emulator the names become legible before cards accept taps.
         if screen == "skills" and self.phone.mode in ("grpc", "grpc-rgb"):
             now = self.clock()
-            if not self.skill_offer or self.skill_offer[0] != view:
-                self.skill_offer = view, now
-            if now - self.skill_offer[1] < 0.4:
+            if not self.event.skill_offer or self.event.skill_offer[0] != view:
+                self.event.skill_offer = view, now
+            if now - self.event.skill_offer[1] < 0.4:
                 self.record({"screen": "wait", "reason": "dealing"})
                 return True
         # Treasure Miner accepts no input while the reveal/reward animation
@@ -451,9 +419,9 @@ class Run:
                 return True
         if screen == "home":
             # Let delayed post-run overlays appear before starting or stopping.
-            if self.home_seen is None:
-                self.home_seen = time.monotonic()
-            if time.monotonic() - self.home_seen < 2:
+            if self.event.home_seen is None:
+                self.event.home_seen = time.monotonic()
+            if time.monotonic() - self.event.home_seen < 2:
                 self.record(view)
                 return True
         return False

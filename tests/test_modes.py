@@ -10,7 +10,7 @@ from rogue_bot.adapters.vision.entry import (
 )
 from rogue_bot.application.session import plan
 from rogue_bot.domain.modes import MODES
-from rogue_bot.domain.series import Series
+from rogue_bot.domain.series import AttemptContext, Series
 from tests.support import make_session
 
 
@@ -205,7 +205,13 @@ class ShopMapTest(unittest.TestCase):
     def test_takes_shop_on_either_side_without_reading_balance(self):
         from rogue_bot.adapters.vision.screens import shop_path
 
-        series = Series(1, mode="elite", level=82, phase="playing", map_name="Ancient Waterway")
+        series = Series(
+            1,
+            mode="elite",
+            level=82,
+            phase="playing",
+            attempt=AttemptContext("Ancient Waterway"),
+        )
         for other in (None, "camp"):
             for icons, expected in [
                 (["shop", other], ("left", (103, 553))),
@@ -233,7 +239,9 @@ class ShopMapTest(unittest.TestCase):
             ("adventure", 81, "New Elysium", "left"),
         ]:
             with self.subTest(mode=mode, level=level, name=name):
-                series = Series(1, mode=mode, level=level, phase="playing", map_name=name)
+                series = Series(
+                    1, mode=mode, level=level, phase="playing", attempt=AttemptContext(name)
+                )
                 self.assertEqual(plan(view, series, set(), None)[0], expected)
                 self.assertEqual(
                     plan({"screen": "path", "side": "left"}, series, set(), None)[0],
@@ -258,14 +266,13 @@ class ShopMapTest(unittest.TestCase):
         self.assertEqual(view["map_name"], "Ancient Waterway")
         run = make_session(self)
         run.series = Series(2, mode="elite")
-        run.owned = set()
         run.apply(view, "ready")
         run.apply({"screen": "elite", "cost": 5}, "increase")
         run.apply({"screen": "elite", "cost": 10}, "increase")
         run.apply({"screen": "elite", "cost": 15}, "home")
         self.assertTrue(run.series.prefer_shop)
         run.apply({"screen": "victory"}, "victory")
-        self.assertIsNone(run.series.map_name)
+        self.assertIsNone(run.series.attempt.map_name)
         run.apply({"screen": "challenge", "map_name": "Atlantis"}, "ready")
         run.apply({"screen": "elite", "cost": 15}, "home")
         self.assertFalse(run.series.prefer_shop)
@@ -289,7 +296,9 @@ class ShopMapTest(unittest.TestCase):
         self.assertFalse(series.prefer_shop)
 
     def test_elisium_prefers_either_shop_card_even_without_silver(self):
-        series = Series(1, mode="elite", level=81, phase="playing", map_name="Elysium")
+        series = Series(
+            1, mode="elite", level=81, phase="playing", attempt=AttemptContext("Elysium")
+        )
         for shop, other in [("left", "right"), ("right", "left")]:
             for tokens in (None, 0, 189, 190, 700):
                 view = {
@@ -313,7 +322,11 @@ class ShopMapTest(unittest.TestCase):
     def test_path_must_still_show_the_same_shop_before_tapping(self):
         run = make_session(self)
         run.series = Series(
-            1, mode="elite", level=82, phase="playing", map_name="Ancient Waterway"
+            1,
+            mode="elite",
+            level=82,
+            phase="playing",
+            attempt=AttemptContext("Ancient Waterway"),
         )
         run.phone = Mock()
         view = {"screen": "path", "shop_side": "right"}

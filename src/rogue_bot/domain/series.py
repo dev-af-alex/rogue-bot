@@ -8,6 +8,13 @@ FINISH = {"victory", "defeat"}
 
 
 @dataclass
+class AttemptContext:
+    map_name: str | None = None
+    skills: set[str] = field(default_factory=set)
+    tokens: int | None = None
+
+
+@dataclass
 class Series:
     limit: int | None
     completed: int = 0
@@ -16,13 +23,13 @@ class Series:
     level: int = 82
     selected: bool = False
     scrolls: int = 0
-    map_name: str | None = None
+    attempt: AttemptContext = field(default_factory=AttemptContext)
     rewards: FishingRewards = field(default_factory=FishingRewards)
     checked_lakes: set[str] = field(default_factory=set)
 
     @property
     def prefer_shop(self):
-        return always_take_shop(self.map_name)
+        return always_take_shop(self.attempt.map_name)
 
     def next_home(self):
         if self.phase == "playing" or self.limit is None:
@@ -31,7 +38,7 @@ class Series:
 
     def apply(self, action, map_name=None):
         if action == "ready" or (action == "home" and not self.selected):
-            self.map_name = map_name
+            self.attempt = AttemptContext(map_name)
         # The confirmation dialog omits the chapter. Bind it to our last READY.
         if action != "increase":
             self.selected = action == "ready"
@@ -50,6 +57,6 @@ class Series:
             if self.phase == "playing":
                 self.completed += 1
             self.phase = "returning"
-            self.map_name = None
+            self.attempt = AttemptContext()
         elif action == "done":
             self.phase = "done"

@@ -35,7 +35,7 @@ class RecoveryTest(unittest.TestCase):
     def test_disconnect_rechecks_state_in_same_run(self):
         run = self.run_bot
         run.series.phase = "playing"
-        run.owned.add("Test")
+        run.series.attempt.skills.add("Test")
         self.menu.return_value = None
 
         def step():
@@ -50,7 +50,7 @@ class RecoveryTest(unittest.TestCase):
             run.play()
         self.device.ensure.assert_called_once()
         run.phone.close.assert_called_once()
-        self.assertEqual(run.owned, {"Test"})
+        self.assertEqual(run.series.attempt.skills, {"Test"})
         self.assertEqual(run.db.execute("SELECT COUNT(*) FROM launches").fetchone()[0], 1)
         run.phone.tap.assert_not_called()
 
@@ -83,11 +83,11 @@ class RecoveryTest(unittest.TestCase):
             if not controller.recoveries:
                 run.series.completed = 3
                 run.series.phase = "returning"
-                run.owned.add("Test")
+                run.series.attempt.skills.add("Test")
                 run.deadline = 1e12
                 raise RuntimeError(Message("grpc_error", error="UNAVAILABLE"))
             self.assertEqual(run.series.completed, 3)
-            self.assertEqual(run.owned, {"Test"})
+            self.assertEqual(run.series.attempt.skills, {"Test"})
             self.assertEqual(run.deadline, 1e12)
             run.series.phase = "done"
 

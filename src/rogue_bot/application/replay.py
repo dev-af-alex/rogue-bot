@@ -11,8 +11,8 @@ from rogue_bot.adapters.storage.journal import reader
 from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.screens import local
+from rogue_bot.application.context import apply_action
 from rogue_bot.application.session import plan
-from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.series import Series
 
 
@@ -25,7 +25,6 @@ def frame_path(folder, name):
 
 def replay(folder, *, check_ocr=False):
     counts = Counter()
-    owned = set()
     with reader(folder) as db:
         mode, level = db.execute("SELECT mode,level FROM settings").fetchone()
         limit = db.execute("SELECT requested FROM launches LIMIT 1").fetchone()[0]
@@ -59,15 +58,12 @@ def replay(folder, *, check_ocr=False):
                     match = local_view and local_view.get("screen") == view.get("screen")
                     counts["ocr_matched" if match else "ocr_review"] += 1
             if action:
-                predicted = plan(view, series, owned, None)[0]
+                predicted = plan(view, series, series.attempt.skills, None)[0]
                 counts["matched" if predicted == action else "review"] += 1
                 if predicted != action:
                     print(name, action, "=>", predicted)
         if action:
-            series.apply(action, view.get("map_name"))
-            if action == "home":
-                owned.clear()
-            update_skills(owned, view, action)
+            apply_action(series, view, action)
     return counts
 
 

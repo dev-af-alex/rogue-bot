@@ -307,7 +307,6 @@ class DiceTransitionTest(unittest.TestCase):
 
         run.phone = Mock()
         run.series = Series(1, phase="playing")
-        run.owned = set()
         run.record = Mock()
         view = {"screen": "dice", "points": 7}
         run.previous = ("throw", None, view)
@@ -392,7 +391,6 @@ class RunBudgetTest(unittest.TestCase):
 
         run = make_session(self)
         run.series = Series(1, phase="playing", mode="elite")
-        run.owned = set()
         run.folder = Path(self.enterContext(TemporaryDirectory()))
         return run
 
@@ -597,7 +595,6 @@ class ReviveTest(unittest.TestCase):
 
         run.phone = Mock()
         run.series = Series(1, phase="playing")
-        run.owned = set()
         run.record = Mock()
         view = {"screen": "revive", "free_left": 2}
         run.previous = ("revive", None, view)

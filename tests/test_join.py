@@ -56,9 +56,9 @@ class JoinTest(unittest.TestCase):
             view = {"screen": "skills", "skills": ["Corrosion", "Cleave", "Fire Weapon"]}
             with patch("rogue_bot.application.session.local", return_value=view):
                 run.step()
-            self.assertEqual(run.owned, {"Corrosion"})
+            self.assertEqual(run.series.attempt.skills, {"Corrosion"})
         with closing(Run(self.folder, False, phone=self.phone)) as run:
-            self.assertEqual(run.owned, {"Corrosion"})
+            self.assertEqual(run.series.attempt.skills, {"Corrosion"})
             self.assertIsNone(run.series.next_home())
             with (
                 patch(
