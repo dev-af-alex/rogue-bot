@@ -493,9 +493,10 @@ def cursed_vendor(frame):
 
 def moving_on_board(frame):
     # Pale die above the board and a roll counter also occur at forks.
+    # Sample the rim so a two-digit roll cannot cover the right probe.
     if not all(
         np.max(abs(frame[4 * y, 4 * x].astype(int) - [255, 239, 240])) < 12
-        for x, y in ((140, 150), (152, 184), (173, 160))
+        for x, y in ((140, 150), (152, 184), (173, 150))
     ):
         return False
     return (

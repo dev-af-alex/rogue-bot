@@ -617,6 +617,15 @@ class LocalRecognitionTest(unittest.TestCase):
             labels.clear()
             self.assertFalse(vision.moving_on_board(frame))
 
+    def test_two_digit_board_number_does_not_hide_the_die(self):
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        frame[146 * 4 : 191 * 4, 137 * 4 : 181 * 4] = [255, 238, 239]
+        frame[156 * 4 : 181 * 4, 166 * 4 : 176 * 4] = 0
+        with patch.object(vision, "read", side_effect=["17/30", "", ""]):
+            self.assertTrue(vision.moving_on_board(frame))
+            frame[146 * 4 : 191 * 4, 166 * 4 : 181 * 4] = 0
+            self.assertFalse(vision.moving_on_board(frame))
+
     def test_long_board_movement_uses_elapsed_time_before_fallback(self):
         run = make_session(self)
         run.retry_reason = None
