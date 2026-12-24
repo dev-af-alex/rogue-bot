@@ -187,6 +187,57 @@ class RecoveryTest(unittest.TestCase):
         self.run_bot.phone.frame.assert_not_called()
         self.report.assert_called_once_with("recovering", 1)
 
+    def test_recovery_closes_verified_notice_and_still_requires_the_same_run(self):
+        run = self.run_bot
+        run.series.phase = "playing"
+        run.phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
+        notice = {"screen": "notice", "footer_y": 623}
+        self.menu.side_effect = [notice, {"screen": "home"}]
+        with (
+            patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=notice),
+            patch("rogue_bot.application.autonomy.time.sleep"),
+            self.assertRaises(RuntimeError) as error,
+        ):
+            run.recover(run, RuntimeError(Message("foreground")))
+        self.assertEqual(error.exception.args[0].key, "resume_run")
+        run.phone.tap.assert_called_once_with((159, 623), False)
+        self.assertEqual(list(journal.actions(run.db)), [(notice, "close_notice")])
+        self.assertFalse(journal.input_pending(run.db))
+        self.assertEqual(run.series.phase, "playing")
+
+    def test_recovery_cancels_stale_notice_then_accepts_actual_board(self):
+        run = self.run_bot
+        run.series.phase = "playing"
+        run.phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
+        self.menu.side_effect = [{"screen": "notice"}, None]
+        with (
+            patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=None),
+            patch("rogue_bot.application.autonomy.time.sleep"),
+            patch("rogue_bot.application.autonomy.local", return_value={"screen": "roll"}),
+        ):
+            run.recover(run, RuntimeError(Message("foreground")))
+        run.phone.tap.assert_not_called()
+        self.assertFalse(journal.input_pending(run.db))
+
+    def test_lost_notice_receipt_blocks_another_reconnect(self):
+        run = self.run_bot
+        run.series.phase = "playing"
+        run.phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
+        run.phone.tap.side_effect = subprocess.TimeoutExpired("adb", 3)
+        self.menu.return_value = {"screen": "notice"}
+        with (
+            patch(
+                "rogue_bot.adapters.vision.verification.entry_screen",
+                return_value=self.menu.return_value,
+            ),
+            self.assertRaises(RuntimeError) as error,
+        ):
+            run.recover(run, RuntimeError(Message("foreground")))
+        self.assertEqual(error.exception.args[0].key, "input_unknown")
+        self.assertTrue(journal.input_pending(run.db))
+        run.phone.tap.assert_called_once()
+        self.device.ensure.assert_called_once()
+
     def test_never_start_again_after_return_to_menu(self):
         run = self.run_bot
         run.series.phase = "playing"

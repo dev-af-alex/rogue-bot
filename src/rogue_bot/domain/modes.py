@@ -17,13 +17,17 @@ ENTRY_SCREENS = {"home", "challenge", "elite", "notice"}
 SCROLL = {"earlier", "later"}
 
 
+def close_notice(view):
+    return "close_notice", (159, view.get("footer_y", 665))
+
+
 def entry_action(view, series):
     screen = view["screen"]
     next_home = series.next_home()
     if next_home is None:
         return None, None
     if screen == "notice":
-        return "close_notice", (159, view.get("footer_y", 665))
+        return close_notice(view)
     finished = next_home == "done"
     if screen == "home":
         if finished:

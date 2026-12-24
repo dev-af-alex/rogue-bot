@@ -31,7 +31,7 @@ from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import RESULTS, Exchange, Line, pull_ms
 from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.miner import treasure_complete
-from rogue_bot.domain.modes import MODES, SCROLL
+from rogue_bot.domain.modes import MODES, SCROLL, close_notice
 from rogue_bot.domain.series import FINISH, Series
 
 SECONDS_PER_ATTEMPT = 20 * 60
@@ -329,17 +329,29 @@ class Run:
             return False
         return verification.stale(self.phone.frame(), view, point, self.series, self.snap)
 
-    def step(self):
+    def begin_observation(self, frame=None):
         self.wait_point = None
         self.spinning = False
         ocr.reset_ocr_stats()
         self.start = time.monotonic()
         self.codex_time = self.verify_time = 0
-        frame = self.phone.frame()
+        if frame is None:
+            frame = self.phone.frame()
         self.capture_time = time.monotonic() - self.start
         self.snap = preview(frame)
         self.path = self.folder / f"{time.time_ns()}.png"
         self.recorder.capture(self.path, self.snap)
+        return frame
+
+    def dismiss_recovery_notice(self, frame, notice):
+        if notice["screen"] != "notice" or journal.input_pending(self.db):
+            raise RuntimeError(Message("input_unknown"))
+        self.begin_observation(frame)
+        self.local_time = 0
+        self.verify_and_execute(notice, *close_notice(notice))
+
+    def step(self):
+        frame = self.begin_observation()
         view = self.recognize(frame)
         self.process_observation(frame, view)
 

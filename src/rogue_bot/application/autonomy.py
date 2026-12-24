@@ -36,7 +36,7 @@ class Autonomy:
         self.report = report
         self.attempts = 0
 
-    def wait_screen(self, phone, level, *, playing):
+    def wait_screen(self, phone, level, *, playing, run=None):
         """Neither an Android foreground check nor a loading animation confirms a run."""
         if phone.serial != SERIAL or not phone.mode.startswith("grpc"):
             raise RuntimeError(Message("grpc_device"))
@@ -44,6 +44,13 @@ class Autonomy:
         while not self.cancelled() and time.monotonic() < deadline:
             frame = phone.frame()
             menu = entry_screen(frame, level)
+            if playing and run and menu and menu["screen"] == "notice":
+                # Close only a verified overlay. Keep looking for the board underneath.
+                if self.cancelled():
+                    return
+                run.dismiss_recovery_notice(frame, menu)
+                time.sleep(0.5)
+                continue
             if menu and menu["screen"] != "wait":
                 if playing:
                     raise RuntimeError(Message("resume_run"))
@@ -59,7 +66,9 @@ class Autonomy:
         if not self.cancelled():
             raise RuntimeError(Message("resume_run" if playing else "entry_screen"))
 
-    def reconnect(self, phone, level, playing, exc):
+    def reconnect(self, phone, level, playing, exc, run=None):
+        if run and journal.input_pending(run.db):
+            raise RuntimeError(Message("input_unknown")) from exc
         while transient(exc) and self.attempts < 2 and not self.cancelled():
             self.attempts += 1
             self.report("recovering", self.attempts)
@@ -70,26 +79,26 @@ class Autonomy:
             phone.close()
             try:
                 self.device.ensure(self.cancelled)
-                self.wait_screen(phone, level, playing=playing)
+                self.wait_screen(phone, level, playing=playing, run=run)
                 return
             except (RuntimeError, subprocess.SubprocessError) as failure:
+                if run and journal.input_pending(run.db):
+                    raise RuntimeError(Message("input_unknown")) from failure
                 exc = failure
         raise exc
 
-    def prepare(self, phone, level, *, playing):
+    def prepare(self, phone, level, *, playing, run=None):
         try:
-            self.wait_screen(phone, level, playing=playing)
+            self.wait_screen(phone, level, playing=playing, run=run)
         except (RuntimeError, subprocess.SubprocessError) as exc:
-            self.reconnect(phone, level, playing, exc)
+            self.reconnect(phone, level, playing, exc, run)
         if self.cancelled():
             raise PreparationCancelled
 
     def recover(self, run, exc):
         if not transient(exc) or run.series.mode == "fishing":
             raise exc
-        if journal.input_pending(run.db):
-            raise RuntimeError(Message("input_unknown")) from exc
-        self.reconnect(run.phone, run.series.level, run.series.phase == "playing", exc)
+        self.reconnect(run.phone, run.series.level, run.series.phase == "playing", exc, run)
         if self.cancelled():
             return
         run.reset_observation()

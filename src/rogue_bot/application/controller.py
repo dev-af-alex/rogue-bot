@@ -66,7 +66,9 @@ def create_run(folder, options, phone, recorder, *, resume, autonomy=None, devic
         if not resume or options.mode == "fishing":
             return run
         if autonomy:
-            autonomy.prepare(phone, options.level, playing=run.series.phase == "playing")
+            autonomy.prepare(
+                phone, options.level, playing=run.series.phase == "playing", run=run
+            )
             return run
         menu = entry_screen(phone.frame(), options.level)
         if run.series.phase == "playing" and menu:
