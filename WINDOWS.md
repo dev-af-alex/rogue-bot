@@ -16,6 +16,8 @@ Once connected, subsequent launches open the dashboard. Use **Setup** to repeat 
 
 The Windows dashboard starts Android with 8 GiB of RAM and SwiftShader software rendering. Keep enough memory free for Windows and the dashboard as well. SwiftShader avoids the host OpenGL driver and can increase CPU usage. These settings apply at launch and leave the saved AVD profile unchanged.
 
+The dashboard requests Windows HighQoS for its own QEMU process to keep headless rendering responsive. This may increase power use while the emulator is running. It leaves the system power plan and CPU affinity unchanged. **Capture** shows the incoming gRPC frame rate. The Windows video stream can display up to 30 fps.
+
 Install the Android SDK with Emulator and Platform-Tools. Create a Google Play x86_64 AVD named `RogueLegend37` at 1272×2772, 480 dpi. Use a visible window to install Rogue Legend and complete sign-in, then close the emulator. Set `ANDROID_HOME` if your SDK is outside `%LOCALAPPDATA%\Android\Sdk`.
 
 Run **StartEmulator.cmd** next to **RogueBot.exe**. The [emulator dashboard](http://127.0.0.1:8766) checks the tools and the installed profile while Android is off. Click **Go to game**, then **Start emulator**. The panel opens the game without starting a series. Use **Start stream** to check the screen. Close the stream and expand **Device** for restart and shutdown. Only the panel process that launched the AVD can power it off. Setup for a phone and for an AVD is confirmed separately.
