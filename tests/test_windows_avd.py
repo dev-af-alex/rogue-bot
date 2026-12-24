@@ -111,6 +111,18 @@ class WindowsAVDTest(unittest.TestCase):
         adb.assert_called_once()
         self.assertIn("am", adb.call_args.args)
 
+    def boot_args(self):
+        self.sockets.side_effect = [set(), self.ports]
+        with patch.object(self.avd, "inspect", return_value="home"):
+            self.avd.boot(lambda: False)
+        return self.start.call_args.args[0]
+
+    def test_launch_reserves_more_guest_memory_for_scene_changes(self):
+        args = self.boot_args()
+        self.assertIn("-memory", args)
+        self.assertEqual(args[args.index("-memory") + 1], "8192")
+        self.assertEqual(args.count("-memory"), 1)
+
     def test_setup_only_lists_profiles_and_requires_the_exact_name(self):
         with patch.object(subprocess, "check_output") as listing:
             listing.return_value = b"Pixel_7\r\nRogueLegend37-test\r\n"

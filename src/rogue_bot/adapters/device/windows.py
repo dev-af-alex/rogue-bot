@@ -105,6 +105,8 @@ class WindowsAVD(BaseAVD):
             "-grpc",
             str(GRPC_PORT),
             "-grpc-use-token",
+            "-memory",
+            "8192",
             "-gpu",
             "host",
             "-no-snapshot",
