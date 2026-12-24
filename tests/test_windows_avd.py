@@ -123,6 +123,12 @@ class WindowsAVDTest(unittest.TestCase):
         self.assertEqual(args[args.index("-memory") + 1], "8192")
         self.assertEqual(args.count("-memory"), 1)
 
+    def test_launch_avoids_host_opengl_for_headless_rendering(self):
+        args = self.boot_args()
+        self.assertEqual(args.count("-gpu"), 1)
+        self.assertEqual(args[args.index("-gpu") + 1], "swiftshader")
+        self.assertNotIn("host", args)
+
     def test_setup_only_lists_profiles_and_requires_the_exact_name(self):
         with patch.object(subprocess, "check_output") as listing:
             listing.return_value = b"Pixel_7\r\nRogueLegend37-test\r\n"

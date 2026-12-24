@@ -108,7 +108,7 @@ class WindowsAVD(BaseAVD):
             "-memory",
             "8192",
             "-gpu",
-            "host",
+            "swiftshader",
             "-no-snapshot",
             "-no-audio",
             "-no-metrics",
