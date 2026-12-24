@@ -11,6 +11,21 @@ from tests.support import decide, make_session, target
 
 
 class GameSpeedTest(unittest.TestCase):
+    def test_read_maximum_without_cycling_speed(self):
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        with (
+            patch.object(vision, "speed_visible", return_value=True),
+            patch.object(
+                vision,
+                "read",
+                side_effect=lambda _, box, t: (
+                    "x4" if box == (42, 648, 66, 667) and t == 150 else "XG"
+                ),
+            ),
+        ):
+            self.assertEqual(vision.game_speed(frame), 4)
+            self.assertIsNone(vision.speed_control(frame))
+
     def test_wait_for_speed_transition_without_repeating_a_stuck_button(self):
         run = make_session(self)
         run.clock = Mock(return_value=0.2)
@@ -245,6 +260,21 @@ class LocalRecognitionTest(unittest.TestCase):
             path.assert_not_called()
             self.assertEqual(shop.call_count, 2)
 
+    def test_higher_token_balance_rechecked_at_path(self):
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        vision.crop(frame, (4, 42, 26, 49))[:] = (242, 203, 152)
+        labels = {
+            (57, 606, 142, 631): "Path A",
+            (176, 606, 262, 631): "Path B",
+            (24, 36, 69, 57): "86",
+        }
+        with patch.object(vision, "read", side_effect=lambda _, box, *a: labels.get(box, "")):
+            view = vision.read_path(frame, ["shop", "camp"], False)
+            self.assertEqual(view, {"screen": "path", "shop_side": "left", "tokens": 86})
+            self.assertEqual(plan(view, Series(1, phase="playing"), set(), None)[0], "right")
+            labels[24, 36, 69, 57] = "8?"
+            self.assertIsNone(vision.read_path(frame, ["shop", "camp"], False))
+
     def test_path_retries_merged_digits_before_choosing_camp(self):
         for balance, side in [("88", "right"), ("190", "left"), ("8?", None)]:
             with (
@@ -254,8 +284,9 @@ class LocalRecognitionTest(unittest.TestCase):
                     side_effect=["PathA", "Path B", "", balance],
                 ) as read,
             ):
-                view = vision.read_path(None, ["shop", "camp"], False)
-                read.assert_called_with(None, (24, 71, 69, 92), 225)
+                frame = np.zeros((2772, 1272, 3), np.uint8)
+                view = vision.read_path(frame, ["shop", "camp"], False)
+                read.assert_called_with(frame, (24, 71, 69, 92), 225)
                 if side is None:
                     self.assertIsNone(view)
                 else:

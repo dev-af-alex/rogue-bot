@@ -364,11 +364,10 @@ class PathDecisionTest(unittest.TestCase):
             patch("rogue_bot.adapters.vision.screens.path_icon", side_effect=["shop", "camp"]),
             patch(
                 "rogue_bot.adapters.vision.screens.read",
-                side_effect=["Path A", "Path B", "?"] * 2,
+                side_effect=["Path A", "Path B", "?", "?"] * 2,
             ),
-            patch("rogue_bot.adapters.vision.screens.resample"),
         ):
-            self.assertIsNone(shop_path(None))
+            self.assertIsNone(shop_path(np.zeros((2772, 1272, 3), np.uint8)))
 
     def test_path_retries_unclear_labels_on_resampled_image(self):
         from unittest.mock import patch
@@ -381,9 +380,9 @@ class PathDecisionTest(unittest.TestCase):
                 "rogue_bot.adapters.vision.screens.read",
                 side_effect=["Path ?", "Path A", "Path B", "95"],
             ),
-            patch("rogue_bot.adapters.vision.screens.resample"),
         ):
-            self.assertEqual(decide(shop_path(None), set()), "right")
+            frame = np.zeros((2772, 1272, 3), np.uint8)
+            self.assertEqual(decide(shop_path(frame), set()), "right")
 
 
 class RunBudgetTest(unittest.TestCase):

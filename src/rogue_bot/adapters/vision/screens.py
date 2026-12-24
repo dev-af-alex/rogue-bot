@@ -18,13 +18,16 @@ def enabled(frame, x, y):
     return blue < 50 and green > 145 and red > 205
 
 
+def silver_icon(frame, box):
+    b, g, r = cv2.split(crop(frame, box))
+    return ((b > 210) & (g > 155) & (r < 200)).mean() > 0.3
+
+
 def silver_shop_layout(frame, offset=0):
     # Both SHOP and BLACK MARKET have the same silver tokens and bottom controls.
     for x, y in [(171, 283), (261, 360), (261, 445), (261, 535), (259, 284)]:
         y -= offset
-        icon = crop(frame, (x - 3, y - 3, x + 3, y + 3))
-        b, g, r = cv2.split(icon)
-        if ((b > 210) & (g > 155) & (r < 200)).mean() > 0.3:
+        if silver_icon(frame, (x - 3, y - 3, x + 3, y + 3)):
             return (
                 read(frame, (40, 640, 123, 670)) == "Exit"
                 and read(frame, (150, 632, 238, 657)) == "Reroll"
@@ -119,11 +122,18 @@ def speed_visible(frame):
     return chevrons.mean() > 0.08 and background.mean() > 0.25
 
 
-def speed_control(frame):
+def game_speed(frame):
     if speed_visible(frame):
-        label = read(frame, (41, 645, 68, 671), 0).casefold()
-        if re.fullmatch(r"[x×][1-3]", label):
-            return {"screen": "speed", "multiplier": int(label[1])}
+        label = read(frame, (42, 648, 66, 667), 150).casefold()
+        if re.fullmatch(r"[x×][1-4]", label):
+            return int(label[1])
+    return None
+
+
+def speed_control(frame):
+    value = game_speed(frame)
+    if value and value < 4:
+        return {"screen": "speed", "multiplier": value}
     return None
 
 
@@ -305,7 +315,8 @@ def read_path(frame, icons, prefer_shop):
     if prefer_shop:
         return view
     # Touching digits (notably 88) can merge at the default threshold.
-    balance = (24, 71, 69, 92)
+    higher = silver_icon(frame, (4, 42, 26, 49))
+    balance = (24, 36, 69, 57) if higher else (24, 71, 69, 92)
     tokens = read(frame, balance)
     if not tokens.isdecimal():
         tokens = read(frame, balance, 225)
