@@ -10,6 +10,46 @@ from rogue_bot.domain.series import Series
 from tests.support import decide, make_session, target
 
 
+class GameSpeedTest(unittest.TestCase):
+    def test_wait_for_speed_transition_without_repeating_a_stuck_button(self):
+        run = make_session(self)
+        run.clock = Mock(return_value=0.2)
+        run.last_action = 0
+        run.record = Mock()
+        view = {"screen": "speed", "multiplier": 2}
+        run.previous = ("speed", None, view)
+        self.assertTrue(run.animation_pending(None, view))
+        run.clock.return_value = 1
+        self.assertFalse(run.animation_pending(None, dict(view, multiplier=3)))
+        with self.assertRaises(RuntimeError):
+            run.animation_pending(None, view)
+        run.phone.tap.assert_not_called()
+
+    def test_raise_only_visible_lower_speeds_and_verify_latest_frame(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        badge = vision.crop(frame, (15, 646, 68, 672))
+        badge[:] = (70, 45, 55)
+        badge[:20] = (155, 210, 230)
+        playing = Series(1, phase="playing")
+        for value in (1, 2, 3):
+            with patch.object(vision, "read", return_value=f"x{value}"):
+                view = vision.local(frame)
+                self.assertEqual(view, {"screen": "speed", "multiplier": value})
+                self.assertEqual(plan(view, playing, set(), frame), ("speed", (41, 659)))
+                self.assertEqual(plan(view, Series(1), set(), frame), (None, None))
+                self.assertFalse(stale(frame, view, (41, 659), playing, None))
+        for label in ("x4", "x10", "1", "", "x2.5"):
+            with patch.object(vision, "read", return_value=label):
+                self.assertEqual(vision.local(frame), {"screen": "wait"})
+                self.assertTrue(stale(frame, view, (41, 659), playing, None))
+        self.assertIsNone(decide({"screen": "speed", "multiplier": 4}, set()))
+        badge[:] = 0
+        with patch.object(vision, "read", return_value="x3"):
+            self.assertTrue(stale(frame, view, (41, 659), playing, None))
+
+
 class PowerUpTest(unittest.TestCase):
     def test_higher_skill_dialog_requires_fresh_matching_cards(self):
         from rogue_bot.adapters.vision.verification import stale

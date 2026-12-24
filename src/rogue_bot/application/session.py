@@ -413,6 +413,13 @@ class Run:
 
     def animation_pending(self, frame, view):
         screen = view["screen"]
+        if screen == "speed" and self.previous and self.previous[0] == "speed":
+            # The battle keeps moving even if the speed control did not respond.
+            if self.clock() - self.last_action < 0.6:
+                self.record({"screen": "wait", "reason": "transition"})
+                return True
+            if view["multiplier"] <= self.previous[2]["multiplier"]:
+                raise RuntimeError(Message("no_transition", action="speed"))
         # On the emulator the names become legible before cards accept taps.
         if screen == "skills" and self.phone.mode in ("grpc", "grpc-rgb"):
             now = self.clock()

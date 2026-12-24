@@ -17,6 +17,7 @@ TAPS = {
     "dismiss": (157, 406),
     "power_next": (159, 601),
     "roll": (157, 589),
+    "speed": (41, 659),
     "claim": (91, 655),
     "stand": (91, 655),
     "throw": (224, 655),
@@ -36,6 +37,9 @@ def settled_offer(view, previous):
 
 def decide(view, owned, skills, *, prefer_shop=False):
     screen = view["screen"]
+    if screen == "speed":
+        value = view.get("multiplier")
+        return "speed" if type(value) is int and 1 <= value < 4 else None
     if screen == "revive":
         if view.get("video_free") is True:
             return "revive_video"

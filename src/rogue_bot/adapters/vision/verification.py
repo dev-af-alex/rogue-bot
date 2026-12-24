@@ -67,6 +67,8 @@ def stale(latest, view, point, series, snapshot):
         return current != {key: value for key, value in view.items() if key != "exchange"}
     if screen in ENTRY_SCREENS:
         return entry_screen(latest, series.level) != view
+    if screen == "speed":
+        return vision.speed_control(latest) != view
     if screen == "revive":
         return revive_offer(latest) != view
     if screen == "vendor":

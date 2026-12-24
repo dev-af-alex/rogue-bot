@@ -106,14 +106,26 @@ def dice_state(frame):
     return None
 
 
-def automatic_play(frame):
+def speed_visible(frame):
     # The speed control stays bright on the moving board and in combat.
     # It disappears on paths and dims behind dialogs. Never mask a red die.
     badge = cv2.resize(crop(frame, (15, 646, 68, 672)), (53, 26), interpolation=cv2.INTER_AREA)
     b, g, r = cv2.split(badge)
     chevrons = (b > 132) & (b < 190) & (g > 195) & (r > 205)
     background = (r < 78) & (r > 42) & (g < 61) & (g > 30) & (b > 54) & (b < 97)
-    if chevrons.mean() <= 0.08 or background.mean() <= 0.25:
+    return chevrons.mean() > 0.08 and background.mean() > 0.25
+
+
+def speed_control(frame):
+    if speed_visible(frame):
+        label = read(frame, (41, 645, 68, 671), 0).casefold()
+        if re.fullmatch(r"[x×][1-3]", label):
+            return {"screen": "speed", "multiplier": int(label[1])}
+    return None
+
+
+def automatic_play(frame):
+    if not speed_visible(frame):
         return False
     b, g, r = cv2.split(crop(frame, (127, 574, 184, 617)))
     red = (r > 190) & (g < 120) & (b < 100)
@@ -641,6 +653,8 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
         return revive
     if claim_visible(frame) and (claim := claim_reward(frame)):
         return claim
+    if speed := speed_control(frame):
+        return speed
     if automatic_play(frame):
         return {"screen": "wait"}
     crown = victory_crown(frame)
