@@ -61,7 +61,7 @@
           <h1 data-i18n="setup.title"></h1>
           <b id="setupCount"></b>
         </div>
-        <p class="hint" data-i18n="setup.hint"></p>
+        <p class="hint" id="setupHint" data-i18n="setup.hint"></p>
         <div id="progress"><div id="bar"></div></div>
         <div>
           <div class="step" id="toolsStep">
@@ -101,10 +101,11 @@
           <div class="step" id="deviceStep">
             <span>3</span>
             <div>
-              <b data-i18n="setup.phone"></b><em data-i18n="setup.done"></em>
+              <b id="setupTarget" data-i18n="setup.phone"></b><em data-i18n="setup.done"></em>
               <small>
-                <span data-i18n="setup.usb"></span>
+                <span id="targetNote" data-i18n="setup.usb"></span>
                 <a
+                  id="usbDrivers"
                   href="https://developer.android.com/studio/run/oem-usb"
                   rel="noopener noreferrer"
                   target="_blank"

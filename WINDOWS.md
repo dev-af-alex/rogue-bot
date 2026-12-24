@@ -12,6 +12,12 @@
 
 Once connected, subsequent launches open the dashboard. Use **Setup** to repeat checks or check GitHub Releases for updates. To update, close the program and extract the new ZIP to a separate folder.
 
+### Android Emulator instead of a phone
+
+Install the Android SDK with Emulator and Platform-Tools. Create a Google Play x86_64 AVD named `RogueLegend37` at 1272×2772, 480 dpi. Use a visible window to install Rogue Legend and complete sign-in, then close the emulator. Set `ANDROID_HOME` if your SDK is outside `%LOCALAPPDATA%\Android\Sdk`.
+
+Run **StartEmulator.cmd** next to **RogueBot.exe**. The [emulator dashboard](http://127.0.0.1:8766) checks the tools and the installed profile while Android is off. Click **Go to game**, then **Start emulator**. The panel opens the game without starting a series. Use **Start stream** to check the screen. Close the stream and expand **Device** for restart and shutdown. Only the panel process that launched the AVD can power it off. Setup for a phone and for an AVD is confirmed separately.
+
 ### Capture and OCR diagnostics
 
 Recognition and live view share a scrcpy stream. Recognition works with live view off. Portable includes scrcpy-server and the PyAV decoder. For ADB screenshots, set `$env:ROGUE_CAPTURE="adb"` in PowerShell before launch. To switch back, run `Remove-Item Env:ROGUE_CAPTURE` and restart.
@@ -43,7 +49,7 @@ On an unchanged screen, the bot calls Codex at most twice before the next action
 
 ## Development
 
-For Android Emulator development, follow the [Windows setup and gRPC checks (in Russian)](docs/architecture.md#windows). The current dashboard can manage the emulator process only on Linux.
+For Android Emulator development, follow the [Windows setup and gRPC checks (in Russian)](docs/architecture.md#windows).
 
 To run from source, install uv, 64-bit Python 3.14, ADB and Tesseract with English language data. Run `Start.cmd`. Codex fallback also requires Codex CLI on `PATH` and ChatGPT sign-in.
 

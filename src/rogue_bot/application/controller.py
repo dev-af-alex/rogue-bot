@@ -83,7 +83,11 @@ def create_run(folder, options, phone, recorder, *, resume, autonomy=None, devic
 class Controller:
     def __init__(self, root, *, device=None):
         self.root = root
-        self.wizard = Wizard(root.parent) if is_portable() else None
+        self.wizard = None
+        if is_portable():
+            self.wizard = Wizard(
+                root.parent, check_avd=device.check_installation if device else None
+            )
         self.lock = Lock()
         self.thread = None
         self.folder = None

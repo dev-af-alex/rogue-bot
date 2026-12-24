@@ -273,6 +273,32 @@ def check_managed(browser, url):
     page.close()
 
 
+def check_emulator_setup(browser, url):
+    page = browser.new_page(locale="en-US")
+    page.route(
+        "**/setup",
+        lambda route: route.fulfill(
+            json=dict(
+                enabled=True,
+                managed=True,
+                version="test",
+                ocr=True,
+                adb=True,
+                avd=True,
+                ready=True,
+            )
+        ),
+    )
+    page.goto(url)
+    expect(page.locator("#setupCount")).to_have_text("3 of 3")
+    expect(page.locator("#setupTarget")).to_have_text("Android Emulator")
+    expect(page.locator("#usbDrivers")).to_be_hidden()
+    expect(page.locator("#finish")).to_be_enabled()
+    page.locator("#language").select_option("ru")
+    expect(page.locator("#setupTarget")).to_have_text("Эмулятор Android")
+    page.close()
+
+
 def check_panel(browser, url, control):
     page = browser.new_page(locale="ru-RU")
     mock_video(page)
@@ -375,6 +401,7 @@ def smoke():
                     executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
                 )
                 check_language_fallback(browser, url)
+                check_emulator_setup(browser, url)
                 check_panel(browser, url, control)
                 check_manual(browser, url)
                 check_managed(browser, url)

@@ -39,8 +39,9 @@ def sign_in():
 
 
 class Wizard:
-    def __init__(self, data):
-        self.marker = data / "setup-complete"
+    def __init__(self, data, *, check_avd=None):
+        self.check_avd = check_avd
+        self.marker = data / ("setup-avd-complete" if check_avd else "setup-complete")
         self.lock = Lock()
         self.busy = False
         self.state = {}
@@ -53,12 +54,14 @@ class Wizard:
 
     @property
     def ready(self):
-        return all(self.state.get(k) for k in ("ocr", "adb", "device"))
+        target = "avd" if self.check_avd else "device"
+        return all(self.state.get(k) for k in ("ocr", "adb", target))
 
     def snapshot(self):
         with self.lock:
             return dict(
                 enabled=True,
+                managed=self.check_avd is not None,
                 version=VERSION,
                 latest=self.latest,
                 busy=self.busy,
@@ -118,7 +121,10 @@ class Wizard:
         self._mark("ocr")
         adb = prepare_adb(accepted=action == "adb")
         self._mark("adb", adb)
-        if adb:
+        if adb and self.check_avd:
+            self.check_avd()
+            self._mark("avd")
+        elif adb:
             try:
                 check_device()
             except (OSError, subprocess.SubprocessError) as exc:

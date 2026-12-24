@@ -28,6 +28,14 @@ def launch():
     if args.self_test:
         import av
 
+        from rogue_bot.adapters.device.emulator import ImageFormat
+        from rogue_bot.interfaces.live import encoder
+
+        # Exercise the frozen protobuf runtime and H.264 encoder without a device.
+        request = ImageFormat(format=ImageFormat.RGB888)
+        if ImageFormat.FromString(request.SerializeToString()) != request:
+            raise RuntimeError("Invalid emulator capture schema")
+        encoder("libx264")
         av.CodecContext.create("h264", "r")
         if not Path(index().path).is_file():
             raise FileNotFoundError("index.html")

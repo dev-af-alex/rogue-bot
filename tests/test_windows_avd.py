@@ -111,6 +111,17 @@ class WindowsAVDTest(unittest.TestCase):
         adb.assert_called_once()
         self.assertIn("am", adb.call_args.args)
 
+    def test_setup_only_lists_profiles_and_requires_the_exact_name(self):
+        with patch.object(subprocess, "check_output") as listing:
+            listing.return_value = b"Pixel_7\r\nRogueLegend37-test\r\n"
+            with self.assertRaises(RuntimeError) as error:
+                self.avd.check_installation()
+            self.assertEqual(error.exception.args[0].key, "avd_missing")
+            listing.return_value = b"Pixel_7\r\nRogueLegend37\r\n"
+            self.avd.check_installation()
+            self.assertEqual(listing.call_args.args[0], [str(self.avd.emulator), "-list-avds"])
+        self.start.assert_not_called()
+
     def test_cancel_before_and_during_boot_never_kills_or_opens_game(self):
         self.avd.boot(lambda: True)
         self.start.assert_not_called()

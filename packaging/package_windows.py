@@ -78,6 +78,22 @@ def prepare():
         (BUNDLE / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
+def check_public_file(path, name):
+    # PyInstaller includes grpcio's public CA bundle. Pin both its path and bytes.
+    if (
+        name.as_posix() == "_internal/grpc/_cython/_credentials/roots.pem"
+        and digest(path) == "d05a298108cd749e707d1f85968909dafd35e3fbf32fd44fcfffabc3e1db6944"
+    ):
+        return
+    if path.name.lower() in {
+        "adbkey",
+        "auth.json",
+        ".env",
+        "credentials.json",
+    } or path.suffix.lower() in {".db", ".log", ".pem", ".key", ".sqlite"}:
+        raise RuntimeError(f"Unexpected private file: {name}")
+
+
 def release():
     from importlib.metadata import distribution
 
@@ -86,9 +102,14 @@ def release():
     (licenses / "PyAV-LICENSE.txt").write_text(
         distribution("av").read_text("licenses/LICENSE.txt"), encoding="utf-8"
     )
+    for package in ("grpcio", "protobuf", "psutil"):
+        dist = distribution(package)
+        license_text = dist.read_text("licenses/LICENSE") or dist.read_text("LICENSE")
+        (licenses / f"{package}-LICENSE.txt").write_text(license_text, encoding="utf-8")
     for name in ("LICENSE", "NOTICE", "ENG-LICENSE", "rg-LICENSE", "scrcpy-LICENSE"):
         shutil.copyfile(BUILD / "downloads" / name, licenses / name)
     shutil.copyfile("WINDOWS.md", DIST / "WINDOWS.md")
+    shutil.copyfile("StartEmulator.cmd", DIST / "StartEmulator.cmd")
     if not (licenses / "ocr/tesseract.txt").is_file():
         raise RuntimeError("Missing Tesseract license")
     target = DIST.parent / f"RogueBot-v{VERSION}-windows-x64.zip"
@@ -97,13 +118,7 @@ def release():
             if not path.is_file():
                 continue
             name = path.relative_to(DIST)
-            if path.name.lower() in {
-                "adbkey",
-                "auth.json",
-                ".env",
-                "credentials.json",
-            } or path.suffix.lower() in {".db", ".log", ".pem", ".key", ".sqlite"}:
-                raise RuntimeError(f"Unexpected private file: {name}")
+            check_public_file(path, name)
             method = ZIP_STORED if path.name == "tools.zip" else ZIP_DEFLATED
             archive.write(path, name.as_posix(), compress_type=method)
     target.with_suffix(".zip.sha256").write_text(

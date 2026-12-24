@@ -30,6 +30,21 @@ class WindowsAVD(BaseAVD):
     def running(self):
         return self.launcher is not None and self.launcher.poll() is None
 
+    def check_installation(self):
+        if not self.emulator.is_file():
+            raise RuntimeError(Message("avd_sdk"))
+        try:
+            names = subprocess.check_output(
+                [str(self.emulator), "-list-avds"],
+                timeout=15,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError, subprocess.SubprocessError:
+            raise RuntimeError(Message("avd_sdk")) from None
+        if AVD.encode() not in names.splitlines():
+            raise RuntimeError(Message("avd_missing", name=AVD))
+
     def disconnected(self, listed):
         if self.running():
             return "booting"

@@ -53,6 +53,8 @@ jobs:
           Set-Content $model.FullName -Value 'damaged test file'
           & "$dir/RogueBot.exe" --self-test
           if ($LASTEXITCODE) { throw "Self-repair failed" }
+          & "$dir/StartEmulator.cmd" --self-test
+          if ($LASTEXITCODE) { throw "Managed emulator dependencies missing" }
       - uses: actions/upload-artifact@v7
         with:
           name: RogueBot-windows-x64

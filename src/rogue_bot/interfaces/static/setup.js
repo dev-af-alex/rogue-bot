@@ -27,7 +27,11 @@ export function initSetup(refresh) {
     $('game').hidden = true;
     $('settings').hidden = true;
     $('status').hidden = true;
-    const steps = { tools: s.ocr, adb: s.adb, device: s.device };
+    bind('setupHint', s.managed ? 'setup.avd_hint' : 'setup.hint');
+    bind('setupTarget', s.managed ? 'setup.avd' : 'setup.phone');
+    bind('targetNote', s.managed ? 'setup.avd_note' : 'setup.usb');
+    $('usbDrivers').hidden = !!s.managed;
+    const steps = { tools: s.ocr, adb: s.adb, device: s.managed ? s.avd : s.device };
     const count = Object.values(steps).filter(Boolean).length;
     bind('setupCount', 'setup.progress', { count });
     $('bar').style.width = (100 * count) / 3 + '%';
@@ -44,10 +48,9 @@ export function initSetup(refresh) {
     bind('adbNote', s.adb ? 'setup.found' : 'setup.search');
     showError('setupError', s.error);
     const tasks = { login: 'setup.signing_in', adb: 'setup.downloading', update: 'setup.updating' };
-    bind(
-      'setupInfo',
-      s.busy ? tasks[currentTask] || 'setup.checking' : s.ready ? 'setup.ready' : 'setup.connect',
-    );
+    const ready = s.managed ? 'setup.avd_ready' : 'setup.ready';
+    const missing = s.managed ? 'setup.avd_check' : 'setup.connect';
+    bind('setupInfo', s.busy ? tasks[currentTask] || 'setup.checking' : s.ready ? ready : missing);
     for (const id of ['login', 'adb', 'check', 'update']) $(id).disabled = s.busy;
     $('finish').disabled = s.busy || !s.ready;
     $('version').textContent = 'Rogue Bot ' + s.version;

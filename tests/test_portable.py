@@ -1,5 +1,6 @@
 import hashlib
 import os
+import runpy
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,22 @@ from rogue_bot.bootstrap import portable
 
 
 class PackageTests(unittest.TestCase):
+    def test_only_exact_grpc_public_bundle_is_allowed_in_release(self):
+        from importlib.metadata import distribution
+
+        script = Path(__file__).resolve().parents[1] / "packaging/package_windows.py"
+        check = runpy.run_path(str(script))["check_public_file"]
+        ca = Path("grpc/_cython/_credentials/roots.pem")
+        original = distribution("grpcio").locate_file(ca)
+        name = "_internal" / ca
+        check(original, name)
+        with self.assertRaises(RuntimeError):
+            check(original, ca)
+        fake = self.root / "roots.pem"
+        fake.write_bytes(b"not the public bundle")
+        with self.assertRaises(RuntimeError):
+            check(fake, name)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -76,6 +93,42 @@ class PackageTests(unittest.TestCase):
 
 
 class SetupTests(unittest.TestCase):
+    def test_managed_setup_checks_installed_avd_without_boot_or_connected_device(self):
+        from unittest.mock import Mock
+
+        from rogue_bot.application.controller import Controller
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("rogue_bot.application.controller.is_portable", return_value=True),
+            patch("rogue_bot.bootstrap.wizard.prepare_tools"),
+            patch("rogue_bot.bootstrap.wizard.check_video"),
+            patch("rogue_bot.bootstrap.wizard.check_ocr"),
+            patch("rogue_bot.bootstrap.wizard.prepare_adb", return_value=True),
+            patch("rogue_bot.bootstrap.wizard.check_device") as connected,
+        ):
+            device = Mock()
+            root = Path(folder) / "series"
+            wizard = Controller(root, device=device).wizard
+            wizard.inspect("check")
+            connected.assert_not_called()
+            device.check_installation.assert_called_once_with()
+            device.ensure.assert_not_called()
+            self.assertTrue(wizard.ready)
+            self.assertTrue(wizard.snapshot()["managed"])
+            self.assertNotIn("device", wizard.state)
+            wizard.finish()
+            phone = Controller(root).wizard
+            self.assertFalse(phone.completed)
+            connected.side_effect = RuntimeError("offline")
+            with self.assertRaises(RuntimeError):
+                phone.inspect("check")
+            self.assertFalse(phone.ready)
+            device.check_installation.side_effect = RuntimeError("missing")
+            with self.assertRaises(RuntimeError):
+                wizard.inspect("check")
+            self.assertFalse(wizard.ready)
+
     def test_wizard_preserves_error_key_for_localization(self):
         from rogue_bot.bootstrap.wizard import Wizard
 
