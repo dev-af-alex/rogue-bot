@@ -193,7 +193,7 @@ OpenCV and Tesseract handle familiar screens. With **Without Codex** unchecked o
 
 **Privacy.** Before sending a frame, the bot masks the top 144 rows of the 636×1386 copy. Notifications below that area may remain visible. Local screenshots include the entire screen. The SQLite log and screenshots stay in the series directory.
 
-The [strategy](src/rogue_bot/domain/strategy.py) defines priorities, sources of missing effects and purchase limits. On an unclear screen, the bot first gets a fresh frame. During map movement, it retries local recognition for 2.5 seconds before allowing a Codex call. Glare on any LEVEL UP or POWER UP card delays selection. On a second frame, the bot can infer one missing POWER UP name from learned skills. It checks for free revives before detecting animations.
+The [strategy](src/rogue_bot/domain/strategy.py) defines priorities, sources of missing effects and purchase limits. On an unclear screen, the bot first gets a fresh frame. During map movement, it retries local recognition for up to 4 seconds before allowing a Codex call. If glare obscures a LEVEL UP or POWER UP card, the bot retries locally for 1.5 seconds. On a second frame, the bot can infer one missing POWER UP name from learned skills. It checks for free revives before detecting animations.
 
 The bot waits locally for the next frame during **Survive 30 Rolls** and while the **Lucky Treasure** reels spin. It looks for **SPIN!** to start a spin. For unusual minigames and pop-ups, Codex can suggest coordinates when enabled. Python checks bounds and captures another frame before tapping. Skill matching is approximate. Both OCR and the model can make mistakes.
 

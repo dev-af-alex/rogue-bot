@@ -621,9 +621,9 @@ class LocalRecognitionTest(unittest.TestCase):
         run = make_session(self)
         run.retry_reason = None
         run.partial_cards = None
-        run.clock = Mock(side_effect=[0, 0.05, 2.49, 2.5, 3])
+        run.clock = Mock(side_effect=[0, 0.05, 2.86, 3.99, 4, 5])
         moving = {"screen": "retry", "reason": "moving"}
-        for _ in range(3):
+        for _ in range(4):
             self.assertEqual(run.recheck(moving)["screen"], "wait")
         self.assertIsNone(run.recheck(moving))
         self.assertEqual(run.recheck({"screen": "roll"}), {"screen": "roll"})

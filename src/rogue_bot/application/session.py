@@ -166,7 +166,7 @@ class Run:
         if self.retry_reason != reason:
             self.retry_reason = reason
             self.retry_since = now
-        grace = {"moving": 2.5, "bandit dice": 2.5, "dealing": 1.5}.get(reason, 0.75)
+        grace = {"moving": 4.0, "bandit dice": 2.5, "dealing": 1.5}.get(reason, 0.75)
         if not self.partial_cards and now - self.retry_since >= grace:
             return None
         return {"screen": "wait", "reason": reason}
