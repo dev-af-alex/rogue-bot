@@ -110,11 +110,11 @@ def label(frame, box, threshold=0):
     return re.sub("[^A-Z0-9]", "", read(frame, box, threshold).upper())
 
 
-def footer_cross(frame):
-    """Find a cream X on a purple button below a seasonal offer."""
+def footer_cross(frame, start=600, stop=670):
+    """Find a cream X on a purple button within the expected footer."""
     if not isinstance(frame, np.ndarray) or frame.shape[:2] != (2772, 1272):
         return None
-    centers = np.arange(600, 670)
+    centers = np.arange(start, stop)
     matches = np.ones(len(centers), dtype=bool)
     for offsets, color, tolerance in (
         ([(0, 0), (-8, -8), (8, -8), (-8, 8), (8, 8)], [195, 228, 255], 30),
@@ -131,6 +131,11 @@ def footer_cross(frame):
 
 def event_notice(frame):
     if y := footer_cross(frame):
+        return {"screen": "notice", "footer_y": y}
+    # The rating dialog has a separate close button below the five stars.
+    if (y := footer_cross(frame, 440, 449)) and read(
+        frame, (100, 288, 218, 320), 0
+    ) == "Please Rate Us!":
         return {"screen": "notice", "footer_y": y}
     # The dim footer fades in after the promotion. Never tap the Go Now button.
     if (

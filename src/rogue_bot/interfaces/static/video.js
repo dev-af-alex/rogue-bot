@@ -1,4 +1,6 @@
 import { $, bind } from './i18n.js';
+import { painted, setView } from './manual.js';
+
 const screenCanvas = $('phone'),
   paint = screenCanvas.getContext('2d', { alpha: false });
 let watching = false,
@@ -6,6 +8,9 @@ let watching = false,
   retryTimer;
 function videoStatus(message, size) {
   const live = !!size;
+  if (!live) setView(null);
+  $('viewer').classList.toggle('watching', live);
+  if (watching) bind('watch', live ? 'video.hide' : 'video.off');
   screenCanvas.hidden = !live;
   $('placeholder').hidden = live;
   bind('caption', message, size);
@@ -28,8 +33,12 @@ function showFrame(frame) {
       screenCanvas.height = frame.displayHeight;
     }
     paint.drawImage(frame, 0, 0);
-    if (screenCanvas.hidden)
+    painted(frame.timestamp);
+    if (screenCanvas.hidden) {
       videoStatus('video.live', { width: frame.displayWidth, height: frame.displayHeight });
+      if (matchMedia('(max-width: 820px)').matches)
+        $('viewer').scrollIntoView({ block: 'nearest' });
+    }
   } finally {
     frame.close();
   }
@@ -83,6 +92,9 @@ async function startVideo() {
     const res = await fetch('/live', { method: 'POST', signal: session.signal });
     if (res.status === 409) return stopVideo('errors.stream_busy');
     if (!res.ok) throw Error('HTTP ' + res.status);
+    if (session.signal.aborted) return;
+    const tagged = res.headers.get('X-Rogue-View');
+    setView(tagged);
     decoder = new VideoDecoder({
       output(frame) {
         if (session.signal.aborted) return frame.close();
@@ -94,17 +106,20 @@ async function startVideo() {
       },
     });
     for await (const packet of accessUnits(res.body)) {
+      let timestamp = Math.round(performance.now() * 1000);
+      if (tagged) {
+        timestamp = new DataView(packet.data.buffer, packet.data.byteOffset).getUint32(0);
+        packet.data = packet.data.subarray(4);
+      }
       if (decoder.state === 'unconfigured') {
         if (packet.type !== 'key') continue;
         decoder.configure({ codec: avcCodec(packet.data), optimizeForLatency: true });
       }
       if (decoder.decodeQueueSize > 12) throw Error('Decoder behind');
-      decoder.decode(
-        new EncodedVideoChunk({ ...packet, timestamp: Math.round(performance.now() * 1000) }),
-      );
+      decoder.decode(new EncodedVideoChunk({ ...packet, timestamp }));
     }
   } catch (error) {
-    if (!session.signal.aborted) console.warn('scrcpy', error);
+    if (!session.signal.aborted) console.warn('Video', error);
   } finally {
     if (decoder && decoder.state !== 'closed') decoder.close();
     if (!session.signal.aborted) {

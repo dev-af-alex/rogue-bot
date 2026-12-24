@@ -1,17 +1,19 @@
 """Loopback HTTP boundary for the local dashboard."""
 
 import sqlite3
+import subprocess
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from rogue_bot.adapters.storage.history import latest_folder, recent, saved_options
 from rogue_bot.application.controller import Controller, SessionConflict
+from rogue_bot.application.manual import Gesture
 from rogue_bot.bootstrap.config import Options, Retention, defaults, series_root
 from rogue_bot.bootstrap.messages import CATALOGS, Message, panel_error
 from rogue_bot.domain.modes import MODES
@@ -74,7 +76,30 @@ async def video(request: Request):
     validate_origin(request)
     if live.viewer.locked():
         raise HTTPException(409, Message("stream_busy").payload())
-    return live.response()
+    return live.response(request.app.state.control)
+
+
+@router.post("/manual/{enabled}")
+def manual(enabled: bool, request: Request, x_rogue_view: str = Header()):
+    validate_origin(request)
+    control = request.app.state.control
+    try:
+        control.handover(x_rogue_view, enabled)
+    except RuntimeError as exc:
+        raise HTTPException(409, panel_error(exc)) from exc
+    return {"ok": True}
+
+
+@router.post("/gesture")
+def gesture(action: Gesture, request: Request, x_rogue_view: str = Header()):
+    validate_origin(request)
+    try:
+        request.app.state.control.gesture(x_rogue_view, action)
+    except RuntimeError as exc:
+        raise HTTPException(409, panel_error(exc)) from exc
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(409, Message("connection").payload()) from exc
+    return {"ok": True}
 
 
 @router.post("/start")
@@ -151,7 +176,7 @@ def setup_action(action: str, request: Request):
 @router.get("/defaults")
 def panel_defaults():
     return defaults().model_dump(
-        include={"language", "level", "runs", "frames", "context_seconds"}
+        include={"language", "level", "runs", "frames", "context_seconds", "capture"}
     )
 
 

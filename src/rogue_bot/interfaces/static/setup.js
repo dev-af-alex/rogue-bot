@@ -1,6 +1,5 @@
 import { $, bind, showError } from './i18n.js';
 import { stopVideo } from './video.js';
-import { loadAnalytics } from './analytics.js';
 
 export function initSetup(refresh) {
   let manualSetup = false,
@@ -15,7 +14,7 @@ export function initSetup(refresh) {
     $('status').hidden = false;
     if (!gameTimer) {
       refresh();
-      loadAnalytics();
+      $('overview').click();
       gameTimer = setInterval(refresh, 1800);
     }
   }

@@ -76,3 +76,99 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         writer.close.assert_called_once()
         process.wait.assert_awaited_once()
         adb.assert_awaited_with("adb", "-s", "device", "forward", "--remove", "tcp:1234")
+
+    def test_emulator_packets_round_trip_to_webcodec_size(self):
+        import av
+        import numpy as np
+
+        from rogue_bot.interfaces.live import emulator_packets
+
+        frames = Mock()
+        frames.read.return_value = Mock(image=np.zeros((2772, 1272, 3), np.uint8), timestamp=2)
+        packets = emulator_packets(frames)
+        key = next(packets)
+        self.assertEqual(int.from_bytes(key[:4], "big"), 0x80000000 | (len(key) - 4))
+        decoder = av.CodecContext.create("h264", "r")
+        (image,) = decoder.decode(av.Packet(key[4:]))
+        self.assertEqual((image.width, image.height), (1272, 2772))
+        self.assertFalse(next(packets)[0] & 128)
+        frames.read.assert_called_with(2)
+        packets.close()
+
+    def test_nvenc_failure_falls_back_and_tags_the_presented_frame(self):
+        import os
+
+        import av
+        import numpy as np
+
+        from rogue_bot.adapters.device.capture import VideoFrame
+        from rogue_bot.application.manual import View
+        from rogue_bot.interfaces import live
+
+        frame = VideoFrame(np.zeros((2772, 1272, 3), np.uint8), 47, 2, 0)
+        frames = Mock()
+        frames.read.return_value = frame
+        view = View()
+        software = live.encoder("libx264")
+        with (
+            patch.dict(os.environ, ROGUE_NVENC="1"),
+            patch.object(live, "encoder", side_effect=[OSError(), software]) as select,
+            self.assertLogs(live.log),
+        ):
+            key = next(live.emulator_packets(frames, view))
+        self.assertEqual(
+            [call.args[0] for call in select.call_args_list], ["h264_nvenc", "libx264"]
+        )
+        self.assertEqual(view.encoder, "x264")
+        self.assertEqual(int.from_bytes(key[:4], "big"), 0x80000000 | (len(key) - 4))
+        self.assertEqual(int.from_bytes(key[4:8], "big"), 47)
+        (decoded,) = av.CodecContext.create("h264", "r").decode(av.Packet(key[8:]))
+        self.assertEqual((decoded.width, decoded.height), (1272, 2772))
+
+    def test_buffered_video_must_not_relabel_an_old_image_as_current(self):
+        import os
+
+        import av
+        import numpy as np
+
+        from rogue_bot.adapters.device.capture import VideoFrame
+        from rogue_bot.application.manual import View
+        from rogue_bot.interfaces import live
+
+        frames = Mock()
+        image = np.zeros((2772, 1272, 3), np.uint8)
+        frames.read.side_effect = [VideoFrame(image, i, i, 0) for i in (42, 43)]
+        packet = av.Packet(b"packet")
+        packet.pts = 0
+        codec = Mock()
+        codec.encode.side_effect = [[], [packet]]
+        with (
+            patch.dict(os.environ, ROGUE_NVENC="0"),
+            patch.object(live, "encoder", return_value=codec),
+        ):
+            output = next(live.emulator_packets(frames, View()))
+        self.assertEqual(int.from_bytes(output[4:8], "big"), 42)
+
+    async def test_emulator_viewer_releases_only_its_reader(self):
+        from contextlib import aclosing
+
+        from rogue_bot.adapters.device import capture
+        from rogue_bot.interfaces import live
+
+        with (
+            patch.object(capture, "_source", None),
+            patch.object(capture, "Thread") as thread,
+            patch.object(live, "defaults", return_value=Mock(capture="grpc")),
+            patch.object(live, "adb", return_value="emulator-5554"),
+            patch.object(live, "emulator_packets", return_value=iter([b"packet"])) as encode,
+        ):
+            thread.return_value.ident = 1
+            source = capture.acquire("emulator-5554", mode="grpc")
+            async with aclosing(live.stream()) as stream:
+                self.assertEqual(await anext(stream), b"packet")
+                encode.assert_called_once_with(source.frames)
+                self.assertEqual(source.readers, 2)
+            self.assertEqual(source.readers, 1)
+            self.assertTrue(source.running)
+            capture.release(source)
+            self.assertFalse(source.running)

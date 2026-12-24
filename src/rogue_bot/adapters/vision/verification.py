@@ -79,6 +79,7 @@ def stale(latest, view, point, series, snapshot):
         "Pay Them",
         "a deal you cannot refuse",
         "the fairy prince",
+        "generous fairy's new blessing",
         "a disorienting vista",
     }:
         return local(latest) != view

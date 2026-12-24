@@ -183,7 +183,9 @@ def home_title(frame):
     if read(frame, (90, 551, 191, 583), 0).upper() != "START":
         return None
     title = read(frame, (74, 179, 247, 205))
-    if "-" in title and any(c.isdigit() for c in title):
+    if ("-" in title and any(c.isdigit() for c in title)) or re.fullmatch(
+        r"\d{1,3}\. [A-Za-z' ]+ [IVXLCDM]+", title
+    ):
         return title
     return None
 
@@ -419,6 +421,8 @@ def card_event(frame, title):
         learned = canonical(words((40, 620, 162, 686)))
     if title == "the mysterious herb" and not right:
         right = read(frame, right_box, 150).lower()
+    if title == "generous fairy's new blessing" and not right:
+        right = " ".join(read(frame, right_box, 120, multiline=True).lower().split())
     return card_choice(title, left, right, a, b, learned)
 
 

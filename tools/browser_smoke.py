@@ -76,6 +76,10 @@ def check_translated_data(browser, url):
         expect(page.locator("#language")).to_have_value("en")
     expect(page.locator("#history")).to_contain_text("Column 3 · row 5")
     expect(page.locator("#error")).to_contain_text("Chapter 82")
+    expect(page.locator("#analytics")).to_be_hidden()
+    page.locator("#reports").click()
+    expect(page.locator("#workspace")).to_be_hidden()
+    page.locator("#analytics summary").last.click()
     expect(page.locator("#stageTable")).to_contain_text("1.50")
     page.locator("#language").select_option("ru")
     expect(page.locator("#history")).to_contain_text("Столбец 3 · строка 5")
@@ -86,12 +90,17 @@ def check_translated_data(browser, url):
     expect(page.locator("#stageTable")).to_contain_text("1,50")
     expect(page.locator("#analysisStatus")).to_contain_text("Пропущены 2 серии")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#overview").click()
+    expect(page.locator("#workspace")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.close()
 
 
-def mock_video(page):
+def mock_video(page, *, emulator=False):
     # Keep one synthetic frame on a live stream. Never open an ADB connection.
     page.route("**/live", lambda route: route.abort())
+    if emulator:
+        page.add_init_script("window.emulator = true")
     page.add_init_script("""
         const fetch = window.fetch;
         window.streams = 0;
@@ -100,26 +109,112 @@ def mock_video(page):
           window.streams++;
           const body = new ReadableStream({
             start(controller) {
-              controller.enqueue(new Uint8Array([0x80,0,0,7,0,0,1,7,66,0,30]));
-              options.signal.addEventListener('abort', () => controller.close());
+              const next = () => controller.enqueue(new Uint8Array(window.emulator
+                ? [0x80,0,0,11,0,0,0,42,0,0,1,7,66,0,30]
+                : [0x80,0,0,7,0,0,1,7,66,0,30]));
+              next();
+              const timer = window.emulator && setInterval(next, 100);
+              options.signal.addEventListener('abort', () => {clearInterval(timer); controller.close();});
             }
           });
-          return Promise.resolve(new Response(body));
+          const headers = window.emulator ? {'X-Rogue-View': 'viewer'} : {};
+          return Promise.resolve(new Response(body, {headers}));
         };
-        window.EncodedVideoChunk = class {};
+        window.EncodedVideoChunk = class { constructor(data) { this.timestamp = data.timestamp; } };
         window.VideoDecoder = class {
           constructor({output}) { this.output = output; this.state = 'unconfigured'; }
           configure() { this.state = 'configured'; }
-          decode() {
+          decode(chunk) {
             const frame = document.createElement('canvas');
-            frame.displayWidth = frame.width = 318;
-            frame.displayHeight = frame.height = 693;
+            frame.timestamp = chunk.timestamp;
+            frame.displayWidth = frame.width = window.emulator ? 1272 : 318;
+            frame.displayHeight = frame.height = window.emulator ? 2772 : 693;
             frame.close = () => {};
             this.output(frame);
           }
           close() { this.state = 'closed'; }
         };
     """)
+
+
+def check_manual(browser, url):
+    page = browser.new_page(locale="ru-RU", viewport={"width": 1200, "height": 850})
+    mock_video(page, emulator=True)
+    gestures = []
+    state = dict(
+        status="error",
+        error={"key": "errors.no_transition", "params": {"action": "camp"}},
+        run="test",
+        stats=dict(starts=1, limit=2, calls=0, wins=0, finished=0, mode="adventure"),
+        saved=dict(mode="adventure", runs=2, frames="context", context_seconds=12),
+        active=False,
+        history=[],
+    )
+
+    def control(route):
+        assert route.request.headers["x-rogue-view"] == "viewer"
+        manual = route.request.url.endswith("/true")
+        state.update(manual=manual, manual_ready=manual)
+        route.fulfill(json={"ok": True})
+
+    def record(route):
+        gestures.append(route.request.post_data_json)
+        route.fulfill(json={"ok": True})
+
+    page.route("**/state", lambda route: route.fulfill(json=state))
+    page.route("**/manual/*", control)
+    page.route("**/gesture", record)
+    page.goto(url)
+    expect(page.locator("#resume")).to_be_visible()
+    expect(page.locator("#setup")).to_be_hidden()
+    page.locator("#watch").click()
+    canvas = page.locator("#phone")
+    expect(canvas).to_be_visible()
+    canvas.click()
+    assert not gestures
+    page.locator("#manual").click()
+    expect(page.locator("#phone.interactive")).to_be_visible()
+    expect(page.locator("#resume")).to_be_disabled()
+    with page.expect_response("**/gesture"):
+        canvas.click()
+    tap = gestures.pop()
+    assert tap["frame"] == 42 and "end" not in tap
+    assert abs(tap["start"]["x"] - 636) < 8 and abs(tap["start"]["y"] - 1386) < 8
+    page.locator("#expand").click()
+    page.wait_for_function("document.fullscreenElement !== null")
+    page.mouse.click(15, 425)
+    with page.expect_response("**/gesture"):
+        page.mouse.move(600, 650)
+        page.mouse.down()
+        page.mouse.move(600, 200, steps=4)
+        page.mouse.up()
+    assert len(gestures) == 1
+    swipe = gestures.pop()
+    assert abs(swipe["end"]["x"] - 636) < 8 and swipe["start"]["y"] > swipe["end"]["y"]
+    page.evaluate("document.exitFullscreen()")
+    page.locator("#manual").click()
+    expect(page.locator("#resume")).to_be_enabled()
+    page.locator("#watch").click()
+    page.locator("#newSeries").click()
+    expect(page.locator("#setup")).to_be_visible()
+    expect(page.locator("#resume")).to_be_hidden()
+    page.locator("#localOnly").uncheck()
+    page.locator("#newSeries").click()
+    expect(page.locator("#resume")).to_be_visible()
+    expect(page.locator("#localOnly")).to_be_checked()
+    page.locator("#resumeOptions summary").first.click()
+    expect(page.locator("#localOnly")).to_be_visible()
+    expect(page.locator("#advanced")).to_be_visible()
+    page.set_viewport_size({"width": 360, "height": 865})
+    page.locator("#watch").click()
+    expect(canvas).to_be_in_viewport(ratio=0.99)
+    with page.expect_response("**/analytics?*"):
+        page.locator("#reports").click()
+    expect(page.locator("#analytics")).to_be_visible()
+    page.locator("#overview").click()
+    expect(canvas).to_be_hidden()
+    expect(page.locator("#resume")).to_be_visible()
+    page.close()
 
 
 def check_panel(browser, url, control):
@@ -162,6 +257,7 @@ def check_panel(browser, url, control):
     language.select_option("ru")
     expect(page.locator("#caption")).to_have_text("В эфире · 318 × 693")
     expect(page.locator("#phone")).to_be_visible()
+    expect(page.locator("#manual")).to_be_hidden()
     assert page.evaluate("window.streams") == 1
     page.locator("#watch").click()
     expect(page.locator("#total")).to_have_text("30 энергии")
@@ -170,6 +266,7 @@ def check_panel(browser, url, control):
     expect(page.locator("#total")).to_have_text("45 энергии")
     page.locator("#start").click()
     expect(page.locator("#pause")).to_be_enabled()
+    expect(page.locator("#setup")).to_be_hidden()
     worker = control.thread
     language.select_option("en")
     expect(page.locator("#status")).to_have_text("Series running")
@@ -223,6 +320,7 @@ def smoke():
                 )
                 check_language_fallback(browser, url)
                 check_panel(browser, url, control)
+                check_manual(browser, url)
                 check_translated_data(browser, url)
                 phone.tap.assert_not_called()
                 browser.close()

@@ -125,7 +125,12 @@ def check_device():
     result = subprocess.run(
         [executable, "devices"], capture_output=True, timeout=15, check=True
     )
-    require_one_device(result.stdout.decode(errors="replace"))
+    output = result.stdout.decode(errors="replace")
+    if serial := os.environ.get("ANDROID_SERIAL"):
+        output = "\n".join(
+            line for line in output.splitlines() if line.startswith(serial + "\t")
+        )
+    require_one_device(output)
 
 
 def latest_version():

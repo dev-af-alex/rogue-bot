@@ -176,7 +176,7 @@ function drawAnalytics(a) {
 }
 let analysisRequest = 0;
 export async function loadAnalytics() {
-  if ($('game').hidden) return;
+  if ($('game').hidden || $('analytics').hidden) return;
   const request = ++analysisRequest;
   try {
     const response = await fetch('/analytics?run=' + encodeURIComponent($('scope').value), {

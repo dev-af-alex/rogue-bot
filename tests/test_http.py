@@ -27,8 +27,12 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         for url in (
             "/",
             "/static/panel.js",
+            "/static/launch.js",
+            "/static/monitor.js",
             "/static/i18n.js",
             "/static/video.js",
+            "/static/manual.js",
+            "/static/history.js",
             "/static/panel.css",
             "/setup",
             "/state",
@@ -68,3 +72,19 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 422)
         self.assertFalse(self.controller.active)
         self.assertFalse(self.controller.root.exists())
+
+    async def test_manual_endpoints_require_local_origin_and_active_view(self):
+        headers = {"x-rogue-view": "expired"}
+        gesture = {"frame": 1, "start": {"x": 40, "y": 123}}
+        for path in ("/manual/true", "/gesture"):
+            result = await self.client.post(path, headers=headers, json=gesture)
+            self.assertEqual(result.status_code, 403)
+            result = await self.client.post(
+                path, headers=headers | {"origin": "http://localhost:8765"}, json=gesture
+            )
+            self.assertEqual(result.status_code, 409)
+        gesture["start"]["y"] = 2772
+        response = await self.client.post(
+            "/gesture", headers=headers | {"origin": "http://localhost:8765"}, json=gesture
+        )
+        self.assertEqual(response.status_code, 422)

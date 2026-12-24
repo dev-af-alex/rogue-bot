@@ -1,19 +1,30 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 from starlette.requests import Request
 
-from rogue_bot.application.controller import Controller, SessionConflict
+from rogue_bot.application.controller import Controller, SessionConflict, check_phone
 from rogue_bot.bootstrap.config import Options
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.interfaces.dashboard import validate_origin
 
 
 class DashboardTest(unittest.TestCase):
+    def test_emulator_rechecks_animated_notice_before_rejecting_entry(self):
+        phone = Mock(mode="grpc")
+        notice = {"screen": "notice"}
+        with patch("rogue_bot.application.controller.entry_screen", side_effect=[None, notice]):
+            self.assertEqual(check_phone(phone, 82), notice)
+        self.assertEqual(phone.frame.call_count, 2)
+        with patch("rogue_bot.application.controller.entry_screen", return_value=None):
+            with self.assertRaises(RuntimeError):
+                check_phone(phone, 82)
+        phone.tap.assert_not_called()
+
     def test_local_default_on_start_and_resume(self):
         for resume in (False, True):
             with (

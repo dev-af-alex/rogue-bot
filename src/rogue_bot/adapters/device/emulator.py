@@ -1,0 +1,173 @@
+"""Authenticated local Android Emulator screenshot stream. Input stays on ADB."""
+
+import logging
+import mmap
+import os
+import re
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
+
+import cv2
+import grpc
+import numpy as np
+
+from rogue_bot.adapters.device.screenshot_pb2 import Image, ImageFormat, ImageTransport
+from rogue_bot.bootstrap.messages import Message
+from rogue_bot.bootstrap.portable import adb_executable
+
+log = logging.getLogger(__name__)
+WIDTH, HEIGHT = 1272, 2772
+RPC = "/android.emulation.control.EmulatorController/streamScreenshot"
+
+
+def discovery_dir():
+    if os.name == "nt":
+        return Path(os.environ["LOCALAPPDATA"]) / "Temp/avd/running"
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home() / ".android") / "avd/running"
+
+
+def endpoint(serial):
+    match = re.fullmatch(r"emulator-(\d+)", serial)
+    if not match:
+        raise RuntimeError(Message("grpc_device"))
+    port = match[1]
+    result = subprocess.check_output(
+        [adb_executable() or "adb", "-s", serial, "emu", "avd", "name"],
+        text=True,
+        timeout=5,
+    )
+    name = result.splitlines()[0].strip() if result else ""
+    matches = []
+    for path in discovery_dir().glob("pid_*.ini"):
+        try:
+            if path.is_symlink() or (os.name == "posix" and path.stat().st_uid != os.getuid()):
+                continue
+            settings = dict(
+                line.split("=", 1)
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if "=" in line
+            )
+            if (
+                not name
+                or settings.get("avd.name") != name
+                or settings.get("port.serial") != port
+                or settings.get("port.adb") != str(int(port) + 1)
+            ):
+                continue
+            grpc_port = int(settings["grpc.port"])
+            token = settings["grpc.token"]
+            if re.fullmatch(r"[!-~]+", token) and 0 < grpc_port <= 65535:
+                matches.append((grpc_port, token))
+        except KeyError, ValueError, OSError:
+            continue
+    if len(matches) != 1:
+        raise RuntimeError(Message("grpc_device"))
+    return matches[0]
+
+
+class SharedMemoryError(Exception):
+    """Retry over the same authenticated channel without a shared buffer."""
+
+
+@contextmanager
+def shared_buffer():
+    try:
+        with tempfile.TemporaryDirectory(prefix="rogue-frames-") as directory:
+            path = Path(directory) / "rgba"
+            with path.open("w+b") as output:
+                output.truncate(WIDTH * HEIGHT * 4)
+                with mmap.mmap(output.fileno(), 0) as buffer:
+                    request = ImageFormat(
+                        format=ImageFormat.RGBA8888,
+                        transport=ImageTransport(
+                            channel=ImageTransport.MMAP, handle=path.as_uri()
+                        ),
+                    )
+                    yield request, buffer
+    except OSError as exc:
+        raise SharedMemoryError from exc
+
+
+def decode(message, buffer):
+    fmt = message.format
+    if (fmt.width, fmt.height) != (WIDTH, HEIGHT):
+        raise RuntimeError(Message("frame_size", width=fmt.width, height=fmt.height))
+    if buffer is None:
+        payload = message.image
+        if fmt.format != ImageFormat.RGB888 or len(payload) != WIDTH * HEIGHT * 3:
+            raise RuntimeError(Message("grpc_invalid"))
+        pixels = np.frombuffer(payload, np.uint8).reshape(HEIGHT, WIDTH, 3)
+        return cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR)
+    if fmt.format != ImageFormat.RGBA8888 or message.image:
+        raise SharedMemoryError
+    # The producer may reuse this region while OpenCV releases the GIL.
+    # Publish only a detached copy that matches a second read.
+    pixels = buffer[:]
+    if pixels != buffer[:]:
+        raise SharedMemoryError
+    rgba = np.frombuffer(pixels, np.uint8).reshape(HEIGHT, WIDTH, 4)
+    return cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
+
+
+def receive(channel, token, frames, shared):
+    stream = channel.unary_stream(
+        RPC,
+        request_serializer=ImageFormat.SerializeToString,
+        response_deserializer=Image.FromString,
+    )
+    inline = nullcontext((ImageFormat(format=ImageFormat.RGB888), None))
+    with shared_buffer() if shared else inline as (request, buffer):
+        call = stream(request, metadata=(("authorization", "Bearer " + token),))
+        last_seq = None
+        try:
+            for message in call:
+                # The emulator timestamps frames before copying, in Unix microseconds.
+                age = time.time() - message.timestamp_us / 1_000_000
+                timestamp = time.monotonic() - age
+                if (
+                    age < 0
+                    or not message.timestamp_us
+                    or (last_seq is not None and message.seq <= last_seq)
+                ):
+                    raise RuntimeError(Message("grpc_invalid"))
+                last_seq = message.seq
+                frames.publish(decode(message, buffer), timestamp)
+        finally:
+            call.cancel()
+    raise RuntimeError(Message("stream_lost"))
+
+
+def produce(source):
+    port, token = endpoint(source.serial)
+    with grpc.insecure_channel(
+        f"127.0.0.1:{port}",
+        options=[
+            ("grpc.max_receive_message_length", 16 * 1024**2),
+            ("grpc.enable_http_proxy", 0),
+        ],
+    ) as channel:
+        source.channel = channel
+        transports = (True, False) if source.mode == "grpc" else (False,)
+        for shared in transports:
+            if not source.running:
+                return
+            try:
+                return receive(channel, token, source.frames, shared)
+            except grpc.RpcError as exc:
+                status = exc.code()
+                if not shared or status not in (
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    grpc.StatusCode.FAILED_PRECONDITION,
+                    grpc.StatusCode.UNIMPLEMENTED,
+                ):
+                    # The server's error details can include authentication metadata.
+                    raise RuntimeError(status.name) from None
+            except SharedMemoryError:
+                pass
+            source.frames.reset()
+            log.warning(
+                "Emulator shared memory unavailable or changed during read; using gRPC RGB"
+            )

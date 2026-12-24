@@ -46,8 +46,10 @@ def check_profile():
     from contextlib import closing
 
     from rogue_bot.adapters.device.phone import Phone
+    from rogue_bot.bootstrap.config import defaults
 
-    with closing(Phone("adb")) as device:
+    mode = defaults().capture
+    with closing(Phone(mode if mode.startswith("grpc") else "adb")) as device:
         device.frame()
 
 

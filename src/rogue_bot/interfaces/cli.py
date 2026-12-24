@@ -4,12 +4,13 @@ import argparse
 import time
 from contextlib import closing
 from pathlib import Path
+from typing import get_args
 
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.application.controller import check_components, create_run
 from rogue_bot.application.session import log_failure
-from rogue_bot.bootstrap.config import Options, defaults, series_root
+from rogue_bot.bootstrap.config import Capture, Options, defaults, series_root
 from rogue_bot.domain.modes import MODES
 
 
@@ -17,7 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path)
     parser.add_argument("--runs", type=int, help="Adventure and Elite only")
-    parser.add_argument("--capture", choices=["scrcpy", "adb"])
+    parser.add_argument("--capture", choices=get_args(Capture))
     parser.add_argument("--codex", action="store_true")
     parser.add_argument(
         "--release-rare",

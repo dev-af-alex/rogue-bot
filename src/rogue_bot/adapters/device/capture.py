@@ -1,4 +1,4 @@
-"""One device-bound scrcpy producer shared by the dashboard and the bot."""
+"""One device-bound video producer shared by the dashboard and the bot."""
 
 import asyncio
 import logging
@@ -134,17 +134,21 @@ class Decoder:
 
 
 class Source:
-    def __init__(self, serial):
+    def __init__(self, serial, mode="scrcpy"):
         self.serial = serial
+        self.mode = mode
         self.frames = FrameBuffer()
         self.viewer = None
         self.readers = 0
         self.running = True
         self.connection = None
-        self.thread = Thread(target=self.run, name="scrcpy", daemon=True)
+        self.channel = None
+        self.thread = Thread(target=self.run, name=mode, daemon=True)
 
     def stop(self):
         self.running = False
+        if self.channel is not None:
+            self.channel.close()
         connection = self.connection
         if connection:
             loop, writer = connection
@@ -156,10 +160,17 @@ class Source:
 
     def run(self):
         try:
-            asyncio.run(self.produce())
+            if self.mode == "scrcpy":
+                asyncio.run(self.produce())
+            else:
+                from rogue_bot.adapters.device import emulator
+
+                emulator.produce(self)
         except Exception as exc:
-            log.exception("scrcpy unavailable")
-            self.frames.reset(Message("scrcpy_error", error=error_message(exc)))
+            if self.running:
+                log.exception("%s unavailable", self.mode)
+                key = "scrcpy_error" if self.mode == "scrcpy" else "grpc_error"
+                self.frames.reset(Message(key, error=error_message(exc)))
         finally:
             self.running = False
 
@@ -199,13 +210,13 @@ _lock = Lock()
 _source = None
 
 
-def acquire(serial, viewer=None):
+def acquire(serial, viewer=None, *, mode="scrcpy"):
     global _source
     with _lock:
         if _source is None:
-            _source = Source(serial)
+            _source = Source(serial, mode)
         source = _source
-        if source.serial != serial:
+        if source.serial != serial or source.mode != mode:
             raise RuntimeError(Message("stream_device"))
         if viewer:
             source.viewer = viewer

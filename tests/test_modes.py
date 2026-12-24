@@ -14,6 +14,42 @@ from rogue_bot.domain.series import Series
 from tests.support import make_session
 
 
+class AdventureEntryTest(unittest.TestCase):
+    def test_adventure_single_number_title_and_price_recheck(self):
+        import numpy as np
+
+        from rogue_bot.adapters.vision import entry, verification
+        from rogue_bot.domain.modes import entry_action
+
+        image = np.zeros((2772, 1272, 3), np.uint8)
+        entry.crop(image, (226, 586, 229, 590))[:, :, 0] = 119
+        labels = {
+            (208, 510, 265, 530): "Challenge",
+            (90, 551, 191, 583): "START",
+            (74, 179, 247, 205): "100. The Highlands XV",
+            (143, 578, 165, 594): "X5",
+        }
+
+        def read(_, box, *args):
+            return labels.get(box, "")
+
+        with (
+            patch.object(entry, "read", read),
+            patch("rogue_bot.adapters.vision.screens.read", read),
+        ):
+            series = Series(2)
+            view = entry.entry_screen(image, 82)
+            self.assertIsNotNone(view)
+            self.assertEqual(view["map_name"], "The Highlands")
+            self.assertEqual(entry_action(view, series), ("home", (141, 573)))
+            self.assertFalse(verification.stale(image, view, None, series, None))
+            labels[143, 578, 165, 594] = "X15"
+            self.assertTrue(verification.stale(image, view, None, series, None))
+            labels[143, 578, 165, 594] = "X5"
+            labels[74, 179, 247, 205] = "100. Mystery"
+            self.assertIsNone(entry.entry_screen(image, 82))
+
+
 class EliteFlowTest(unittest.TestCase):
     def setUp(self):
         self.series = Series(2, mode="elite", level=82)
@@ -279,6 +315,30 @@ class ShopMapTest(unittest.TestCase):
 
 
 class EventNoticeTest(unittest.TestCase):
+    def test_rating_dialog_requires_title_and_cross_below_the_stars(self):
+        import numpy as np
+
+        from rogue_bot.adapters.vision import entry, verification
+
+        image = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        y = 444
+        image[4 * (y - 18) : 4 * (y + 18), 560:712] = (69, 38, 50)
+        for dx in range(-9, 10):
+            for sign in (-1, 1):
+                image[4 * (y + sign * dx), 4 * (159 + dx)] = (195, 228, 255)
+        labels = {(100, 288, 218, 320): "Please Rate Us!"}
+        series = Series(2, phase="returning", completed=1)
+        with patch.object(entry, "read", lambda _, box, *args: labels.get(box, "")):
+            view = entry.entry_screen(image, 82)
+            self.assertEqual(view, {"screen": "notice", "footer_y": y})
+            self.assertEqual(plan(view, series, set(), None), ("close_notice", (159, y)))
+            self.assertFalse(verification.stale(image, view, (159, y), series, None))
+            labels.clear()
+            self.assertTrue(verification.stale(image, view, (159, y), series, None))
+            labels[100, 288, 218, 320] = "Please Rate Us!"
+            image[4 * (y + 8), 4 * 167] = 0
+            self.assertTrue(verification.stale(image, view, (159, y), series, None))
+
     def test_seasonal_cross_requires_both_diagonals_and_background(self):
         import numpy as np
 

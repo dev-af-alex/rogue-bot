@@ -216,12 +216,18 @@ class FishingTest(unittest.TestCase):
             controller.start(None, resume_id="sample", local_only=False)
         self.assertTrue(controller.options.local_only)
 
-    def test_only_local_scrcpy(self):
+    def test_only_local_streaming_capture(self):
         for config in [dict(join=True), dict(local_only=False)]:
             with self.assertRaises(ValueError):
                 Options(mode="fishing", **config)
         with self.assertRaisesRegex(RuntimeError, "scrcpy"):
             create_run(None, Options(mode="fishing"), Mock(mode="adb"), None, resume=False)
+        for mode in ("scrcpy", "grpc", "grpc-rgb"):
+            with self.subTest(mode=mode), patch.object(fishing, "detect", return_value=None):
+                phone = Mock(mode=mode)
+                with self.assertRaisesRegex(RuntimeError, "Open Fishing Journey"):
+                    create_run(None, Options(mode="fishing"), phone, None, resume=False)
+                phone.frame.assert_called_once()
 
     def test_simulated_two_casts_one_miss_and_a_cancelled_input(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

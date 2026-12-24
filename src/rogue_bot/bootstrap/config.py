@@ -12,7 +12,7 @@ from rogue_bot.bootstrap.messages import CATALOGS, Message
 from rogue_bot.domain.modes import MODES
 
 Retention = Literal["context", "all", "decisions"]
-Capture = Literal["adb", "scrcpy"]
+Capture = Literal["adb", "scrcpy", "grpc", "grpc-rgb"]
 
 
 def data_dir():

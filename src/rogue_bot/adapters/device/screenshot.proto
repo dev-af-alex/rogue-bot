@@ -1,0 +1,32 @@
+// Wire-compatible subset of Android SDK emulator/lib/emulator_controller.proto.
+// The RPC path is defined in emulator.py. Keep these field numbers in sync.
+syntax = "proto3";
+package rogue_bot.emulator;
+
+message ImageTransport {
+  enum Channel {
+    INLINE = 0;
+    MMAP = 1;
+  }
+  Channel channel = 1;
+  string handle = 2;
+}
+
+message ImageFormat {
+  enum Format {
+    PNG = 0;
+    RGBA8888 = 1;
+    RGB888 = 2;
+  }
+  Format format = 1;
+  uint32 width = 3;
+  uint32 height = 4;
+  ImageTransport transport = 6;
+}
+
+message Image {
+  ImageFormat format = 1;
+  bytes image = 4;
+  uint32 seq = 5;
+  uint64 timestamp_us = 6;
+}

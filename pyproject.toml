@@ -7,8 +7,10 @@ dependencies = [
   "anyio==4.16.0",
   "av==19.1.0",
   "fastapi==0.168.3",
+  "grpcio==1.86.1",
   "numpy==2.5.5",
   "opencv-python-headless==5.1.0.95",
+  "protobuf==7.37.1",
   "pydantic==2.14.4",
   "starlette==1.11.1",
   "uvicorn==0.58.0",
@@ -32,7 +34,7 @@ requires = ["uv_build>=0.14,<0.15"]
 build-backend = "uv_build"
 
 [tool.ruff]
-extend-exclude = ["work", "build", "series", ".ocr", "dist"]
+extend-exclude = ["work", "build", "series", ".ocr", "dist", "screenshot_pb2.py"]
 line-length = 96
 
 [tool.ruff.lint]

@@ -10,10 +10,10 @@ See the [README](README.md) for behavior and the [developer guide](docs/developm
 | Adventure, Elite, transitions, resume | `domain/modes.py`, `domain/series.py`, `adapters/vision/entry.py`, `application/session.py` | `test_modes.py`, `test_join.py` |
 | Fishing Journey | `domain/fishing.py`, `adapters/vision/fishing.py`, `application/session.py`, `adapters/device/phone.py` | `test_fishing.py` |
 | OCR, screens, minigames | `adapters/vision/`, `domain/miner.py`, `application/miner.py` | `test_ocr_events.py`, `test_local.py`, `test_miner.py`, `test_lucky_treasure.py` |
-| ADB, scrcpy, video | `adapters/device/`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_live.py` |
+| ADB, scrcpy, emulator gRPC, video | `adapters/device/`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_emulator.py`, `test_emulator_launcher.py`, `test_live.py` |
 | Codex fallback | `adapters/codex.py`, `application/session.py`, `interfaces/benchmark.py` | `test_codex_bridge.py` |
 | Logs, frames, analytics | `adapters/storage/`, `application/replay.py`, `application/analytics.py`, `interfaces/report.py` | `test_recording.py`, `test_run_analytics.py`, `test_contracts.py` |
-| Dashboard, API, CLI | `interfaces/`, `application/controller.py`, [locales](src/rogue_bot/locales) | `test_dashboard.py`, `test_http.py`, `test_locales.py`, [browser smoke test](tools/browser_smoke.py) |
+| Dashboard, API, CLI | `interfaces/`, `application/controller.py`, `application/manual.py`, [locales](src/rogue_bot/locales) | `test_dashboard.py`, `test_manual.py`, `test_http.py`, `test_locales.py`, [browser smoke test](tools/browser_smoke.py) |
 | Config, setup | `bootstrap/`, `bootstrap/messages.py`, [WINDOWS.md](WINDOWS.md) | `test_portable.py`, `test_portability.py`, `test_contracts.py` |
 | Build, release | [pyproject.toml](pyproject.toml), [packaging/](packaging), [.github/workflows/](.github/workflows) | [Release checks](docs/development.md#release-checks) |
 
@@ -22,6 +22,8 @@ See the [README](README.md) for behavior and the [developer guide](docs/developm
 Use Python 3.14 and uv from the repo root. After dependency changes, run `uv lock` and review `uv.lock`.
 
 On Linux and Windows, the [Rogue Panel](.run/Rogue%20Panel.run.xml) configuration runs `uv run --locked rogue-panel` in the IntelliJ IDEA terminal. Make sure `uv` is on the terminal's PATH. Choose the mode and start the bot from the dashboard.
+
+On Linux, [Rogue Panel Emulator](.run/Rogue%20Panel%20Emulator.run.xml) runs `bash tools/emulator.sh` for headless `RogueLegend37`, gRPC on `emulator-5554` and the dashboard on port 8766. Use `bash -n tools/emulator.sh` for a syntax check without device access. See [Android Emulator](README.md#android-emulator) for AVD setup.
 
 ```sh
 uv sync --locked

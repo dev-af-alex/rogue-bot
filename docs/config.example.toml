@@ -1,7 +1,7 @@
 # Copy to config.toml in the data directory shown by rogue-doctor.
 # All fields are optional. Defaults are shown below.
 language = "auto" # auto, en or ru (dashboard only)
-capture = "scrcpy" # scrcpy or adb
+capture = "scrcpy" # scrcpy, adb, grpc or grpc-rgb (see README for emulator setup)
 ocr = "auto"       # auto, native or cli
 frames = "context" # context, decisions or all
 context_seconds = 12 # 1–60

@@ -53,15 +53,25 @@ def recent(folder):
         launch = db.execute(
             "SELECT requested,mode FROM launches CROSS JOIN settings ORDER BY launches.rowid DESC LIMIT 1"
         ).fetchone()
-        starts = db.execute(
-            "SELECT count(*) FROM log WHERE action IN ('home','join','cast')"
-        ).fetchone()[0]
+        starts, wins, finished = db.execute("""
+            SELECT count(*) FILTER (WHERE action IN ('home','join','cast')),
+                   count(*) FILTER (WHERE action='victory'),
+                   count(*) FILTER (WHERE action IN ('victory','defeat'))
+            FROM log
+        """).fetchone()
         calls = db.execute("SELECT count(*) FROM calls").fetchone()[0]
         rows = db.execute(
             "SELECT time(ts,'unixepoch','localtime'),view,action,frame FROM log ORDER BY rowid DESC LIMIT 200"
         ).fetchall()
         return dict(
-            stats=dict(starts=starts, limit=launch[0], calls=calls, mode=launch[1])
+            stats=dict(
+                starts=starts,
+                wins=wins,
+                finished=finished,
+                limit=launch[0],
+                calls=calls,
+                mode=launch[1],
+            )
             if launch
             else None,
             history=[(ts, json.loads(view), action) for ts, view, action, _ in rows],

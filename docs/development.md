@@ -14,6 +14,20 @@ Tests use synthetic frames and temporary SQLite databases. To run one module, re
 
 Edit dependencies in [pyproject.toml](../pyproject.toml) and run `uv lock` to update `uv.lock`. Refresh the skill catalog separately with `uv run --locked python tools/import_skills.py`. Review the diff and run the strategy tests before committing the catalog.
 
+## Android Emulator capture
+
+Follow the [emulator setup](../README.md#android-emulator) to check a local AVD without tapping. Run `tests.test_emulator` and `tests.test_live` with synthetic data. Changing transport invalidates pending decisions through `FrameBuffer.reset()`. The bot and the panel share the latest BGR image. Only the live viewer needs H.264 encoding.
+
+The browser modules separate coordination (`panel.js`), launch and recovery (`launch.js`), progress and warnings (`monitor.js`), history, analytics, video decoding and manual gestures. The gRPC viewer receives an opaque `X-Rogue-View` header from `POST /live`. Each packet starts with a big-endian uint32 length whose high bit marks a keyframe. For this viewer only, the payload starts with a four-byte big-endian frame sequence followed by Annex B H.264. Match buffered encoder packets by PTS. The browser echoes the sequence of the displayed frame and the view header when sending a gesture.
+
+[Manual control](../src/rogue_bot/application/manual.py) retains frame metadata only. The controller serializes handover, input, stop, disconnect and resume. A running worker must acknowledge the pause before manual input. An idle viewer must acquire the same device lock as the CLI. Disconnect revokes input and preserves a requested pause. Run `tests.test_manual`, `tests.test_http` and the browser smoke test for changes to this flow.
+
+The [protobuf schema](../src/rogue_bot/adapters/device/screenshot.proto) contains the fields used by `streamScreenshot` from the SDK's `emulator/lib/emulator_controller.proto`. Keep the field numbers and enum values compatible. After a schema change, regenerate the Python module from the repository root.
+
+```sh
+uv run --locked --with grpcio-tools==1.86.1 python -m grpc_tools.protoc -I src --python_out=src src/rogue_bot/adapters/device/screenshot.proto
+```
+
 ## Dashboard localization
 
 Each [catalog](../src/rogue_bot/locales) is a UTF-8 TOML file named after its language code. To add a language, copy `en.toml`, translate the values, set `locale.name` to the language’s own name and restart. Keep keys and `{placeholders}` in sync. For plurals, provide the language’s `Intl.PluralRules` forms and an `other` fallback. The wheel and Portable builds include the directory.
@@ -51,7 +65,7 @@ uv run --locked --group browser playwright install chromium
 uv run --locked --group browser python tools/browser_smoke.py
 ```
 
-The script starts a local dashboard on a free port with a simulated phone and video stream. It checks both languages, fallback and switching during a series. To use an existing Chrome installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable and skip the Chromium install. For manual checks, run `uv run --locked rogue-panel`. **Start series** in the regular dashboard controls the connected phone.
+The script starts a local dashboard on a free port with a simulated phone and video stream. It checks both languages, fallback, switching during a series, recovery settings, read-only viewing, tap and swipe mapping and fullscreen margins. To use an existing Chrome installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to its executable and skip the Chromium install. For manual checks, run `uv run --locked rogue-panel`. **Start series** in the regular dashboard controls the connected phone.
 
 ## Release checks
 

@@ -1,0 +1,93 @@
+import { $, bind, label, t } from './i18n.js';
+
+let notified = false;
+let paused = false;
+let latest;
+
+function notificationControl() {
+  $('notify').hidden = !('Notification' in window) || Notification.permission === 'denied';
+  if ($('notify').hidden) return;
+  try {
+    const enabled = localStorage.stallAlerts === 'on' && Notification.permission === 'granted';
+    bind('notify', enabled ? 'controls.disable' : 'controls.enable');
+  } catch {
+    $('notify').hidden = true;
+  }
+}
+$('notify').onclick = async () => {
+  if (localStorage.stallAlerts === 'on' && Notification.permission === 'granted')
+    localStorage.stallAlerts = 'off';
+  else if ((await Notification.requestPermission()) === 'granted') localStorage.stallAlerts = 'on';
+  notificationControl();
+};
+let activity = null;
+
+function drawActivity() {
+  $('activity').hidden = !activity;
+  if (!activity) return;
+  const { state, elapsed } = activity;
+  const name = t('activity.' + state, {}, label(state, t('activity.fallback')));
+  $('activity').textContent = t('status.activity', { name, seconds: elapsed });
+}
+
+function progress(s) {
+  activity = s.paused ? null : s.progress;
+  drawActivity();
+  const warning = activity?.warning;
+  $('stall').hidden = !warning;
+  if (warning)
+    bind('stall', 'status.' + warning, {
+      seconds: warning === 'static' ? activity.unchanged : activity.silence,
+    });
+  bind('title', warning ? 'page.warning' : 'page.title');
+  if (
+    warning &&
+    !notified &&
+    !$('notify').hidden &&
+    Notification.permission === 'granted' &&
+    localStorage.stallAlerts === 'on'
+  ) {
+    try {
+      new Notification('Rogue Bot', { body: $('stall').textContent, tag: 'rogue-stall' });
+    } catch {}
+  }
+  notified = !!warning;
+}
+
+export function initMonitor(command) {
+  notificationControl();
+  $('pause').onclick = () => command('/pause/' + !paused);
+  $('stop').onclick = () => command('/stop');
+  document.addEventListener('localechange', () => {
+    drawActivity();
+    if (latest) drawProgress(latest);
+  });
+}
+
+function drawProgress(s) {
+  const count = s.stats?.starts || 0;
+  const fishing = s.options.mode === 'fishing';
+  $('runBar').hidden = fishing;
+  $('runBar').max = s.options.runs;
+  if (s.stats?.finished == null) $('runBar').removeAttribute('value');
+  else $('runBar').value = s.stats.finished;
+  const unit = t(fishing ? 'form.casts' : 'form.runs');
+  $('runProgress').textContent = unit + ' · ' + count + (fishing ? '' : ' / ' + s.options.runs);
+}
+
+export function renderMonitor(s, modes) {
+  paused = s.paused;
+  latest = s.active && s.options ? s : null;
+  $('monitor').hidden = !s.active;
+  if (latest) {
+    $('runTitle').textContent = modes[s.options.mode].title;
+    drawProgress(s);
+  }
+  progress(s);
+  $('pause').disabled = s.status !== 'running';
+  bind('pause', paused ? 'controls.continue' : 'controls.pause');
+  $('stop').disabled = s.status === 'stopping';
+  const status = paused && s.status === 'running' ? 'paused' : s.status;
+  bind('status', 'status.' + status);
+  $('status').dataset.status = status;
+}

@@ -1,4 +1,5 @@
 import hashlib
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,6 +50,18 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 portable.download("https://example.org/archive", "0" * 64, self.zip)
         self.assertEqual(self.zip.read_bytes(), b"previous")
+
+    def test_check_only_selected_serial(self):
+        with (
+            patch.dict(os.environ, ANDROID_SERIAL="emulator-5554"),
+            patch.object(portable, "adb_executable", return_value="adb"),
+            patch.object(portable.subprocess, "run") as devices,
+        ):
+            devices.return_value.stdout = b"phone\tdevice\nemulator-5554\tdevice\n"
+            portable.check_device()
+            devices.return_value.stdout = b"phone\tdevice\nemulator-55540\tdevice\n"
+            with self.assertRaisesRegex(RuntimeError, "Connect the phone"):
+                portable.check_device()
 
     def test_phone_states(self):
         for rows, expected in [

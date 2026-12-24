@@ -29,15 +29,16 @@ def check_components(options, *, portable=False):
 
 
 def check_phone(phone, level):
-    view = entry_screen(phone.frame(), level)
-    if not view:
-        raise RuntimeError(Message("entry_screen"))
-    return view
+    # The close hint can fade out on the first frame of an animated promotion.
+    for _ in range(4 if phone.mode in ("grpc", "grpc-rgb") else 1):
+        if view := entry_screen(phone.frame(), level):
+            return view
+    raise RuntimeError(Message("entry_screen"))
 
 
 def create_run(folder, options, phone, recorder, *, resume):
     if options.mode == "fishing":
-        if phone.mode != "scrcpy":
+        if phone.mode not in ("scrcpy", "grpc", "grpc-rgb"):
             raise RuntimeError(Message("fishing_capture"))
         if not resume and not fishing.detect(phone.frame(), "initial"):
             raise RuntimeError(Message("fishing_entry"))
@@ -80,6 +81,58 @@ class Controller:
         self.error = None
         self.options = None
         self.recorder = None
+        self.view = None
+        self.parked = False
+
+    def _pause_wait(self):
+        # A pause file requests a handover. Only the worker can confirm it has
+        # finished the current gesture, including lifting a held fishing line.
+        while True:
+            with self.lock:
+                self.parked = (
+                    self.status == "running"
+                    and not (self.folder / "stop").exists()
+                    and ((self.folder / "pause").exists() or self.manual)
+                )
+                if not self.parked:
+                    return
+            time.sleep(0.1)
+
+    @property
+    def manual(self):
+        return bool(self.view and self.view.manual)
+
+    def attach(self, view):
+        with self.lock:
+            self.view = view
+
+    def detach(self, view):
+        with self.lock:
+            if self.view is view:
+                view.disable()
+                self.view = None
+
+    def handover(self, token, enabled):
+        with self.lock:
+            if not self.view or self.view.token != token:
+                raise SessionConflict(Message("no_stream"))
+            if not enabled:
+                self.view.disable()
+                return
+            if self.active and self.status != "running":
+                raise SessionConflict(Message("manual_wait"))
+            if self.active:
+                (self.folder / "pause").touch()
+            self.view.enable(self.active)
+
+    def gesture(self, token, gesture):
+        # Hold the same lock as resume, stop, disconnect and the pause loop.
+        with self.lock:
+            if not self.manual or self.view.token != token:
+                raise SessionConflict(Message("no_stream"))
+            if self.active and (not self.parked or self.status != "running"):
+                raise SessionConflict(Message("manual_wait"))
+            self.view.send(gesture)
 
     @property
     def active(self):
@@ -89,6 +142,8 @@ class Controller:
         self, options, *, resume_id=None, local_only=True, frames=None, context_seconds=None
     ):
         with self.lock:
+            if self.manual:
+                raise SessionConflict(Message("manual_active"))
             if self.active:
                 raise SessionConflict(Message("active"))
             if self.wizard:
@@ -147,6 +202,7 @@ class Controller:
                 if resume:
                     for flag in ("stop", "pause"):
                         (folder / flag).unlink(missing_ok=True)
+            run.pause_wait = self._pause_wait
             run.play()
         except Exception as exc:
             log_failure(folder, "play" if run else "startup", exc)
@@ -164,6 +220,9 @@ class Controller:
             if phone:
                 phone.close()
             with self.lock:
+                if self.manual:
+                    self.view.disable()
+                self.parked = False
                 self.recorder = None
                 self.error = error
                 self.status = (
@@ -172,6 +231,8 @@ class Controller:
 
     def stop(self):
         with self.lock:
+            if self.manual:
+                self.view.disable()
             if self.active:
                 (self.folder / "stop").touch()
                 self.status = "stopping"
@@ -184,6 +245,8 @@ class Controller:
             if paused:
                 flag.touch()
             else:
+                if self.manual:
+                    self.view.disable()
                 flag.unlink(missing_ok=True)
 
     def snapshot(self):
@@ -196,6 +259,9 @@ class Controller:
                     status=self.status,
                     error=self.error,
                     active=self.active,
+                    manual=self.manual,
+                    manual_ready=self.manual and (not self.active or self.parked),
+                    encoder=self.view.encoder if self.view else None,
                     options=self.options,
                     paused=bool(self.folder and (self.folder / "pause").exists()),
                 ),

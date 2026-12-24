@@ -35,6 +35,28 @@ class OCRTest(unittest.TestCase):
             ):
                 self.assertEqual(vision.local(self.frame)["screen"], screen)
 
+    def test_fairy_retries_empty_right_label_but_still_checks_both_effects(self):
+        title = "generous fairy's new blessing"
+        outcome = "Replace Flash Frost with a Random Skill of the same Rarity"
+        for left, right, expected in (
+            (outcome, "Upgradea\nSkill", "right"),
+            (outcome, "Forget a Skill", None),
+            ("Replace with a random item", "Upgrade a Skill", None),
+        ):
+
+            def read(_, box, threshold, *, multiline=False):
+                if box == (166, 470, 284, 500):
+                    return "Regular Blessing" if threshold == 120 and multiline else ""
+                return {
+                    (40, 470, 161, 500): "Special Blessing",
+                    (40, 601, 162, 686): left,
+                    (164, 601, 292, 686): right,
+                }[box]
+
+            with patch.object(vision, "read", read):
+                view = vision.card_event(self.frame, title)
+            self.assertEqual((view or {}).get("side"), expected)
+
     def test_exact_cache_and_fresh_prices(self):
         with patch(
             "rogue_bot.adapters.vision.ocr.recognize_mask", return_value="name"

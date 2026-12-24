@@ -12,6 +12,7 @@ def launch():
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     if is_portable():
         import ctypes
@@ -41,9 +42,13 @@ def launch():
         assets = Path(index().path).parent / "static"
         for name in (
             "panel.js",
+            "launch.js",
+            "monitor.js",
             "i18n.js",
             "analytics.js",
             "video.js",
+            "manual.js",
+            "history.js",
             "setup.js",
             "panel.css",
         ):
@@ -68,13 +73,13 @@ def launch():
                 raise RuntimeError("English OCR failed")
         print("Rogue Bot OK")
         return
-    url = "http://127.0.0.1:8765"
+    url = f"http://127.0.0.1:{args.port}"
     print("Rogue Bot", url, flush=True)
     server = uvicorn.Server(
         uvicorn.Config(
             app,
             host="127.0.0.1",
-            port=8765,
+            port=args.port,
             access_log=False,
             timeout_graceful_shutdown=5,
         )

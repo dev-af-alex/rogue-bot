@@ -134,102 +134,143 @@
         ></a>
       </div>
     </section>
-    <div class="layout" id="game" hidden>
-      <form class="panel" id="setup">
-        <h1 data-i18n="form.title"></h1>
-        <p class="hint" id="formHint" data-i18n="form.hint"></p>
-        <div id="choices" role="group" data-i18n-aria="form.mode"></div>
-        <p id="route"></p>
-        <div class="fields" id="runFields">
-          <label id="levelField"
-            ><span data-i18n="form.chapter"></span
-            ><input id="level" type="number" min="1" max="999" value="82" required
-          /></label>
-          <label
-            ><span id="runsLabel" data-i18n="form.runs"></span
-            ><input id="runs" type="number" min="1" max="999" value="1" required
-          /></label>
-        </div>
-        <label class="checkbox" id="releaseRareField" hidden>
-          <input type="checkbox" id="releaseRare" checked />
-          <span data-i18n="form.release_rare"></span>
-        </label>
-        <label class="checkbox"
-          ><input type="checkbox" id="join" /> <span data-i18n="form.join"></span
-        ></label>
-        <label class="checkbox"
-          ><input type="checkbox" checked id="localOnly" /> <span data-i18n="form.local"></span
-        ></label>
-        <small id="privacy" data-i18n="form.privacy"></small>
-        <div id="storage">
-          <label for="frames" data-i18n="form.retention"></label>
-          <select id="frames">
-            <option value="context" data-i18n="form.context"></option>
-            <option value="decisions" data-i18n="form.decisions"></option>
-            <option value="all" data-i18n="form.all"></option>
-          </select>
-          <small id="storageHint"></small>
-          <label id="window">
-            <span data-i18n="form.seconds"></span>
-            <input id="contextSeconds" type="number" min="1" max="60" required value="12" />
-          </label>
-        </div>
-        <div class="row total" id="totalRow"><span data-i18n="form.total"></span><span id="total"></span></div>
-        <button id="resume" type="button" hidden style="width: 100%; margin-bottom: 10px"></button>
-        <button id="start" class="primary" type="submit" disabled data-i18n="controls.start"></button>
-        <div id="controls" class="inline" hidden>
-          <button type="button" id="pause" data-i18n="controls.pause"></button>
-          <button type="button" id="stop" data-i18n="controls.stop"></button>
-        </div>
-        <p id="error" role="alert" hidden></p>
-        <p id="help" data-i18n="form.help"></p>
-      </form>
-      <section>
-        <div id="stall" role="alert" hidden></div>
-        <div id="activity" hidden></div>
-        <div class="phone">
-          <div id="placeholder">
-            <svg viewBox="0 0 50 50"><use href="#blade" /></svg>
-            <span data-i18n="video.screen"></span>
-            <small style="display: block; margin-top: 8px" data-i18n="video.privacy"></small>
+    <div id="game" hidden>
+      <nav class="tabs">
+        <button id="overview" aria-pressed="true" aria-controls="workspace" data-i18n="form.overview"></button>
+        <button id="reports" aria-pressed="false" aria-controls="analytics" data-i18n="analytics.title"></button>
+      </nav>
+      <div id="workspace" class="layout">
+        <section class="panel" id="series">
+          <div id="recovery" hidden>
+            <p id="error" role="alert" hidden></p>
+            <details id="resumeOptions" hidden>
+              <summary data-i18n="form.resume_options"></summary>
+            </details>
+            <button id="resume" class="primary" type="button" hidden></button>
           </div>
-          <canvas id="phone" hidden data-i18n-aria="video.stream"></canvas>
-        </div>
-        <div class="videoControls">
-          <button id="watch" type="button" data-i18n="video.on"></button>
-          <button
-            id="expand"
-            type="button"
-            disabled
-            data-i18n-title="video.fullscreen"
-            data-i18n-aria="video.fullscreen"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
+          <div id="monitor" hidden>
+            <div class="row">
+              <h1 id="runTitle"></h1>
+              <span id="runProgress"></span>
+            </div>
+            <progress id="runBar" data-i18n-aria="form.monitor"></progress>
+            <div id="stall" role="alert" hidden></div>
+            <div id="activity" hidden></div>
+            <div id="controls" class="inline">
+              <button type="button" id="pause" data-i18n="controls.pause"></button>
+              <button type="button" id="stop" data-i18n="controls.stop"></button>
+            </div>
+            <button type="button" id="notify" hidden data-i18n="controls.enable"></button>
+          </div>
+          <button type="button" id="newSeries" hidden aria-controls="setup" aria-expanded="false" data-i18n="form.new_series"></button>
+          <form id="setup">
+            <h1 data-i18n="form.title"></h1>
+            <p class="hint" id="formHint" data-i18n="form.hint"></p>
+            <div id="choices" role="group" data-i18n-aria="form.mode"></div>
+            <p id="route"></p>
+            <div class="fields" id="runFields">
+              <label id="levelField"
+                ><span data-i18n="form.chapter"></span
+                ><input id="level" type="number" min="1" max="999" value="82" required
+              /></label>
+              <label
+                ><span id="runsLabel" data-i18n="form.runs"></span
+                ><input id="runs" type="number" min="1" max="999" value="1" required
+              /></label>
+            </div>
+            <label class="checkbox" id="releaseRareField" hidden>
+              <input type="checkbox" id="releaseRare" checked />
+              <span data-i18n="form.release_rare"></span>
+            </label>
+            <label class="checkbox"
+              ><input type="checkbox" id="join" /> <span data-i18n="form.join"></span
+            ></label>
+            <div id="newOptions">
+              <div id="preferences">
+                <label class="checkbox"
+                  ><input type="checkbox" checked id="localOnly" /> <span data-i18n="form.local"></span
+                ></label>
+                <small id="privacy" data-i18n="form.privacy"></small>
+                <details id="advanced">
+                  <summary data-i18n="form.advanced"></summary>
+                  <div id="storage">
+                    <label for="frames" data-i18n="form.retention"></label>
+                    <select id="frames">
+                      <option value="context" data-i18n="form.context"></option>
+                      <option value="decisions" data-i18n="form.decisions"></option>
+                      <option value="all" data-i18n="form.all"></option>
+                    </select>
+                    <small id="storageHint"></small>
+                    <label id="window">
+                      <span data-i18n="form.seconds"></span>
+                      <input id="contextSeconds" type="number" min="1" max="60" required value="12" />
+                    </label>
+                  </div>
+                </details>
+              </div>
+            </div>
+            <div class="row total" id="totalRow"><span data-i18n="form.total"></span><span id="total"></span></div>
+            <button id="start" class="primary" type="submit" disabled data-i18n="controls.start"></button>
+            <p id="help" data-i18n="form.help"></p>
+          </form>
+        </section>
+        <section class="panel" id="viewer">
+          <div class="row">
+            <h2 id="viewTitle" data-i18n="video.watch"></h2>
+            <small id="codec"></small>
+          </div>
+          <div class="videoControls">
+            <button id="watch" type="button" data-i18n="video.on"></button>
+            <button type="button" id="manual" hidden aria-pressed="false" data-i18n="video.manual"></button>
+            <button
+              id="expand"
+              type="button"
+              disabled
+              data-i18n-title="video.fullscreen"
+              data-i18n-aria="video.fullscreen"
             >
-              <path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5" />
-            </svg>
-          </button>
-        </div>
-        <small id="caption" role="status" data-i18n="video.stopped"></small>
-        <button type="button" id="notify" hidden data-i18n="controls.enable"></button>
-      </section>
-      <aside>
-        <h2 id="summary" data-i18n="history.series"></h2>
-        <div class="metrics">
-          <div><small id="startsLabel" data-i18n="form.runs"></small><strong id="starts">—</strong></div>
-          <div><small data-i18n="history.calls"></small><strong id="calls">—</strong></div>
-        </div>
-        <h2 data-i18n="history.title"></h2>
-        <div id="history"></div>
-      </aside>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+              >
+                <path d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5" />
+              </svg>
+            </button>
+          </div>
+          <small id="inputHint" role="status" hidden></small>
+          <small id="inputError" role="alert" hidden></small>
+          <div class="phone" id="screen">
+            <div id="placeholder">
+              <svg viewBox="0 0 50 50"><use href="#blade" /></svg>
+              <span id="deviceName" data-i18n="video.screen"></span>
+              <small style="display: block; margin-top: 8px" data-i18n="video.privacy"></small>
+            </div>
+            <canvas id="phone" hidden data-i18n-aria="video.stream"></canvas>
+          </div>
+          <small id="caption" role="status" data-i18n="video.stopped"></small>
+        </section>
+        <aside class="panel" id="journal">
+          <div class="row">
+            <h2 id="summary" data-i18n="history.series"></h2>
+            <small id="historyMode"></small>
+          </div>
+          <div class="metrics" id="runMetrics">
+            <div><small id="startsLabel" data-i18n="form.runs"></small><strong id="starts">—</strong></div>
+            <div id="winCell" hidden><small data-i18n="history.wins"></small><strong id="wins">—</strong></div>
+            <div id="callCell"><small data-i18n="history.calls"></small><strong id="calls">—</strong></div>
+          </div>
+          <details id="logDetails">
+            <summary data-i18n="history.title"></summary>
+            <div id="history"></div>
+          </details>
+        </aside>
+      </div>
     </div>
-    <section class="panel" id="analytics">
+    <section class="panel" id="analytics" hidden>
       <div class="row">
         <h2 data-i18n="analytics.title"></h2>
         <select id="scope" data-i18n-aria="analytics.scope">
@@ -238,17 +279,17 @@
       </div>
       <p class="hint" id="analysisStatus" role="status"></p>
       <div class="metrics" id="insights"></div>
-      <details open>
+      <details>
         <summary data-i18n="analytics.builds"></summary>
         <small data-i18n="analytics.builds_hint"></small>
         <div class="scroll" id="attemptTable"></div>
       </details>
-      <details open>
+      <details>
         <summary data-i18n="analytics.skills"></summary>
         <small data-i18n="analytics.skills_hint"></small>
         <div class="scroll" id="skillTable"></div>
       </details>
-      <details open>
+      <details>
         <summary data-i18n="analytics.speed"></summary>
         <small data-i18n="analytics.speed_hint"></small>
         <div class="scroll" id="stageTable"></div>

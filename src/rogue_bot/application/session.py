@@ -74,6 +74,7 @@ class Run:
     ):
         Options(mode=mode, level=level, runs=count, join=join, local_only=not allow_codex)
         self.clock = clock
+        self.pause_wait = None
         self.recorder = recorder or Recorder()
         self.folder = folder
         if mode == "fishing":
@@ -86,6 +87,7 @@ class Run:
         self.retry_since = None
         self.partial_cards = None
         self.home_seen = None
+        self.skill_offer = None
         self.exchange = Exchange() if release_rare else None
         self.bait_cost = None
         self.allow_codex = allow_codex
@@ -359,6 +361,8 @@ class Run:
         screen = view["screen"]
         if screen != "home":
             self.home_seen = None
+        if screen != "skills":
+            self.skill_offer = None
         if screen == "wait":
             self.uncertain_since = None
             self.record(view)
@@ -399,6 +403,14 @@ class Run:
 
     def animation_pending(self, frame, view):
         screen = view["screen"]
+        # On the emulator the names become legible before cards accept taps.
+        if screen == "skills" and self.phone.mode in ("grpc", "grpc-rgb"):
+            now = self.clock()
+            if not self.skill_offer or self.skill_offer[0] != view:
+                self.skill_offer = view, now
+            if now - self.skill_offer[1] < 0.4:
+                self.record({"screen": "wait", "reason": "dealing"})
+                return True
         # Treasure Miner accepts no input while the reveal/reward animation
         # runs, even though its footer and the next tile are already visible.
         if screen == "miner" and self.previous:
@@ -539,8 +551,11 @@ class Run:
         while not stop.exists():
             if pause.exists():
                 paused = self.clock()
-                while pause.exists() and not stop.exists():
-                    time.sleep(0.1)
+                if self.pause_wait:
+                    self.pause_wait()
+                else:
+                    while pause.exists() and not stop.exists():
+                        time.sleep(0.1)
                 elapsed = self.clock() - paused
                 self.recorder.reset()
                 self.last_action += elapsed
@@ -548,6 +563,9 @@ class Run:
                 self.series.selected = False
                 self.retry_reason = self.partial_cards = self.uncertain_since = None
                 self.home_seen = None
+                self.skill_offer = None
+                self.previous = self.codex_snap = None
+                self.phone.before_input = None
                 continue
             now = self.clock()
             if now >= deadline:

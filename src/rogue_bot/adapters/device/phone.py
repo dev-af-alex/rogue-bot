@@ -4,11 +4,12 @@ import gzip
 import subprocess
 import time
 import zlib
+from typing import get_args
 
 import cv2
 import numpy as np
 
-from rogue_bot.bootstrap.config import defaults
+from rogue_bot.bootstrap.config import Capture, defaults
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
 from rogue_bot.domain.fishing import release_line
@@ -33,8 +34,8 @@ def visual_change(before, current, point=None):
 class Phone:
     def __init__(self, capture=None):
         self.mode = capture or defaults().capture
-        if self.mode not in ("adb", "scrcpy"):
-            raise ValueError("ROGUE_CAPTURE must be scrcpy or adb")
+        if self.mode not in get_args(Capture):
+            raise ValueError("Invalid ROGUE_CAPTURE")
         self.source = self.last = None
         self.before_input = None
         self.after_input = 0
@@ -57,11 +58,11 @@ class Phone:
     def frame(self):
         requested = time.monotonic()
         self.verify()
-        if self.mode == "scrcpy":
+        if self.mode != "adb":
             from rogue_bot.adapters.device import capture
 
             if self.source is None:
-                self.source = capture.acquire(self.serial)
+                self.source = capture.acquire(self.serial, mode=self.mode)
             self.last = self.source.frames.read(max(self.after_input, requested))
             if time.monotonic() - requested > 0.5:
                 self.verify()
@@ -157,7 +158,7 @@ class Phone:
             time.sleep(max(0, at - time.monotonic()))
             if cancelled() or time.monotonic() - at > 0.012:
                 return False
-        if self.mode == "scrcpy":
+        if self.mode != "adb":
             if not self.source:
                 raise RuntimeError(Message("no_stream"))
             self.source.frames.guard(self.last)
@@ -170,6 +171,22 @@ class Phone:
     def cast(self, point, at, cancelled):
         x, y = (str(n * 4) for n in point)
         return self.send_input("tap", x, y, at=at, cancelled=cancelled)
+
+    def gesture(self, start, end, duration):
+        """Manual viewer coordinates already use native display pixels."""
+        if end is None:
+            self.adb("shell", "input", "tap", str(start.x), str(start.y))
+        else:
+            self.adb(
+                "shell",
+                "input",
+                "swipe",
+                str(start.x),
+                str(start.y),
+                str(end.x),
+                str(end.y),
+                str(duration),
+            )
 
     def tap(self, point, hold):
         x, y = [str(n * 4) for n in point]

@@ -44,7 +44,7 @@ After exhausting the available bait and any enabled exchanges, the bot opens **T
 
 The bot then opens **Pass** and taps **Claim All** once, even when the button is grey. In **Packs** it only uses the top **Ad Fishing Pack** with the video icon and an unused daily allowance. It skips paid packs. This flow assumes an active ad skip pass. The bot does not navigate external ads. After checking both menus, it returns to fishing if any bait is available. The next check happens when the new supply and eligible exchanges run out.
 
-This mode requires scrcpy and Android input motionevent support, uses local recognition only and starts from a fresh cast. It verifies both the multiplier and the one-bait button. The bot closes recognized paid retry offers, claims the catch and handles separate milestone rewards without counting another catch. The log shows the current lake and weight goal when recognized. From 60 kg onward the bot tries the forward arrow once per lake, checking again after a milestone or re-entry. If the next lake is locked, fishing continues at the current one. It stops at a confirmed zero bait balance after checking event rewards. The 20-minute safety timer resets after each catch or escape. Pausing during a fight can let the fish escape.
+This mode requires streaming capture (scrcpy or gRPC) and Android input motionevent support, uses local recognition only and starts from a fresh cast. It verifies both the multiplier and the one-bait button. The bot closes recognized paid retry offers, claims the catch and handles separate milestone rewards without counting another catch. The log shows the current lake and weight goal when recognized. From 60 kg onward the bot tries the forward arrow once per lake, checking again after a milestone or re-entry. If the next lake is locked, fishing continues at the current one. It stops at a confirmed zero bait balance after checking event rewards. The 20-minute safety timer resets after each catch or escape. Pausing during a fight can let the fish escape.
 
 The bot tracks the brightest green stripe on two fresh frames and times the tap for **Perfect**. Timing depends on device latency. The action log shows recognized grades and the estimated distance, icon color, tension, lower stop and hold duration. The bot monitors the gauge throughout each hold. It releases before the predicted peak reaches 92%, allowing for video age, touch latency and an immediate turn to red. It starts the next pull above the lower stop to account for the delay before touch-down. Stale video, lost tracking, pause or stop also end the hold.
 
@@ -54,7 +54,7 @@ The stop suggests rarity at ×1. The observed stops are near 18%, 34% and 50%. T
 
 In Chrome or Edge, click **Start stream**. You can watch without starting a series. **The entire phone screen is visible, including notifications.** The button on the right opens full screen. Click **Stop stream** or close the tab to stop viewing. Stopping a series leaves live view on.
 
-Use one tab with WebCodecs and H.264 support. When running from source, the first live view or recognition session downloads [scrcpy-server 3.3.4](https://github.com/Genymobile/scrcpy/releases/tag/v3.3.4) to `downloads` in the data directory and verifies SHA-256. Windows Portable includes the server. The scrcpy desktop app is optional.
+Use one tab with WebCodecs and H.264 support. When running from source, the first scrcpy session downloads [scrcpy-server 3.3.4](https://github.com/Genymobile/scrcpy/releases/tag/v3.3.4) to `downloads` in the data directory and verifies SHA-256. Windows Portable includes the server. The scrcpy desktop app is optional.
 
 ### Frame capture
 
@@ -62,15 +62,61 @@ By default, the bot and dashboard share one scrcpy video stream per process with
 
 After SPIN in Lucky Treasure, the bot watches the stream for a reward for up to 9 seconds, skipping OCR on intermediate frames. It taps the empty space below the reward only after verifying the text. If no signal appears, normal recognition resumes.
 
-PyAV decodes H.264 at up to 20 fps and 16 Mbps. For a 1272×2772 screen, the encoder may output 1272×2768. The bot restores the height to 2772 with Lanczos interpolation before analysis and rejects other sizes. Each step needs a fresh frame plus a separate frame for pre-input verification. A disconnect clears buffered data. If a fresh frame is unavailable, the series stops. ADB checks the foreground app, taps and scrolls.
+For scrcpy, PyAV decodes H.264 at up to 20 fps and 16 Mbps. For a 1272×2772 screen, the encoder may output 1272×2768. The bot restores the height to 2772 with Lanczos interpolation before analysis and rejects other sizes. Each step needs a fresh frame plus a separate frame for pre-input verification. A disconnect clears buffered data. If a fresh frame is unavailable, the series stops. ADB checks the foreground app, taps and scrolls.
 
-The bot never records the video stream or sends it to Codex. Logs and fallback recognition use individual 636×1386 frames. For diagnostics on Linux, run `ROGUE_CAPTURE=adb uv run --locked rogue-panel` or add `--capture adb` to `rogue-bot`. This switches recognition alone to ADB screenshots. Capture failures never trigger an automatic switch.
+The bot never records the video stream or sends it to Codex. Logs and fallback recognition use individual 636×1386 frames. For diagnostics on Linux, run `ROGUE_CAPTURE=adb uv run --locked rogue-panel` or add `--capture adb` to `rogue-bot`. This switches recognition alone to ADB screenshots. The bot never switches automatically between scrcpy, gRPC and ADB.
+
+### Android Emulator
+
+Use an Android 17 Google Play AVD named `RogueLegend37` with the game installed and a **1272×2772** portrait display. Keep the emulator and the dashboard local.
+
+#### Headless launcher on Linux
+
+The [launcher](tools/emulator.sh) targets a systemd user session with the Android SDK in `$ANDROID_HOME` or `~/Android/Sdk`. The GPU profile was tested on Ubuntu with `libnvidia-compute-595-server:amd64`, Mesa Zink and an RTX 4070 Ti SUPER. Prepare matching NVIDIA graphics and codec libraries once per driver version. This downloads packages into the user cache without installing system packages.
+
+```sh
+bash tools/emulator.sh --prepare
+bash tools/emulator.sh
+```
+
+For subsequent launches use [Rogue Panel Emulator](.run/Rogue%20Panel%20Emulator.run.xml) in IntelliJ IDEA or the second command. It starts the AVD without a window, opens the game after boot and serves the [emulator dashboard](http://127.0.0.1:8766) on a separate port. It pins `ANDROID_SERIAL=emulator-5554` and `ROGUE_CAPTURE=grpc`. After a cold boot it checks the foreground and retries opening the game once if Android returns to Home. Check the game through **Start stream** before starting a series. A running matching AVD is reused with its existing graphics settings and foreground app. The launcher never starts a series.
+
+Use `bash tools/emulator.sh --avd-only` for the device alone. The AVD stays up when the dashboard exits. After stopping the series and closing the viewer, run `systemctl --user stop roguelegend37-avd` to shut it down. For software rendering on the next cold boot, run `ROGUE_GPU=swiftshader bash tools/emulator.sh` (no NVIDIA preparation needed). For CPU video encoding with GPU rendering, set `ROGUE_NVENC=0` when starting the panel.
+
+#### Manual setup on other Linux configurations
+
+Start the local AVD with token authentication. Omit `-no-window` for a desktop window.
+
+```sh
+~/Android/Sdk/emulator/emulator -avd RogueLegend37 -port 5554 -grpc 8554 -grpc-use-token -no-snapshot -no-audio -no-metrics -no-window -gpu host
+```
+
+In another terminal, explicitly select the emulator, open the game and check the foreground and frame size without tapping.
+
+```sh
+export ANDROID_SERIAL=emulator-5554 ROGUE_CAPTURE=grpc
+adb -s "$ANDROID_SERIAL" shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.pockethaven.roguelegend/com.pockethaven.pocketroll.GameActivity
+uv run --locked rogue-doctor
+uv run --locked rogue-panel --port 8766
+```
+
+For the CLI, use the same environment or pass `--capture grpc` with `ANDROID_SERIAL` set. The bot matches the AVD name and ports against the emulator's local discovery file and reads the token there. ADB still checks focus and sends input.
+
+The gRPC stream supplies full-size frames without resizing. The bot first requests RGBA through shared memory. If that transport is unavailable or the buffer changes during a read, it discards pending frames and requests RGB over the same authenticated channel. Use `grpc-rgb` to skip shared memory. A failed authentication or an unexpected resolution stops capture. The dashboard encodes the shared frames as H.264 only while you watch.
+
+#### Manual control in the emulator
+
+1. On **Overview**, click **Start stream**. Viewing alone keeps the bot running. The GPU profile tries NVENC first and falls back to x264 if necessary. Both encoders stop when viewing ends.
+2. Click **Take control** and wait for the gold outline. The bot finishes its current action and pauses. Click to tap or drag to swipe. The panel checks the displayed frame and foreground game. Manual taps go directly to the game, including purchase buttons. Manual skill choices are missing from the bot’s log.
+3. Click **Continue** to hand control back to the bot. Exiting manual control, losing the stream, closing the tab or switching to analytics leaves a paused series paused. After an error, exit manual control and use **Resume previous series** once the game shows the expected screen. Avoid starting another run manually.
+
+This control is available only in the gRPC viewer. If Android is showing a different app, bring the game back to the foreground with the launch command above.
 
 ### Status and frame retention
 
-The dashboard shows the current stage and elapsed time above the video. After 15 seconds of little screen movement or no bot updates, it displays a warning and changes the tab title. For desktop alerts, click **Enable stall notifications**, grant browser permission and keep the tab open. Pausing disables alerts. Warnings alone never trigger taps or stop the series.
+During a series the launch form gives way to progress, current activity and controls. Expand the action log to inspect individual decisions. After 15 seconds of little screen movement or no bot updates, it displays a warning and changes the tab title. For desktop alerts, click **Enable stall notifications**, grant browser permission and keep the tab open. Pausing disables alerts. Warnings alone never trigger taps or stop the series.
 
-Before starting or resuming, choose **Frame retention**.
+Choose **Frame retention** under **Frame storage**. For a saved series, open **Resume settings**.
 
 | Mode | CLI | Saved frames |
 |---|---|---|
@@ -86,13 +132,13 @@ Context mode buffers recent frames in memory for the selected interval. A crash 
 
 The bot loads the English Tesseract model once per worker thread. By default, it falls back to the Tesseract CLI if the native library is unavailable. Set `ROGUE_OCR=native` to require the library or `ROGUE_OCR=cli` to force the CLI. A 128-entry cache covers selected labels and names only when preprocessed pixels match exactly. The bot always rechecks prices, balances and confirmations.
 
-After a tap, scrcpy capture waits at least 150 ms for the screen to change and settle. During animated battles, checks are at least 180 ms apart. Static screens get periodic scans. Animation and analysis time affect the next check. Every tap still requires a separate fresh frame.
+After a tap, streaming capture waits at least 150 ms for the screen to change and settle. During animated battles, checks are at least 180 ms apart. Static screens get periodic scans. Animation and analysis time affect the next check. Every tap still requires a separate fresh frame.
 
 In `run.db`, `ocr_timing` records OCR requests (`calls`), cache hits (`hits`) and total reading time (`seconds`) per logged frame, including verification. Join it to `timing` on `frame`. Stage times already include OCR. See [Comparing timings](docs/development.md#comparing-timings).
 
 ### Local recognition
 
-**Without Codex** is checked by default. Starting or resuming uses only local recognition. Repeated uncertain frames stop the series and leave the last frame and log in its directory. To allow fallback, clear the checkbox before starting or resuming. Portable offers **Sign in** separately in setup. Only fallback requires sign-in. The CLI runs locally unless you pass `--codex`.
+**Without Codex** is checked by default. Starting or resuming uses only local recognition. Repeated uncertain frames stop the series and leave the last frame and log in its directory. To allow fallback, clear the checkbox before starting or under **Resume settings** for a saved series. Portable offers **Sign in** separately in setup. Only fallback requires sign-in. The CLI runs locally unless you pass `--codex`.
 
 ### Join or resume a run
 
@@ -102,7 +148,7 @@ To resume an interrupted series, reopen the same run on your phone. If the bot a
 
 ## Run analytics
 
-Every 15 seconds, the dashboard refreshes analytics below the action log using the 30 latest series directories sorted by name. Filter by chapter to compare builds under similar conditions or select one series to review bot changes. The dashboard and CLI share the series directory by default.
+Open **Run analytics** to review the 30 latest series directories sorted by name. Data refreshes every 15 seconds while this tab is open. Filter by chapter to compare builds under similar conditions or select one series to review bot changes. The dashboard and CLI share the series directory by default.
 
 The run table shows logged skills, shop stat purchases and time from start to result, including pauses. It skips entries without a start. Unfinished runs contribute to frame timings. Win rate and median duration require completed runs.
 
