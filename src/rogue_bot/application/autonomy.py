@@ -40,7 +40,7 @@ class Autonomy:
         """Neither an Android foreground check nor a loading animation confirms a run."""
         if phone.serial != SERIAL or not phone.mode.startswith("grpc"):
             raise RuntimeError(Message("grpc_device"))
-        deadline = time.monotonic() + 75
+        deadline = time.monotonic() + self.device.game_screen_timeout
         while not self.cancelled() and time.monotonic() < deadline:
             frame = phone.frame()
             menu = entry_screen(frame, level)

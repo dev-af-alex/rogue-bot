@@ -22,6 +22,9 @@ def listeners():
 
 
 class WindowsAVD(BaseAVD):
+    # SwiftShader can take over 90 seconds to reach the menu after Android gains focus.
+    game_screen_timeout = 150
+
     def __init__(self):
         self.emulator = android_sdk() / "emulator" / "emulator.exe"
         self.launcher = None

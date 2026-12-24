@@ -62,6 +62,8 @@ def owns_process(pid):
 
 
 class BaseAVD(ABC):
+    game_screen_timeout = 75
+
     @abstractmethod
     def disconnected(self, listed):
         """Classify a missing or offline ADB serial."""

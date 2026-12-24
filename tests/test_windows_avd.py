@@ -4,9 +4,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import call, patch
+from threading import Event
+from unittest.mock import Mock, call, patch
 
 from rogue_bot.adapters.device import managed
+from rogue_bot.application.autonomy import Autonomy, PreparationCancelled
 from rogue_bot.bootstrap import portable
 
 if sys.platform == "win32":
@@ -128,6 +130,32 @@ class WindowsAVDTest(unittest.TestCase):
         self.assertEqual(args.count("-gpu"), 1)
         self.assertEqual(args[args.index("-gpu") + 1], "swiftshader")
         self.assertNotIn("host", args)
+
+    def test_slow_game_load_allows_late_menu_without_input(self):
+        phone = Mock(serial=managed.SERIAL, mode="grpc-rgb")
+        automation = Autonomy(self.avd, lambda: False, Mock())
+        with (
+            patch("rogue_bot.application.autonomy.time") as clock,
+            patch("rogue_bot.application.autonomy.entry_screen") as menu,
+        ):
+            clock.monotonic.side_effect = [0, 1, 105]
+            menu.side_effect = [None, {"screen": "home"}]
+            automation.prepare(phone, 82, playing=False)
+        self.assertEqual(phone.frame.call_count, 2)
+        phone.tap.assert_not_called()
+
+    def test_stop_during_slow_load_cancels_before_next_frame(self):
+        phone = Mock(serial=managed.SERIAL, mode="grpc-rgb")
+        stop = Event()
+        phone.frame.side_effect = stop.set
+        automation = Autonomy(self.avd, stop.is_set, Mock())
+        with (
+            patch("rogue_bot.application.autonomy.entry_screen", return_value=None),
+            self.assertRaises(PreparationCancelled),
+        ):
+            automation.prepare(phone, 82, playing=False)
+        phone.frame.assert_called_once()
+        phone.tap.assert_not_called()
 
     def test_setup_only_lists_profiles_and_requires_the_exact_name(self):
         with patch.object(subprocess, "check_output") as listing:

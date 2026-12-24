@@ -19,7 +19,7 @@ from tests.support import make_session
 class RecoveryTest(unittest.TestCase):
     def setUp(self):
         self.run_bot = run = make_session(self)
-        self.device = Mock()
+        self.device = Mock(game_screen_timeout=managed.ManagedAVD.game_screen_timeout)
         self.report = Mock()
         self.automation = Autonomy(self.device, lambda: False, self.report)
         run.recover = self.automation.recover
@@ -245,6 +245,19 @@ class RecoveryTest(unittest.TestCase):
             run.recover(run, RuntimeError(Message("foreground")))
         self.assertEqual(error.exception.args[0].key, "resume_run")
         run.phone.tap.assert_not_called()
+
+    def test_linux_menu_wait_still_ends_at_75_seconds(self):
+        phone = self.run_bot.phone
+        self.menu.side_effect = [None, {"screen": "home"}]
+        with (
+            patch("rogue_bot.application.autonomy.time") as clock,
+            self.assertRaises(RuntimeError) as error,
+        ):
+            clock.monotonic.side_effect = [0, 74, 75]
+            self.automation.wait_screen(phone, 82, playing=False)
+        self.assertEqual(error.exception.args[0].key, "entry_screen")
+        phone.frame.assert_called_once()
+        phone.tap.assert_not_called()
 
     def test_blank_wait_does_not_confirm_a_playing_run(self):
         self.menu.return_value = None
