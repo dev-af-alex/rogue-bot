@@ -8,6 +8,7 @@ See the [README](README.md) for behavior, the [architecture guide](docs/architec
 |---|---|---|
 | Actions, skills, events | `domain/decisions.py`, `domain/strategy.py`, `domain/events.py`, `application/skills.py` | `test_bot.py`, `test_local.py` |
 | Adventure, Elite, transitions, resume | `domain/modes.py`, `domain/series.py`, `adapters/vision/entry.py`, `application/session.py` | `test_modes.py`, `test_join.py` |
+| Game layout, attempt and event state | `domain/layout.py`, `domain/series.py`, `application/context.py`, `application/session.py` | `test_context.py`, `test_local.py`, `test_autonomy.py` |
 | Fishing Journey | `domain/fishing.py`, `adapters/vision/fishing.py`, `application/session.py`, `adapters/device/phone.py` | `test_fishing.py` |
 | OCR, screens, minigames | `adapters/vision/`, `domain/miner.py`, `application/miner.py` | `test_ocr_events.py`, `test_local.py`, `test_miner.py`, `test_lucky_treasure.py` |
 | ADB, scrcpy, emulator gRPC, video | `adapters/device/`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_emulator.py`, `test_emulator_launcher.py`, `test_live.py` |
