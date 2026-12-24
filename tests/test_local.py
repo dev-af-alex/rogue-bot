@@ -632,6 +632,28 @@ class LocalRecognitionTest(unittest.TestCase):
             frame[146 * 4 : 191 * 4, 166 * 4 : 181 * 4] = 0
             self.assertFalse(vision.moving_on_board(frame))
 
+    def test_board_counter_readable_only_at_recording_scale(self):
+        frame = np.full((2772, 1272, 3), [255, 238, 239], dtype=np.uint8)
+        replay = vision.resample(frame)
+        labels = {}
+
+        def read(image, box, threshold=180):
+            if box == (0, 378, 46, 403) and threshold == 230 and image is replay:
+                return "19/30"
+            return labels.get(box, "")
+
+        with (
+            patch.object(vision, "read", side_effect=read),
+            patch.object(vision, "resample", return_value=replay),
+            patch.object(vision, "dice_state", return_value=None) as die,
+        ):
+            self.assertTrue(vision.moving_on_board(frame))
+            die.return_value = "roll"
+            self.assertFalse(vision.moving_on_board(frame))
+            die.return_value = None
+            labels[176, 606, 262, 631] = "Path B"
+            self.assertFalse(vision.moving_on_board(frame))
+
     def test_long_board_movement_uses_elapsed_time_before_fallback(self):
         run = make_session(self)
         run.retry_reason = None

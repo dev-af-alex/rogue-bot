@@ -504,6 +504,7 @@ def moving_on_board(frame):
         and (
             re.fullmatch(r"\d{1,2}/30", read(frame, (0, 380, 46, 398)))
             or re.fullmatch(r"\d{1,2}/30", read(frame, (0, 378, 46, 403), 230))
+            or re.fullmatch(r"\d{1,2}/30", read(resample(frame), (0, 378, 46, 403), 230))
         )
         and read(frame, (57, 606, 142, 631)) != "Path A"
         and read(frame, (176, 606, 262, 631)) != "Path B"
