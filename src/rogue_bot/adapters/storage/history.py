@@ -19,8 +19,8 @@ def saved_options(folder):
                 SELECT mode,level,requested,EXISTS(SELECT 1 FROM log WHERE action='join')
                 FROM settings CROSS JOIN launches
                 WHERE (SELECT action FROM log WHERE action IN
-                    ('home','join','victory','defeat','aim','cast','caught','escaped','done') ORDER BY rowid DESC LIMIT 1)
-                    IN ('join','home','victory','defeat','aim','cast','caught','escaped')
+                    ('home','join','victory','defeat','interrupted','aim','cast','caught','escaped','done') ORDER BY rowid DESC LIMIT 1)
+                    IN ('join','home','victory','defeat','interrupted','aim','cast','caught','escaped')
                 ORDER BY launches.ts DESC LIMIT 1
             """).fetchone()
             if row:

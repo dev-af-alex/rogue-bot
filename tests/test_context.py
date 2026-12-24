@@ -4,6 +4,37 @@ from tests.support import make_session
 
 
 class ContextTest(unittest.TestCase):
+    def test_confirmed_interruption_uses_a_start_without_inventing_a_result(self):
+        from rogue_bot.adapters.storage import journal
+        from rogue_bot.domain.series import Series
+
+        run = make_session(self)
+        run.db.execute("INSERT INTO log VALUES (0,'first','{}','home',0)")
+        run.db.commit()
+        with self.assertRaises(ValueError):
+            journal.confirm_interruption(run.db, attempt=2)
+        journal.confirm_interruption(run.db, attempt=1)
+        with self.assertRaises(ValueError):
+            journal.confirm_interruption(run.db, attempt=1)
+        run.series = Series(2)
+        run.restore()
+        self.assertEqual(run.series.completed, 0)
+        self.assertEqual(run.series.interrupted, 1)
+        self.assertEqual(run.series.next_home(), "home")
+        run.apply({"screen": "home"}, "home")
+        run.apply({"screen": "victory"}, "victory")
+        self.assertEqual(run.series.next_home(), "done")
+        self.assertEqual(run.series.completed, 1)
+
+    def test_interruption_never_closes_an_unconfirmed_input(self):
+        from rogue_bot.adapters.storage import journal
+
+        run = make_session(self)
+        journal.begin_input(run.db, "first", "home")
+        with self.assertRaises(RuntimeError):
+            journal.confirm_interruption(run.db, attempt=1)
+        self.assertTrue(journal.input_pending(run.db))
+
     def test_game_layout_and_last_menu_balance_outlive_an_attempt(self):
         from rogue_bot.domain.layout import HIGHER, STANDARD
 

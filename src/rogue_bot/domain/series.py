@@ -26,6 +26,11 @@ class Series:
     attempt: AttemptContext = field(default_factory=AttemptContext)
     rewards: FishingRewards = field(default_factory=FishingRewards)
     checked_lakes: set[str] = field(default_factory=set)
+    interrupted: int = 0
+
+    @property
+    def attempts_used(self):
+        return self.completed + self.interrupted
 
     @property
     def prefer_shop(self):
@@ -34,7 +39,7 @@ class Series:
     def next_home(self):
         if self.phase == "playing" or self.limit is None:
             return None
-        return "done" if self.completed >= self.limit else "home"
+        return "done" if self.attempts_used >= self.limit else "home"
 
     def apply(self, action, map_name=None):
         if action == "ready" or (action == "home" and not self.selected):
@@ -53,6 +58,10 @@ class Series:
             self.phase = "aiming"
         elif action in {"home", "join", "cast"}:
             self.phase = "playing"
+        elif action == "interrupted" and self.phase == "playing" and self.mode != "fishing":
+            self.interrupted += 1
+            self.phase = "returning"
+            self.attempt = AttemptContext()
         elif action in FINISH or (self.mode == "fishing" and action in RESULTS):
             if self.phase == "playing":
                 self.completed += 1

@@ -289,9 +289,9 @@ class Run:
         self.waiting = view.get("screen") == "wait"
         print(time.strftime("%H:%M:%S"), self.path.name, view, action, flush=True)
         attempt = (
-            self.series.completed + 1
+            self.series.attempts_used + 1
             if self.series.phase in {"aiming", "playing"} or action in {"home", "aim"}
-            else self.series.completed
+            else self.series.attempts_used
         )
         event = journal.Observation(
             self.path,

@@ -91,6 +91,37 @@ def launch(db, count, joined):
         db.execute("INSERT INTO launches VALUES (?,?,?)", (time.time(), os.getpid(), count))
 
 
+def confirm_interruption(db, *, attempt):
+    """Record an operator-confirmed lost start while holding the device lock.
+
+    Never called by automatic recovery. The attempt number guards against a
+    stale confirmation after a different start or result has been recorded.
+    """
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if input_pending(db):
+            raise RuntimeError(Message("input_unknown"))
+        row = db.execute("""
+            SELECT mode, requested,
+                   (SELECT count(*) FROM log WHERE action='home'),
+                   (SELECT count(*) FROM log WHERE action IN ('victory','defeat','interrupted')),
+                   (SELECT action FROM log WHERE action IN
+                    ('home','join','victory','defeat','interrupted','done') ORDER BY rowid DESC LIMIT 1)
+            FROM settings CROSS JOIN launches ORDER BY launches.rowid DESC LIMIT 1
+        """).fetchone()
+        if (
+            not row
+            or row[0] not in {"adventure", "elite"}
+            or not 1 <= attempt <= row[1]
+            or row[2:] != (attempt, attempt - 1, "home")
+        ):
+            raise ValueError(Message("resume_run"))
+        db.execute(
+            "INSERT INTO log VALUES (?,NULL,?,'interrupted',0)",
+            (time.time(), json.dumps({"screen": "interrupted", "attempt": attempt})),
+        )
+
+
 def actions(db):
     for raw, action in db.execute(
         "SELECT view,action FROM log WHERE action IS NOT NULL ORDER BY rowid"
