@@ -279,7 +279,7 @@ class FishingTest(unittest.TestCase):
         ]
         with (
             patch.object(fishing, "detect", side_effect=frames),
-            patch("rogue_bot.application.session.local") as combat,
+            patch("rogue_bot.application.recognition.local") as combat,
             closing(Run(folder, False, 1, phone=phone, mode="fishing")) as run,
         ):
             run.clock = Mock(side_effect=iter(range(100)))

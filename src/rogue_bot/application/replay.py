@@ -12,7 +12,7 @@ from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.screens import local
 from rogue_bot.application.context import apply_action
-from rogue_bot.application.session import plan
+from rogue_bot.application.planning import plan
 from rogue_bot.domain.series import create_activity
 
 

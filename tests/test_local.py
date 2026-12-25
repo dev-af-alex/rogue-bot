@@ -840,8 +840,8 @@ class LocalRecognitionTest(unittest.TestCase):
     def fallback_run(self):
         run = make_session(self)
         run.series = Series(1, phase="playing")
-        run.allow_codex = True
-        run.codex_settings = None
+        run.recognition.allow_codex = True
+        run.recognition.codex_settings = None
         run.path = run.folder / "test.png"
         run.snap = np.zeros((100, 100, 3), dtype=np.uint8)
         return run
@@ -851,8 +851,8 @@ class LocalRecognitionTest(unittest.TestCase):
         run.clock = Mock(side_effect=range(20))
         dice = {"screen": "dice", "points": 4}
         with (
-            patch("rogue_bot.application.session.local", return_value=None),
-            patch("rogue_bot.application.session.inspect_game", return_value=dice) as model,
+            patch("rogue_bot.application.recognition.local", return_value=None),
+            patch("rogue_bot.application.recognition.inspect_game", return_value=dice) as model,
         ):
             self.assertEqual(run.recognize(None)["screen"], "wait")
             self.assertEqual(run.recognize(None), dice)
@@ -873,10 +873,10 @@ class LocalRecognitionTest(unittest.TestCase):
         revive = {"screen": "revive", "free_left": 1}
         with (
             patch(
-                "rogue_bot.application.session.local", side_effect=[None, revive, None, None]
+                "rogue_bot.application.recognition.local", side_effect=[None, revive, None, None]
             ),
             patch(
-                "rogue_bot.application.session.inspect_game", return_value={"screen": "unknown"}
+                "rogue_bot.application.recognition.inspect_game", return_value={"screen": "unknown"}
             ) as model,
         ):
             self.assertEqual(run.recognize(None)["screen"], "wait")

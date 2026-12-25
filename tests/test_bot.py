@@ -221,7 +221,7 @@ class ReturnFlowTest(unittest.TestCase):
         from rogue_bot.application.session import plan
 
         series = Series(2)
-        with patch("rogue_bot.application.session.continue_point", return_value=(92, 616)):
+        with patch("rogue_bot.application.planning.continue_point", return_value=(92, 616)):
             for view, expected in [
                 ({"screen": "home", "mode": "adventure"}, "home"),
                 ({"screen": "victory"}, "victory"),

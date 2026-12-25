@@ -3,34 +3,23 @@ import time
 import traceback
 from contextlib import ExitStack, closing
 
-from rogue_bot.adapters.codex import Settings, inspect_game
 from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import fishing, miner, ocr, verification
 from rogue_bot.adapters.vision.entry import entry_screen
-from rogue_bot.adapters.vision.screens import (
-    claim_visible,
-    continue_point,
-    local,
-    treasure_miner,
-)
+from rogue_bot.adapters.vision.screens import claim_visible
 from rogue_bot.adapters.vision.verification import (
     button_changed,
     changed,
     preview,
     shop_progress,
 )
-from rogue_bot.application.context import (
-    DeviceContext,
-    GameContext,
-    apply_action,
-)
-from rogue_bot.application.fishing import recognize_fishing
-from rogue_bot.application.skills import policy
+from rogue_bot.application.context import DeviceContext, GameContext, apply_action
+from rogue_bot.application.planning import plan as plan
+from rogue_bot.application.recognition import RecognitionService
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
-from rogue_bot.domain import decisions
 from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import Exchange, FishingActivity
 from rogue_bot.domain.layout import layout_of
@@ -41,7 +30,6 @@ from rogue_bot.domain.series import FINISH, create_activity
 SECONDS_PER_ATTEMPT = 20 * 60
 MAX_IDLE_SECONDS = 120
 UNKNOWN_SECONDS = 6
-MAX_CODEX_PER_SCREEN = 2
 
 
 def log_failure(folder, stage, exc):
@@ -53,17 +41,6 @@ def log_failure(folder, stage, exc):
     except OSError:
         # A full disk must not hide the original error or prevent cleanup.
         traceback.print_exception(exc)
-
-
-def plan(view, series, owned, frame):
-    button = None
-    if view["screen"] in FINISH:
-        button = (
-            continue_point(frame, layout_of(view))
-            if frame is not None
-            else view.get("verified_continue")
-        )
-    return decisions.plan(view, series, owned, policy(), button)
 
 
 class Run:
@@ -97,16 +74,17 @@ class Run:
             self.game.connect(device)
         self.previous = None
         self.series = create_activity(count, mode=mode, level=level, release_rare=release_rare)
-        self.allow_codex = allow_codex
-        self.snap = None
-        self.codex_snap = None
-        self.codex_settings = Settings.load() if allow_codex else None
+        self.snap = self.path = None
+        self.last_action = 0
         with ExitStack() as stack:
             if device_lock is None:
                 stack.enter_context(closing(lock_phone(data_dir() / "phone.lock")))
             folder.mkdir(parents=True, exist_ok=True)
             self.db = stack.enter_context(closing(journal.open_journal(folder / "run.db")))
             journal.bind_series(self.db, mode, level, count)
+            self.recognition = RecognitionService(
+                self.game, self.recorder, self.db, allow_codex=allow_codex
+            )
             self.restore()
             self.phone = phone
             if join:
@@ -132,7 +110,7 @@ class Run:
     def reset_observation(self):
         """Discard incomplete detections without forgetting the last confirmed input."""
         self.game.reset_observation()
-        self.codex_snap = None
+        self.recognition.reset()
         self.recorder.reset()
 
     def restore(self):
@@ -147,7 +125,7 @@ class Run:
             raise RuntimeError(Message("finished"))
 
     def apply(self, view, action, *, observed=False):
-        self.codex_snap = None
+        self.recognition.reset()
         self.last_action = self.clock()
         if not observed:
             self.game.observe(view)
@@ -161,66 +139,14 @@ class Run:
         return self.event.recheck(view, self.clock)
 
     def recognize(self, frame):
-        start = time.monotonic()
-        if self.series.mode == "fishing":
-            view = recognize_fishing(
-                self.series,
-                frame,
-                age=self.clock() - self.last_action,
-                previous_action=self.previous[0] if self.previous else None,
-                recorder=self.recorder,
-            )
-            self.local_time = time.monotonic() - start
-            return view
-        if self.codex_snap is not None and changed(self.codex_snap, self.snap):
-            self.codex_snap = None
-        view = None
-        if self.series.phase != "playing":
-            view = entry_screen(frame, self.series.level)
-        if view is None:
-            view = local(
-                frame,
-                prefer_shop=self.series.prefer_shop,
-                profile=self.game.device.profile,
-                retry_owned=self.series.owned_skills
-                if self.event.retry_reason == "dealing"
-                else None,
-            )
-        view = self.recheck(view)
-        self.local_time = time.monotonic() - start
-        if view or not self.allow_codex:
-            return view or {"screen": "unknown"}
-        return self.recognize_with_codex(frame)
-
-    def recognize_with_codex(self, frame):
-        if self.codex_snap is None:
-            self.codex_snap = self.snap
-            self.codex_calls = 0
-        if self.codex_calls >= MAX_CODEX_PER_SCREEN:
-            return {"screen": "unknown", "reason": "Codex limit on unchanged screen"}
-        self.recorder.keep()
-        self.recorder.update("codex")
-        self.codex_calls += 1
-        journal.begin_call(self.db, self.path.name)
-        start = time.monotonic()
-        stats = {}
-        try:
-            view = inspect_game(
-                self.path,
-                self.series.owned_skills,
-                self.series.phase,
-                prefer_shop=self.series.prefer_shop,
-                settings=self.codex_settings,
-                stats=stats,
-            )
-        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
-            stats["failure"] = type(exc).__name__
-            view = {"screen": "unknown", "error": type(exc).__name__}
-        self.codex_time = time.monotonic() - start
-        journal.end_call(self.db, self.path.name, stats, self.codex_time, view["screen"])
-        if view["screen"] == "miner":
-            return treasure_miner(frame)
-        return view
+        return self.recognition.recognize(
+            frame,
+            path=self.path,
+            snapshot=self.snap,
+            clock=self.clock,
+            previous_action=self.previous[0] if self.previous else None,
+            last_action=self.last_action,
+        )
 
     def record(self, view, action=None):
         self.recorder.observe(self.snap, view, action)
@@ -240,8 +166,8 @@ class Run:
             self.series.phase,
             (
                 self.capture_time,
-                self.local_time,
-                self.codex_time,
+                self.recognition.local_time,
+                self.recognition.codex_time,
                 self.verify_time,
                 time.monotonic() - self.start,
             ),
@@ -279,7 +205,7 @@ class Run:
         self.spinning = False
         ocr.reset_ocr_stats()
         self.start = time.monotonic()
-        self.codex_time = self.verify_time = 0
+        self.verify_time = 0
         if frame is None:
             frame = self.phone.frame()
         self.capture_time = time.monotonic() - self.start
@@ -292,7 +218,7 @@ class Run:
         if notice["screen"] != "notice" or journal.input_pending(self.db):
             raise RuntimeError(Message("input_unknown"))
         self.begin_observation(frame)
-        self.local_time = 0
+        self.recognition.reset()
         action, point = OverlayHandler.close_notice(notice)
         if not action:
             raise RuntimeError(Message("resume_run"))

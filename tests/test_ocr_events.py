@@ -178,7 +178,7 @@ class EventLoopTest(unittest.TestCase):
         self.run.previous = ("dismiss", None, {"screen": "dismiss"})
         view = {"screen": "miner", "picks": 6, "cell": [6, 3]}
         with (
-            patch("rogue_bot.application.session.local", return_value=view),
+            patch("rogue_bot.application.recognition.local", return_value=view),
             patch(
                 "rogue_bot.adapters.vision.verification.treasure_miner", return_value=view
             ) as verify,
@@ -203,7 +203,7 @@ class EventLoopTest(unittest.TestCase):
         view = {"screen": "miner", "picks": 1, "cell": [0, 4]}
         board = Board({(0, i): "purple" for i in range(4)})
         with (
-            patch("rogue_bot.application.session.local", return_value=view),
+            patch("rogue_bot.application.recognition.local", return_value=view),
             patch("rogue_bot.adapters.vision.miner.scan", return_value=(board, 1)),
             patch("rogue_bot.adapters.vision.verification.treasure_miner", return_value=view),
         ):
@@ -215,7 +215,7 @@ class EventLoopTest(unittest.TestCase):
 
     def test_no_repeat_when_button_lingers(self):
         self.run.clock = Mock(return_value=100)
-        with patch("rogue_bot.application.session.local", return_value={"screen": "camp"}):
+        with patch("rogue_bot.application.recognition.local", return_value={"screen": "camp"}):
             self.run.step()
             self.run.step()
         self.phone.tap.assert_called_once()
@@ -225,7 +225,7 @@ class EventLoopTest(unittest.TestCase):
 
     def test_unknown_deadline_is_independent_of_fps(self):
         self.run.clock = Mock(return_value=0)
-        with patch("rogue_bot.application.session.local", return_value={"screen": "unknown"}):
+        with patch("rogue_bot.application.recognition.local", return_value={"screen": "unknown"}):
             for _ in range(6):
                 self.run.step()
             self.run.clock.return_value = UNKNOWN_SECONDS

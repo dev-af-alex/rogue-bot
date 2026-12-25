@@ -147,10 +147,10 @@ class RecoveryTest(unittest.TestCase):
             patch("rogue_bot.application.controller.check_components"),
             patch("rogue_bot.application.controller.Phone", return_value=phone),
             patch("rogue_bot.application.session.time", clock),
-            patch("rogue_bot.application.session.entry_screen", return_value=home),
+            patch("rogue_bot.application.recognition.entry_screen", return_value=home),
             patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=home),
-            patch("rogue_bot.application.session.local", return_value={"screen": "victory"}),
-            patch("rogue_bot.application.session.continue_point", return_value=(159, 575)),
+            patch("rogue_bot.application.recognition.local", return_value={"screen": "victory"}),
+            patch("rogue_bot.application.planning.continue_point", return_value=(159, 575)),
             patch("rogue_bot.application.session.print"),
         ):
             controller._worker(controller.folder, Options(mode="adventure", runs=10))

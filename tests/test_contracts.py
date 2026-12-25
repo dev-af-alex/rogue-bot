@@ -66,7 +66,6 @@ class Contracts(unittest.TestCase):
             folder = self.root / mode
             with closing(Run(folder, False, phone=phone, recorder=Recorder(mode))) as run:
                 with patch.object(run, "recognize", return_value={"screen": "wait"}):
-                    run.local_time = 0
                     run.step()
             counts = replay(folder)
             self.assertEqual(counts["omitted"], int(mode != "all"))
@@ -85,7 +84,7 @@ class Contracts(unittest.TestCase):
             closing(Run(self.root, False, join=True, phone=phone)) as run,
         ):
             with (
-                patch("rogue_bot.application.session.local", return_value={"screen": "camp"}),
+                patch("rogue_bot.application.recognition.local", return_value={"screen": "camp"}),
                 self.assertRaises(TimeoutError),
             ):
                 run.step()
@@ -111,7 +110,7 @@ class Contracts(unittest.TestCase):
         with closing(Run(self.root, False, phone=phone)) as run:
             run.series.phase = "playing"
             with (
-                patch("rogue_bot.application.session.local", return_value={"screen": "camp"}),
+                patch("rogue_bot.application.recognition.local", return_value={"screen": "camp"}),
                 patch.object(journal, "begin_input", side_effect=pause),
             ):
                 run.step()
@@ -153,7 +152,7 @@ class Contracts(unittest.TestCase):
             patch("rogue_bot.application.session.entry_screen", return_value=None),
             closing(Run(self.root, False, join=True, phone=phone)) as run,
         ):
-            with patch("rogue_bot.application.session.local", return_value={"screen": "camp"}):
+            with patch("rogue_bot.application.recognition.local", return_value={"screen": "camp"}):
                 run.step()
             self.assertIsNotNone(run.db.execute("SELECT completed FROM inputs").fetchone()[0])
             image = run.path

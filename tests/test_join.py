@@ -35,8 +35,8 @@ class JoinTest(unittest.TestCase):
     def test_unknown_frames_do_not_contact_codex(self):
         with (
             closing(Run(self.folder, False, phone=self.phone, join=True)) as run,
-            patch("rogue_bot.application.session.local", return_value=None),
-            patch("rogue_bot.application.session.inspect_game") as model,
+            patch("rogue_bot.application.recognition.local", return_value=None),
+            patch("rogue_bot.application.recognition.inspect_game") as model,
         ):
             run.clock = Mock(side_effect=range(10))
             run.snap = None
@@ -55,7 +55,7 @@ class JoinTest(unittest.TestCase):
             self.assertEqual(summarize(self.folder.parent)["attempts"][0]["frames"], 0)
             view = {"screen": "skills", "skills": ["Corrosion", "Cleave", "Fire Weapon"]}
             with (
-                patch("rogue_bot.application.session.local", return_value=view),
+                patch("rogue_bot.application.recognition.local", return_value=view),
                 patch(
                     "rogue_bot.adapters.vision.screens.skill_dialog", return_value=view
                 ) as verify,
@@ -68,9 +68,9 @@ class JoinTest(unittest.TestCase):
             self.assertIsNone(run.series.next_home())
             with (
                 patch(
-                    "rogue_bot.application.session.local", return_value={"screen": "victory"}
+                    "rogue_bot.application.recognition.local", return_value={"screen": "victory"}
                 ),
-                patch("rogue_bot.application.session.continue_point", return_value=(159, 600)),
+                patch("rogue_bot.application.planning.continue_point", return_value=(159, 600)),
             ):
                 run.step()
             self.assertEqual(run.series.next_home(), "done")

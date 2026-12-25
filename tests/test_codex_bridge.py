@@ -27,7 +27,7 @@ class CodexBoundaryTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch("rogue_bot.application.session.lock_phone"),
-            patch("rogue_bot.application.session.local", return_value=None),
+            patch("rogue_bot.application.recognition.local", return_value=None),
             patch("rogue_bot.adapters.codex.run_cli", side_effect=respond),
         ):
             phone = Mock()
