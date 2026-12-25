@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 
+from rogue_bot.domain.encounters import EncounterContext
 from rogue_bot.domain.fishing import Exchange, FishingActivity
 from rogue_bot.domain.modes import SCROLL
 from rogue_bot.domain.strategy import always_take_shop
@@ -9,10 +10,16 @@ FINISH = {"victory", "defeat"}
 
 
 @dataclass
-class AttemptContext:
+class RunContext:
     map_name: str | None = None
     skills: set[str] = field(default_factory=set)
     tokens: int | None = None
+    chapter: str | None = None
+    speed: int | None = None
+    encounter: EncounterContext = field(default_factory=EncounterContext)
+
+
+AttemptContext = RunContext
 
 
 @dataclass
@@ -24,7 +31,7 @@ class CampaignActivity:
     level: int = 82
     selected: bool = False
     scrolls: int = 0
-    attempt: AttemptContext = field(default_factory=AttemptContext)
+    attempt: RunContext = field(default_factory=RunContext)
     interrupted: int = 0
     world_id: str | None = None
 
@@ -49,7 +56,7 @@ class CampaignActivity:
 
     def apply(self, action, map_name=None):
         if action == "ready" or (action == "home" and not self.selected):
-            self.attempt = AttemptContext(map_name)
+            self.attempt = RunContext(map_name)
         # The confirmation dialog omits the chapter. Bind it to our last READY.
         if action != "increase":
             self.selected = action == "ready"
@@ -59,12 +66,12 @@ class CampaignActivity:
         elif action == "interrupted" and self.phase == "playing":
             self.interrupted += 1
             self.phase = "returning"
-            self.attempt = AttemptContext()
+            self.attempt = RunContext()
         elif action in FINISH:
             if self.phase == "playing":
                 self.completed += 1
             self.phase = "returning"
-            self.attempt = AttemptContext()
+            self.attempt = RunContext()
         elif action == "done":
             self.phase = "done"
 
@@ -74,6 +81,7 @@ class CampaignActivity:
 
     def reset_observation(self):
         self.selected = False
+        self.attempt.encounter = EncounterContext()
 
 
 def create_activity(limit, *, mode="adventure", level=82, release_rare=False, **state):

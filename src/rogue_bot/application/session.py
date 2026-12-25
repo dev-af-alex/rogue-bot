@@ -23,7 +23,6 @@ from rogue_bot.adapters.vision.verification import (
 )
 from rogue_bot.application.context import (
     DeviceContext,
-    EventContext,
     GameContext,
     NavigationContext,
     apply_action,
@@ -36,7 +35,6 @@ from rogue_bot.domain import decisions
 from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import Exchange, FishingActivity
 from rogue_bot.domain.layout import layout_of
-from rogue_bot.domain.miner import treasure_complete
 from rogue_bot.domain.modes import MODES, SCROLL
 from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.series import FINISH, create_activity
@@ -97,7 +95,6 @@ class Run:
         self.game = game or GameContext()
         self.game.connect(DeviceContext(phone.serial, phone.mode), self.game.account.account_id)
         self.previous = None
-        self.event = EventContext()
         self.series = create_activity(count, mode=mode, level=level, release_rare=release_rare)
         self.allow_codex = allow_codex
         self.snap = None
@@ -135,7 +132,6 @@ class Run:
         """Discard incomplete detections without forgetting the last confirmed input."""
         self.game.navigation = NavigationContext()
         self.series.reset_observation()
-        self.event = EventContext()
         self.codex_snap = None
         self.recorder.reset()
 
@@ -156,6 +152,10 @@ class Run:
         self.last_action = self.clock()
         self.game.observe(view)
         apply_action(self.series, view, action)
+
+    @property
+    def event(self):
+        return self.series.attempt.encounter
 
     def recheck(self, view):
         return self.event.recheck(view, self.clock)
@@ -306,10 +306,8 @@ class Run:
     def process_observation(self, frame, view):
         screen = view["screen"]
         self.game.navigation.observe(screen)
-        if screen != "skills":
-            self.event.skill_offer = None
         if screen == "wait":
-            self.event.uncertain_since = None
+            self.game.navigation.uncertain_since = None
             self.record(view)
             return
         action, point = plan(view, self.series, self.series.owned_skills, frame)
@@ -340,13 +338,13 @@ class Run:
             ):
                 raise RuntimeError(Message("elite_cost"))
             now = self.clock()
-            if self.event.uncertain_since is None:
-                self.event.uncertain_since = now
-            elif now - self.event.uncertain_since >= UNKNOWN_SECONDS:
+            if self.game.navigation.uncertain_since is None:
+                self.game.navigation.uncertain_since = now
+            elif now - self.game.navigation.uncertain_since >= UNKNOWN_SECONDS:
                 reason = view.get("reason") or view.get("error") or screen
                 raise RuntimeError(Message("uncertain", seconds=UNKNOWN_SECONDS, reason=reason))
             return
-        self.event.uncertain_since = None
+        self.game.navigation.uncertain_since = None
         if self.animation_pending(frame, view):
             return
         self.verify_and_execute(view, action, point)
@@ -362,23 +360,26 @@ class Run:
                 raise RuntimeError(Message("no_transition", action="speed"))
         # On the emulator the names become legible before cards accept taps.
         if screen == "skills" and self.phone.mode in ("grpc", "grpc-rgb"):
-            now = self.clock()
-            if not self.event.skill_offer or self.event.skill_offer[0] != view:
-                self.event.skill_offer = view, now
-            if now - self.event.skill_offer[1] < 0.4:
+            if not self.event.selection.accepting_input(view, self.clock()):
                 self.record({"screen": "wait", "reason": "dealing"})
                 return True
         # Treasure Miner accepts no input while the reveal/reward animation
         # runs, even though its footer and the next tile are already visible.
         if screen == "miner" and self.previous:
-            last, _, prior = self.previous
+            last = self.previous[0]
             age = self.clock() - self.last_action
-            grace = {"dig": 0.85, "dismiss": 1.4}.get(last, 0)
-            if last == "dig" and age < 3 and view["picks"] < prior["picks"]:
-                board, _ = miner.scan(frame, layout_of(view))
-                if treasure_complete(board, prior["cell"]):
-                    grace = 3  # Wait for the delayed treasure overlay.
-            if age < grace:
+            # A pause can clear the visual state while the last confirmed dig
+            # still needs its reveal delay. Recover only the input, never a board.
+            if last == "dig" and not self.event.miner:
+                self.event.confirmed(self.previous[2], last)
+            state = self.event.miner
+            if (last == "dismiss" and age < 1.4) or (
+                last == "dig"
+                and state
+                and state.reveal_pending(
+                    view["picks"], age, lambda: miner.scan(frame, layout_of(view))[0]
+                )
+            ):
                 self.record({"screen": "wait", "reason": "miner animation"})
                 return True
         if screen == "revive" and self.previous and self.previous[2] == view:

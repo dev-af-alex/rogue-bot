@@ -68,7 +68,7 @@ class GameSpeedTest(unittest.TestCase):
 class PowerUpTest(unittest.TestCase):
     def test_single_trash_fallback_has_same_contract_for_both_layouts(self):
         from rogue_bot.adapters.vision.verification import stale
-        from rogue_bot.application.context import EventContext
+        from rogue_bot.domain.encounters import EncounterContext
         from rogue_bot.domain.layout import HIGHER, STANDARD
 
         for layout in (STANDARD, HIGHER):
@@ -90,7 +90,7 @@ class PowerUpTest(unittest.TestCase):
                 offer = vision.local(frame)
                 self.assertIsNotNone(offer)
                 self.assertEqual(offer.get("cards"), ["Trash"])
-                event = EventContext()
+                event = EncounterContext()
                 self.assertEqual(event.recheck(offer, lambda: 0)["screen"], "wait")
                 view = event.recheck(offer, lambda: 1)
                 run = Series(1, phase="playing")
@@ -102,7 +102,7 @@ class PowerUpTest(unittest.TestCase):
 
     def test_higher_forced_trash_requires_empty_slots_and_two_matching_frames(self):
         from rogue_bot.adapters.vision.verification import stale
-        from rogue_bot.application.context import EventContext
+        from rogue_bot.domain.encounters import EncounterContext
 
         frame = np.full((2772, 1272, 3), 25, np.uint8)
         frame[199 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
@@ -115,7 +115,7 @@ class PowerUpTest(unittest.TestCase):
         with patch.object(
             vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
         ):
-            event = EventContext()
+            event = EncounterContext()
             partial = vision.local(frame)
             self.assertEqual(partial.get("cards"), ["Trash"])
             self.assertEqual(event.recheck(partial, lambda: 0)["screen"], "wait")

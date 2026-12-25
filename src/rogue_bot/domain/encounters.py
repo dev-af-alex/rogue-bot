@@ -1,0 +1,94 @@
+"""Transient observations scoped to a single campaign attempt."""
+
+from dataclasses import dataclass, field
+
+from rogue_bot.domain.layout import STANDARD, Layout, layout_of
+from rogue_bot.domain.miner import Board, Cell, treasure_complete
+from rogue_bot.domain.strategy import vendor_side
+
+
+def settled_offer(view, previous):
+    cards = view.get("cards")
+    if cards and cards == previous:
+        return layout_of(view).mark({"screen": "skills", "skills": cards, "settled": True})
+    return None
+
+
+@dataclass
+class SkillSelectionContext:
+    partial_cards: list[str] | None = None
+    layout: Layout = STANDARD
+    offer: tuple[dict, float] | None = None
+
+    def settle(self, view):
+        previous = self.partial_cards if self.layout == layout_of(view) else None
+        self.layout = layout_of(view)
+        self.partial_cards = view.get("cards")
+        return settled_offer(view, previous)
+
+    def accepting_input(self, view, now):
+        if not self.offer or self.offer[0] != view:
+            self.offer = view, now
+        return now - self.offer[1] >= 0.4
+
+
+@dataclass
+class TreasureMinerContext:
+    picks: int
+    last_cell: Cell | None = None
+    board: Board | None = None
+
+    def reveal_pending(self, picks, age, scan):
+        if self.last_cell and age < 3 and picks < self.picks:
+            self.board = scan()
+            if treasure_complete(self.board, self.last_cell):
+                return True
+        return age < 0.85
+
+
+@dataclass
+class EncounterContext:
+    retry_reason: str | None = None
+    retry_since: float | None = None
+    selection: SkillSelectionContext = field(default_factory=SkillSelectionContext)
+    miner: TreasureMinerContext | None = None
+
+    def confirmed(self, view, action):
+        if view.get("screen") == "miner":
+            if action == "leave":
+                self.miner = None
+            elif action == "dig":
+                self.miner = TreasureMinerContext(view["picks"], tuple(view["cell"]))
+        if view.get("screen") == "skills":
+            self.selection = SkillSelectionContext()
+
+    def recheck(self, view, clock):
+        screen = view.get("screen") if view else None
+        if screen not in {"miner", "dismiss", "wait", "retry"}:
+            self.miner = None
+        if screen != "settling":
+            self.selection.partial_cards = None
+        if screen not in {"skills", "settling"}:
+            self.selection.offer = None
+        if not view:
+            reason = "unknown"
+        elif screen == "settling":
+            if offer := self.selection.settle(view):
+                self.retry_reason = None
+                return offer
+            reason = "dealing"
+        elif view["screen"] == "retry":
+            reason = view["reason"]
+        elif view["screen"] == "vendor" and not vendor_side(*view["curses"]):
+            reason = "unclear curses"
+        else:
+            self.retry_reason = None
+            return view
+        now = clock()
+        if self.retry_reason != reason:
+            self.retry_reason = reason
+            self.retry_since = now
+        grace = {"moving": 4.0, "bandit dice": 2.5, "dealing": 1.5}.get(reason, 0.75)
+        if not self.selection.partial_cards and now - self.retry_since >= grace:
+            return None
+        return {"screen": "wait", "reason": reason}

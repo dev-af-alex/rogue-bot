@@ -58,9 +58,9 @@ class ContextTest(unittest.TestCase):
             self.assertTrue(stale(None, offer, (156, 305), Series(1), None))
 
     def test_partial_cards_must_stabilize_in_the_same_layout(self):
-        from rogue_bot.application.context import EventContext
+        from rogue_bot.domain.encounters import EncounterContext
 
-        event = EventContext()
+        event = EncounterContext()
         offer = {"screen": "settling", "cards": ["Trash"]}
         self.assertEqual(event.recheck(offer, lambda: 0)["screen"], "wait")
         higher = dict(offer, shifted=True)
@@ -126,15 +126,39 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(run.game.device.profile.layout, STANDARD)
         self.assertIsNone(run.game.account.energy)
 
+    def test_miner_exit_discards_local_history_only(self):
+        run = make_session(self)
+        run.apply({"screen": "home", "map_name": "Atlantis"}, "home")
+        run.apply({"screen": "path", "tokens": 54}, "left")
+        run.apply({"screen": "skills"}, "Fire Weapon")
+        before = run.series.attempt
+        view = {"screen": "miner", "picks": 3, "cell": [2, 1]}
+        run.recheck(view)
+        run.apply(view, "dig")
+        self.assertEqual(before.encounter.miner.last_cell, (2, 1))
+        run.apply({"screen": "miner", "picks": 0, "leave": True}, "leave")
+        self.assertIsNone(before.encounter.miner)
+        self.assertIs(run.series.attempt, before)
+        self.assertEqual((before.tokens, before.skills), (54, {"Fire Weapon"}))
+
+    def test_new_attempt_never_inherits_a_partial_offer(self):
+        run = make_session(self)
+        run.apply({"screen": "home"}, "home")
+        offer = {"screen": "settling", "cards": ["Trash"]}
+        run.recheck(offer)
+        run.apply({"screen": "victory"}, "victory")
+        run.apply({"screen": "home"}, "home")
+        self.assertEqual(run.recheck(offer)["screen"], "wait")
+
     def test_event_reset_preserves_attempt_until_result(self):
         run = make_session(self)
         run.apply({"screen": "home", "map_name": "Atlantis"}, "home")
         run.apply({"screen": "path", "tokens": 86}, "right")
         run.apply({"screen": "skills"}, "Fire Weapon")
         run.recheck({"screen": "settling", "cards": ["Ice Weapon"]})
-        self.assertEqual(run.event.partial_cards, ["Ice Weapon"])
+        self.assertEqual(run.event.selection.partial_cards, ["Ice Weapon"])
         run.reset_observation()
-        self.assertIsNone(run.event.partial_cards)
+        self.assertIsNone(run.event.selection.partial_cards)
         attempt = run.series.attempt
         self.assertEqual(attempt.skills, {"Fire Weapon"})
         self.assertEqual(attempt.tokens, 86)

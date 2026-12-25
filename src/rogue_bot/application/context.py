@@ -3,11 +3,9 @@
 from dataclasses import dataclass, field, replace
 
 from rogue_bot.application.skills import update_skills
-from rogue_bot.domain.decisions import settled_offer
 from rogue_bot.domain.fishing import FishingActivity
-from rogue_bot.domain.layout import STANDARD, Layout, RecognitionProfile, layout_of
+from rogue_bot.domain.layout import RecognitionProfile, layout_of
 from rogue_bot.domain.series import CampaignActivity
-from rogue_bot.domain.strategy import vendor_side
 from rogue_bot.domain.worlds import chapter_key
 
 
@@ -17,6 +15,10 @@ def apply_action(series, view, action):
         series.apply(action, view.get("map_name"), view=view)
         return
     series.apply(action, view.get("map_name"))
+    if action in {"ready", "home"} and view.get("chapter"):
+        series.attempt.chapter = view["chapter"]
+    if view.get("screen") == "speed":
+        series.attempt.speed = view.get("multiplier")
     if view.get("screen") == "path" or "tokens" in view:
         series.attempt.tokens = view.get("tokens")
     elif view.get("screen") == "shop":
@@ -25,6 +27,7 @@ def apply_action(series, view, action):
             int(balance) if isinstance(balance, str) and balance.isdecimal() else None
         )
     update_skills(series.attempt.skills, view, action)
+    series.attempt.encounter.confirmed(view, action)
 
 
 @dataclass
@@ -51,6 +54,7 @@ class AccountContext:
 class NavigationContext:
     screen: str | None = None
     dialog: str | None = None
+    uncertain_since: float | None = None
     home_seen: float | None = None
 
     def observe(self, screen):
@@ -93,46 +97,3 @@ class GameContext:
             self.account.energy = view.get("energy")
         if adventure or view.get("shifted"):
             self.device.profile = replace(self.device.profile, layout=layout_of(view))
-
-
-@dataclass
-class EventContext:
-    """Short-lived observations. Never replay these as confirmed actions."""
-
-    retry_reason: str | None = None
-    retry_since: float | None = None
-    uncertain_since: float | None = None
-    partial_cards: list[str] | None = None
-    partial_layout: Layout = STANDARD
-    skill_offer: tuple[dict, float] | None = None
-
-    def recheck(self, view, clock):
-        previous = self.partial_cards
-        self.partial_cards = None
-        if not view:
-            reason = "unknown"
-        elif view["screen"] == "settling":
-            if self.partial_layout != layout_of(view):
-                previous = None
-            self.partial_layout = layout_of(view)
-            self.partial_cards = view.get("cards")
-            offer = settled_offer(view, previous)
-            if offer:
-                self.retry_reason = None
-                return offer
-            reason = "dealing"
-        elif view["screen"] == "retry":
-            reason = view["reason"]
-        elif view["screen"] == "vendor" and not vendor_side(*view["curses"]):
-            reason = "unclear curses"
-        else:
-            self.retry_reason = None
-            return view
-        now = clock()
-        if self.retry_reason != reason:
-            self.retry_reason = reason
-            self.retry_since = now
-        grace = {"moving": 4.0, "bandit dice": 2.5, "dealing": 1.5}.get(reason, 0.75)
-        if not self.partial_cards and now - self.retry_since >= grace:
-            return None
-        return {"screen": "wait", "reason": reason}

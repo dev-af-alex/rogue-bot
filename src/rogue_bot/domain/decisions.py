@@ -1,6 +1,7 @@
 from typing import NamedTuple
 
 from rogue_bot.domain import fishing, miner
+from rogue_bot.domain.encounters import settled_offer as settled_offer
 from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS
 from rogue_bot.domain.navigation import Navigator, OverlayHandler
@@ -28,13 +29,6 @@ TAPS = {
     "exit": (79, 654),
     "stat": (178, 283),
 }
-
-
-def settled_offer(view, previous):
-    cards = view.get("cards")
-    if cards and cards == previous:
-        return layout_of(view).mark({"screen": "skills", "skills": cards, "settled": True})
-    return None
 
 
 def decide(view, owned, skills, *, prefer_shop=False):
