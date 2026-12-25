@@ -1,6 +1,6 @@
 """State shared across observations and transitions in one game session."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.decisions import settled_offer
@@ -22,19 +22,63 @@ def apply_action(series, view, action):
 
 
 @dataclass
-class GameContext:
-    """Hints from confirmed screens, never authorization for the next input."""
-
+class DeviceContext:
+    serial: str = ""
+    capture: str = ""
+    size: tuple[int, int] = (1272, 2772)
     layout: Layout = STANDARD
-    last_energy: int | None = None
+
+    @property
+    def identity(self):
+        return self.serial, self.capture, self.size
+
+
+@dataclass
+class AccountContext:
+    account_id: str | None = None
+    energy: int | None = None
+
+
+@dataclass
+class NavigationContext:
+    screen: str | None = None
+    dialog: str | None = None
+    home_seen: float | None = None
+
+    def observe(self, screen):
+        if screen != "home":
+            self.home_seen = None
+        if screen in {"notice", "popup", "elite", "challenge"}:
+            self.dialog = screen
+        else:
+            self.screen = screen
+            self.dialog = None
+
+
+@dataclass
+class GameContext:
+    """Hints from observations, never authorization for the next input."""
+
+    device: DeviceContext = field(default_factory=DeviceContext)
+    account: AccountContext = field(default_factory=AccountContext)
+    navigation: NavigationContext = field(default_factory=NavigationContext)
+
+    def connect(self, device, account_id=None):
+        changed = self.device.identity != device.identity
+        if changed:
+            self.device = device
+        if self.account.account_id != account_id or (changed and account_id is None):
+            self.account = AccountContext(account_id)
+        self.navigation = NavigationContext()
 
     def observe(self, view):
         screen = view.get("screen")
+        self.navigation.observe(screen)
         adventure = screen == "home" and view.get("mode") == "adventure"
         if adventure or screen == "challenge":
-            self.last_energy = view.get("energy")
+            self.account.energy = view.get("energy")
         if adventure or view.get("shifted"):
-            self.layout = layout_of(view)
+            self.device.layout = layout_of(view)
 
 
 @dataclass
@@ -47,7 +91,6 @@ class EventContext:
     partial_cards: list[str] | None = None
     partial_layout: Layout = STANDARD
     skill_offer: tuple[dict, float] | None = None
-    home_seen: float | None = None
 
     def recheck(self, view, clock):
         previous = self.partial_cards

@@ -22,7 +22,13 @@ from rogue_bot.adapters.vision.verification import (
     preview,
     shop_progress,
 )
-from rogue_bot.application.context import EventContext, GameContext, apply_action
+from rogue_bot.application.context import (
+    DeviceContext,
+    EventContext,
+    GameContext,
+    NavigationContext,
+    apply_action,
+)
 from rogue_bot.application.skills import policy
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
@@ -77,6 +83,7 @@ class Run:
         recorder=None,
         clock=time.monotonic,
         device_lock=None,
+        game=None,
     ):
         Options(mode=mode, level=level, runs=count, join=join, local_only=not allow_codex)
         self.clock = clock
@@ -87,7 +94,8 @@ class Run:
         if mode == "fishing":
             count = None
         self.series = Series(count, mode=mode, level=level)
-        self.game = GameContext()
+        self.game = game or GameContext()
+        self.game.connect(DeviceContext(phone.serial, phone.mode), self.game.account.account_id)
         self.previous = None
         self.event = EventContext()
         self.exchange = Exchange() if release_rare else None
@@ -118,6 +126,7 @@ class Run:
 
     def reset_observation(self):
         """Discard incomplete detections without forgetting the last confirmed input."""
+        self.game.navigation = NavigationContext()
         self.series.selected = False
         self.event = EventContext()
         self.codex_snap = None
@@ -126,6 +135,7 @@ class Run:
     def restore(self):
         for view, action in journal.actions(self.db):
             self.apply(view, action)
+        self.game.navigation = NavigationContext()
         self.series.selected = False
         if self.exchange and self.exchange.used is None:
             self.exchange = Exchange()
@@ -243,7 +253,7 @@ class Run:
             view = local(
                 frame,
                 prefer_shop=self.series.prefer_shop,
-                layout=self.game.layout,
+                layout=self.game.device.layout,
                 retry_owned=self.series.attempt.skills
                 if self.event.retry_reason == "dealing"
                 else None,
@@ -357,8 +367,7 @@ class Run:
 
     def process_observation(self, frame, view):
         screen = view["screen"]
-        if screen != "home":
-            self.event.home_seen = None
+        self.game.navigation.observe(screen)
         if screen != "skills":
             self.event.skill_offer = None
         if screen == "wait":
@@ -439,9 +448,9 @@ class Run:
                 return True
         if screen == "home":
             # Let delayed post-run overlays appear before starting or stopping.
-            if self.event.home_seen is None:
-                self.event.home_seen = time.monotonic()
-            if time.monotonic() - self.event.home_seen < 2:
+            if self.game.navigation.home_seen is None:
+                self.game.navigation.home_seen = time.monotonic()
+            if time.monotonic() - self.game.navigation.home_seen < 2:
                 self.record(view)
                 return True
         return False

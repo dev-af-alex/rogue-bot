@@ -4,6 +4,21 @@ from tests.support import make_session
 
 
 class ContextTest(unittest.TestCase):
+    def test_device_and_account_have_independent_lifetimes(self):
+        from rogue_bot.application.context import DeviceContext, GameContext
+        from rogue_bot.domain.layout import HIGHER, STANDARD
+
+        game = GameContext()
+        game.connect(DeviceContext("a", "adb"), "first")
+        game.observe(dict(screen="home", mode="adventure", energy=5, shifted=True))
+        self.assertEqual(game.device.layout, HIGHER)
+        game.connect(DeviceContext("b", "grpc"), "first")
+        self.assertEqual(game.device.layout, STANDARD)
+        self.assertIsNone(game.navigation.screen)
+        self.assertEqual(game.account.energy, 5)
+        game.connect(DeviceContext("b", "grpc"), "second")
+        self.assertIsNone(game.account.energy)
+
     def test_partial_cards_must_stabilize_in_the_same_layout(self):
         from rogue_bot.application.context import EventContext
 
@@ -67,11 +82,11 @@ class ContextTest(unittest.TestCase):
         run.apply({"screen": "shop", "balance_label": "123"}, "exit")
         self.assertEqual(run.series.attempt.tokens, 123)
         run.apply({"screen": "victory"}, "victory")
-        self.assertEqual(run.game.layout, HIGHER)
-        self.assertEqual(run.game.last_energy, 55)
+        self.assertEqual(run.game.device.layout, HIGHER)
+        self.assertEqual(run.game.account.energy, 55)
         run.apply({"screen": "home", "mode": "adventure"}, "home")
-        self.assertEqual(run.game.layout, STANDARD)
-        self.assertIsNone(run.game.last_energy)
+        self.assertEqual(run.game.device.layout, STANDARD)
+        self.assertIsNone(run.game.account.energy)
 
     def test_event_reset_preserves_attempt_until_result(self):
         run = make_session(self)
