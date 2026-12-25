@@ -6,6 +6,7 @@ from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.decisions import settled_offer
 from rogue_bot.domain.layout import STANDARD, Layout, RecognitionProfile, layout_of
 from rogue_bot.domain.strategy import vendor_side
+from rogue_bot.domain.worlds import chapter_key
 
 
 def apply_action(series, view, action):
@@ -37,6 +38,8 @@ class DeviceContext:
 class AccountContext:
     account_id: str | None = None
     energy: int | None = None
+    active_world: str | None = None
+    chapters: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -75,6 +78,11 @@ class GameContext:
         screen = view.get("screen")
         self.navigation.observe(screen)
         adventure = screen == "home" and view.get("mode") == "adventure"
+        if adventure:
+            world, number = chapter_key(view)
+            self.account.active_world = world
+            if world and number:
+                self.account.chapters[world] = number
         if adventure or screen == "challenge":
             self.account.energy = view.get("energy")
         if adventure or view.get("shifted"):

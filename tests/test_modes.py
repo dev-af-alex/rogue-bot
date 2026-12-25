@@ -65,6 +65,40 @@ class AdventureEntryTest(unittest.TestCase):
             self.assertIsNone(entry.entry_screen(image, 82))
 
 
+class WorldTargetTest(unittest.TestCase):
+    def test_same_chapter_in_another_world_cannot_start(self):
+        from rogue_bot.domain.worlds import CampaignTarget
+
+        series = Series(1, world_id="2")
+        view = dict(
+            screen="home", mode="adventure", chapter="2-82. Atlantis VII", cost=5, energy=30
+        )
+        self.assertEqual(series.target, CampaignTarget("2", "adventure", None))
+        self.assertEqual(plan(view, series, set(), None)[0], "home")
+        for change in (
+            dict(chapter="1-82. Atlantis VII"),
+            dict(chapter="82. Atlantis VII"),
+            dict(cost=15),
+            dict(energy=4),
+            dict(mode="unknown"),
+        ):
+            self.assertEqual(plan(view | change, series, set(), None), (None, None))
+
+    def test_catalog_accepts_new_world_without_changing_shared_rules(self):
+        from rogue_bot.domain.worlds import WorldCatalog, WorldDefinition, CampaignTarget
+
+        catalog = WorldCatalog((WorldDefinition("new", chapters=130),))
+        self.assertTrue(catalog.supports(CampaignTarget("new", "elite", 120)))
+        self.assertFalse(catalog.supports(CampaignTarget("new", "elite", 131)))
+        self.assertFalse(catalog.supports(CampaignTarget("unknown", "elite", 82)))
+
+    def test_elite_selection_rejects_another_explicit_world(self):
+        series = Series(1, mode="elite", level=82, world_id="2")
+        listing = dict(screen="challenge", level=82, ready_y=421, energy=15)
+        self.assertEqual(plan(listing | dict(world_id="1"), series, set(), None), (None, None))
+        self.assertEqual(plan(listing | dict(world_id="2"), series, set(), None)[0], "ready")
+
+
 class EliteFlowTest(unittest.TestCase):
     def setUp(self):
         self.series = Series(2, mode="elite", level=82)

@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from rogue_bot.domain.fishing import RESULTS, FishingRewards
 from rogue_bot.domain.modes import SCROLL
 from rogue_bot.domain.strategy import always_take_shop
+from rogue_bot.domain.worlds import CampaignTarget
 
 FINISH = {"victory", "defeat"}
 
@@ -27,6 +28,13 @@ class Series:
     rewards: FishingRewards = field(default_factory=FishingRewards)
     checked_lakes: set[str] = field(default_factory=set)
     interrupted: int = 0
+    world_id: str | None = None
+
+    @property
+    def target(self):
+        return CampaignTarget(
+            self.world_id, self.mode, self.level if self.mode == "elite" else None
+        )
 
     @property
     def attempts_used(self):

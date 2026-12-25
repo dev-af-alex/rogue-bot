@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from rogue_bot.domain.home import CampaignPanel, NavigationBar
 from rogue_bot.domain.modes import MODES, SCROLL
 from rogue_bot.domain.series import Series
+from rogue_bot.domain.worlds import WORLDS
 
 
 class OverlayHandler:
@@ -49,16 +50,25 @@ class Navigator:
         if screen == "notice":
             return OverlayHandler.close_notice(view)
         finished = next_home == "done"
+        target = series.target
+        if not WORLDS.supports(target):
+            return None, None
         if screen == "home":
             if finished:
                 return "done", None
             current = view.get("mode")
-            if current not in MODES:
+            if current not in ("adventure", "elite"):
                 return None, None
             if current != series.mode:
                 return "toggle", CampaignPanel.TOGGLE
             if current == "elite":
                 return "challenge", NavigationBar().challenge
+            cost = MODES["adventure"].energy
+            balance = view.get("energy")
+            if not target.matches(view) or view.get("cost", cost) != cost:
+                return None, None
+            if balance is not None and (type(balance) is not int or balance < cost):
+                return None, None
             return "home", CampaignPanel.START
         if screen == "challenge":
             if finished or series.mode != "elite":
@@ -66,14 +76,22 @@ class Navigator:
             if view.get("move") in SCROLL:
                 return view["move"], None
             if (
-                view.get("level") == series.level
+                target.matches(view)
                 and view.get("ready_y")
                 and (view.get("energy") or 0) >= MODES["elite"].energy
             ):
                 return "ready", (159, view["ready_y"])
             return None, None
         if screen == "elite":
-            if not series.selected or finished or series.mode != "elite":
+            if (
+                not series.selected
+                or finished
+                or series.mode != "elite"
+                or view.get("mode", series.mode) != series.mode
+                or (
+                    series.world_id and view.get("world_id", series.world_id) != series.world_id
+                )
+            ):
                 return "cancel", (159, 549)
             if view.get("cost") in (5, 10):
                 return "increase", (224, 474)
