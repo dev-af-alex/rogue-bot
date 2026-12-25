@@ -56,3 +56,37 @@ class OfferVerificationTest(unittest.TestCase):
             self.assertTrue(self.stale(skills, dict(current, shifted=not shifted)))
             self.assertTrue(self.stale(skills, dict(current, screen="event")))
             self.assertTrue(self.stale(skills, dict(current, cards=["Trash", "Fire Weapon"])))
+
+
+class TransitionTest(unittest.TestCase):
+    def test_energy_change_alone_is_not_a_transition(self):
+        from rogue_bot.application.actions import ActionVerifier, Transition
+        from rogue_bot.application.context import GameContext
+
+        verifier = ActionVerifier(GameContext())
+        view = dict(screen="challenge", level=82, ready_y=405, energy=15)
+        previous = ("ready", None, view)
+        self.assertIs(
+            verifier.transition(
+                previous, None, dict(view, energy=None), "ready", (159, 405), 0.1
+            ),
+            Transition.WAIT,
+        )
+        self.assertIs(
+            verifier.transition(previous, None, dict(view, level=83), "ready", (159, 405), 0.1),
+            Transition.READY,
+        )
+
+    def test_switch_from_model_to_local_ocr_does_not_repeat_shop_purchase(self):
+        from rogue_bot.application.actions import ActionVerifier, Transition
+        from rogue_bot.application.context import GameContext
+
+        verifier = ActionVerifier(GameContext())
+        offer = dict(screen="shop", skills=["Fire Weapon", "", ""], stat="", refresh=False)
+        previous = ("Fire Weapon", None, offer)
+        self.assertIs(
+            verifier.transition(
+                previous, None, dict(offer, balance_label="123"), "Fire Weapon", (270, 355), 0.1
+            ),
+            Transition.WAIT,
+        )

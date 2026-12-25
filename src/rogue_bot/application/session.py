@@ -6,14 +6,16 @@ from contextlib import ExitStack, closing
 from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.recording import Recorder
-from rogue_bot.adapters.vision import fishing, miner, ocr, verification
+from rogue_bot.adapters.vision import ocr
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.screens import claim_visible
-from rogue_bot.adapters.vision.verification import (
-    button_changed,
-    changed,
-    preview,
-    shop_progress,
+from rogue_bot.adapters.vision.verification import preview
+from rogue_bot.application.actions import (
+    ActionExecutor,
+    ActionVerifier,
+    InputResult,
+    Transition,
+    same_screen,
 )
 from rogue_bot.application.context import DeviceContext, GameContext
 from rogue_bot.application.planning import plan as plan
@@ -23,7 +25,6 @@ from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import FishingActivity
-from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.modes import SCROLL
 from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.series import FINISH, create_activity
@@ -84,6 +85,8 @@ class Run:
             self.db = stack.enter_context(closing(journal.open_journal(folder / "run.db")))
             journal.bind_series(self.db, mode, level, count)
             self.history = SessionJournal(self.db)
+            self.verifier = ActionVerifier(self.game)
+            self.executor = ActionExecutor(self.folder, self.db)
             self.timing = StepTiming()
             self.recognition = RecognitionService(
                 self.game, self.recorder, self.db, allow_codex=allow_codex
@@ -152,27 +155,7 @@ class Run:
             self.apply(view, action, observed=True)
 
     def stale(self, view, point):
-        if self.series.mode == "fishing" and view["screen"] == "aim":
-            first = self.phone.last
-            latest = self.phone.frame()
-            current = self.phone.last
-            if first.generation != current.generation:
-                return True
-            delay = verification.verified_cast_delay(
-                latest, view, current.timestamp - first.timestamp
-            )
-            if delay is None:
-                return True
-            self.cast_at = current.timestamp + delay
-            return False
-        return verification.stale(
-            self.phone.frame(),
-            view,
-            point,
-            self.series,
-            self.snap,
-            profile=self.game.device.profile,
-        )
+        return self.verifier.stale(self.phone, self.snap, view, point)
 
     def begin_observation(self, frame=None):
         self.wait_point = None
@@ -243,47 +226,18 @@ class Run:
         self.verify_and_execute(view, action, point)
 
     def animation_pending(self, frame, view):
-        screen = view["screen"]
-        if screen == "speed" and self.previous and self.previous[0] == "speed":
-            # The battle keeps moving even if the speed control did not respond.
-            if self.clock() - self.last_action < 0.6:
-                self.record({"screen": "wait", "reason": "transition"})
-                return True
-            if view["multiplier"] <= self.previous[2]["multiplier"]:
-                raise RuntimeError(Message("no_transition", action="speed"))
-        # On the emulator the names become legible before cards accept taps.
-        if screen == "skills" and self.phone.mode in ("grpc", "grpc-rgb"):
-            if not self.event.selection.accepting_input(view, self.clock()):
-                self.record({"screen": "wait", "reason": "dealing"})
-                return True
-        # Treasure Miner accepts no input while the reveal/reward animation
-        # runs, even though its footer and the next tile are already visible.
-        if screen == "miner" and self.previous:
-            last = self.previous[0]
-            age = self.clock() - self.last_action
-            # A pause can clear the visual state while the last confirmed dig
-            # still needs its reveal delay. Recover only the input, never a board.
-            if last == "dig" and not self.event.miner:
-                self.event.confirmed(self.previous[2], last)
-            state = self.event.miner
-            if (last == "dismiss" and age < 1.4) or (
-                last == "dig"
-                and state
-                and state.reveal_pending(
-                    view["picks"], age, lambda: miner.scan(frame, layout_of(view))[0]
-                )
-            ):
-                self.record({"screen": "wait", "reason": "miner animation"})
-                return True
-        if screen == "revive" and self.previous and self.previous[2] == view:
-            self.record({"screen": "wait", "reason": "revive animation"})
+        reason = self.verifier.animation_wait(
+            frame,
+            view,
+            capture=self.phone.mode,
+            previous=self.previous,
+            clock=self.clock,
+            last_action=self.last_action,
+        )
+        if reason:
+            self.record({"screen": "wait", "reason": reason})
             return True
-        if screen == "dice" and self.previous:
-            last, _, prior = self.previous
-            if last in {"throw", "stand"} and prior.get("points") == view["points"]:
-                self.record({"screen": "wait", "reason": "dice animation"})
-                return True
-        if screen == "home":
+        if view["screen"] == "home":
             # Let delayed post-run overlays appear before starting or stopping.
             if self.game.navigation.home_seen is None:
                 self.game.navigation.home_seen = time.monotonic()
@@ -302,80 +256,52 @@ class Run:
                 return
             self.record({"stale": view})
             return
-        if (self.folder / "pause").exists() or (self.folder / "stop").exists():
+        if self.executor.cancelled():
             return
-        if action == "reel":
-            self.recorder.keep()
-            self.execute(view, action, point)
+        transition = self.verifier.transition(
+            self.previous,
+            self.snap,
+            view,
+            action,
+            point,
+            self.clock() - self.last_action if self.previous and action != "reel" else 0,
+        )
+        if transition is Transition.WAIT:
+            self.record({"screen": "wait", "reason": "transition"})
             return
-        # An animation can leave the tapped button visible.
-        if self.previous and self.clock() - self.last_action < 1.5:
-            old_action, old_snap, old_view = self.previous
-            if (
-                old_action == action
-                and old_view == view
-                and not shop_progress(old_snap, self.snap, action, view.get("shifted"))
-            ):
-                self.record({"screen": "wait", "reason": "transition"})
-                return
         self.recorder.keep()
         if action in SCROLL:
-            if self.series.scrolls >= 40 or (self.previous and self.previous[2] == view):
+            if self.series.scrolls >= 40 or (
+                self.previous and same_screen(self.previous[2], view)
+            ):
                 raise RuntimeError(Message("chapter_unavailable", level=self.series.level))
-            self.execute(view, action, None)
-            return
-        if action == "done":
+        elif action == "done":
             self.record(view, action)
             return
-        if self.previous:
-            old_action, old_snap, old_view = self.previous
-            if (
-                action == old_action
-                and old_view == view
-                and not shop_progress(old_snap, self.snap, action, view.get("shifted"))
-                and not changed(self.snap, old_snap)
-                and not button_changed(self.snap, old_snap, point)
-            ):
-                if action in {"stat", "refresh"}:
-                    # No inventory transition: leave this shop rather than spend again.
-                    action = "exit"
-                    point = TAPS["exit"]
-                    if self.stale(view, point):
-                        self.record({"stale": view})
-                        return
-                elif action not in {"dismiss", "minigame"}:
-                    self.record(view)
-                    raise RuntimeError(Message("no_transition", action=action))
-        self.execute(view, action, point)
-
-    def execute(self, view, action, point):
-        journal.begin_input(self.db, self.path.name, action)
-
-        def cancelled():
-            return any((self.folder / flag).exists() for flag in ("pause", "stop"))
-
-        if cancelled():
-            journal.cancel_input(self.db, self.path.name)
+        elif transition is Transition.UNCHANGED:
+            if action in {"stat", "refresh"}:
+                # Leave the shop rather than spend again without an inventory change.
+                action, point = "exit", TAPS["exit"]
+                if self.stale(view, point):
+                    self.record({"stale": view})
+                    return
+            elif action not in {"dismiss", "minigame"}:
+                self.record(view)
+                raise RuntimeError(Message("no_transition", action=action))
+        result = self.executor.send(
+            self.phone,
+            self.series,
+            self.path.name,
+            view,
+            action,
+            point,
+            cast_at=self.verifier.cast_at,
+        )
+        if result is InputResult.CANCELLED:
             return
-        if action in SCROLL:
-            self.phone.scroll_chapters(action)
-        elif action == "cast":
-            if not self.phone.cast(point, self.cast_at, cancelled):
-                journal.cancel_input(self.db, self.path.name)
-                self.record({"screen": "wait", "reason": "aim"})
-                return
-        elif action == "reel":
-            samples = self.phone.reel(
-                point, self.series.context.line.rates, fishing.line_sample, cancelled
-            )
-            if samples:
-                origin = samples[0][0]
-                view["hold_ms"] = round((samples[-1][0] - origin) * 1000)
-                view["samples"] = [
-                    (round(ts - origin, 3), color, level) for ts, color, level in samples
-                ]
-        else:
-            self.phone.tap(point, action == "roll")
+        if result is InputResult.MISSED_CAST:
+            self.record({"screen": "wait", "reason": "aim"})
+            return
         self.previous = action, self.snap, view
         self.wait_point = point
         self.spinning = action == "spin"

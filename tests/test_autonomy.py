@@ -149,7 +149,9 @@ class RecoveryTest(unittest.TestCase):
             patch("rogue_bot.application.session.time", clock),
             patch("rogue_bot.application.recognition.entry_screen", return_value=home),
             patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=home),
-            patch("rogue_bot.application.recognition.local", return_value={"screen": "victory"}),
+            patch(
+                "rogue_bot.application.recognition.local", return_value={"screen": "victory"}
+            ),
             patch("rogue_bot.application.planning.continue_point", return_value=(159, 575)),
             patch("rogue_bot.application.session_journal.print"),
         ):

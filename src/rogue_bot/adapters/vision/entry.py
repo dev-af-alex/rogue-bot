@@ -14,7 +14,7 @@ from rogue_bot.domain.layout import STANDARD, layout_of
 def energy_balance(frame, layout=STANDARD):
     try:
         return _read_energy(frame, layout)
-    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+    except RuntimeError, ValueError, OSError, subprocess.SubprocessError:
         # Only the optional counter can fail here. Price and mode checks are separate.
         return None
 

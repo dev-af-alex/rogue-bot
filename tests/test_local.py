@@ -873,10 +873,12 @@ class LocalRecognitionTest(unittest.TestCase):
         revive = {"screen": "revive", "free_left": 1}
         with (
             patch(
-                "rogue_bot.application.recognition.local", side_effect=[None, revive, None, None]
+                "rogue_bot.application.recognition.local",
+                side_effect=[None, revive, None, None],
             ),
             patch(
-                "rogue_bot.application.recognition.inspect_game", return_value={"screen": "unknown"}
+                "rogue_bot.application.recognition.inspect_game",
+                return_value={"screen": "unknown"},
             ) as model,
         ):
             self.assertEqual(run.recognize(None)["screen"], "wait")

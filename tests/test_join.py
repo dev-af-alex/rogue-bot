@@ -68,7 +68,8 @@ class JoinTest(unittest.TestCase):
             self.assertIsNone(run.series.next_home())
             with (
                 patch(
-                    "rogue_bot.application.recognition.local", return_value={"screen": "victory"}
+                    "rogue_bot.application.recognition.local",
+                    return_value={"screen": "victory"},
                 ),
                 patch("rogue_bot.application.planning.continue_point", return_value=(159, 600)),
             ):

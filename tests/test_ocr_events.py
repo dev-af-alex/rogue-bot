@@ -225,7 +225,9 @@ class EventLoopTest(unittest.TestCase):
 
     def test_unknown_deadline_is_independent_of_fps(self):
         self.run.clock = Mock(return_value=0)
-        with patch("rogue_bot.application.recognition.local", return_value={"screen": "unknown"}):
+        with patch(
+            "rogue_bot.application.recognition.local", return_value={"screen": "unknown"}
+        ):
             for _ in range(6):
                 self.run.step()
             self.run.clock.return_value = UNKNOWN_SECONDS

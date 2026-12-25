@@ -77,12 +77,16 @@ class ShopObservation:
             return False
         other = ShopObservation.from_view(current)
         # Model responses omit the silver counter. Preserve a local counter guard.
+        return self.same_offer(other) and (
+            self.balance_label is None or self.balance_label == other.balance_label
+        )
+
+    def same_offer(self, other):
         return (
             self.skills == other.skills
             and self.stat == other.stat
             and self.refresh == other.refresh
             and self.layout == other.layout
-            and (self.balance_label is None or self.balance_label == other.balance_label)
         )
 
 
