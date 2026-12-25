@@ -1,0 +1,62 @@
+"""Translate session activity into ordered journal records and restore confirmed actions."""
+
+import time
+from dataclasses import dataclass, field
+from sqlite3 import Connection
+
+from rogue_bot.adapters.storage import journal
+from rogue_bot.adapters.vision import ocr
+from rogue_bot.application.context import apply_action
+from rogue_bot.bootstrap.messages import Message
+from rogue_bot.domain.fishing import Exchange, FishingActivity
+
+
+@dataclass
+class StepTiming:
+    start: float = field(default_factory=time.monotonic)
+    capture: float = 0
+    local: float = 0
+    codex: float = 0
+    verification: float = 0
+
+    def durations(self):
+        return (
+            self.capture,
+            self.local,
+            self.codex,
+            self.verification,
+            time.monotonic() - self.start,
+        )
+
+
+@dataclass(frozen=True)
+class SessionJournal:
+    db: Connection
+
+    def restore(self, game):
+        for view, action in journal.actions(self.db):
+            apply_action(game.activity, view, action)
+        game.reset_observation()
+        if isinstance(game.activity, FishingActivity):
+            state = game.activity.context
+            if state.exchange and state.exchange.used is None:
+                state.exchange = Exchange()
+        if game.activity.phase == "done":
+            raise RuntimeError(Message("finished"))
+
+    def record(self, path, activity, view, action, timing):
+        print(time.strftime("%H:%M:%S"), path.name, view, action, flush=True)
+        attempt = activity.attempts_used
+        if activity.phase in {"aiming", "playing"} or action in {"home", "aim"}:
+            attempt += 1
+        event = journal.Observation(
+            path,
+            view,
+            action,
+            path.is_file(),
+            attempt,
+            activity.phase,
+            timing.durations(),
+            ocr.ocr_stats(),
+        )
+        journal.append(self.db, event)

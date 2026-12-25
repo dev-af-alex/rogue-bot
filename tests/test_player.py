@@ -34,6 +34,28 @@ class PlayerTest(unittest.TestCase):
         self.assertEqual(run.game.player.last_energy.value, 40)
         self.assertEqual(run.game.player.active_world, "2")
 
+    def test_resume_elite_recovers_chapter_from_ready_record(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch("rogue_bot.application.session.lock_phone"):
+            with closing(Run(folder, False, mode="elite", phone=Mock())) as run:
+                for index, (action, view) in enumerate(
+                    [
+                        ("ready", dict(screen="challenge", level=82, energy=50)),
+                        ("increase", dict(screen="elite", cost=5)),
+                        ("home", dict(screen="elite", cost=15)),
+                    ]
+                ):
+                    run.db.execute(
+                        "INSERT INTO log VALUES (?, ?, ?, ?, 0)",
+                        (index, str(index), json.dumps(view), action),
+                    )
+                run.db.commit()
+            with closing(Run(folder, False, mode="elite", phone=Mock())) as resumed:
+                self.assertEqual(resumed.series.phase, "playing")
+                self.assertEqual(resumed.series.attempt.chapter, 82)
+                self.assertIsNone(resumed.game.player.energy)
+                self.assertIsNone(resumed.game.player.last_energy)
+
     def test_resume_never_treats_journal_as_a_fresh_balance(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         with patch("rogue_bot.application.session.lock_phone"):

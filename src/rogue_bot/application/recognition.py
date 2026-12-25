@@ -25,11 +25,9 @@ class RecognitionService:
     def reset(self):
         self.codex_snap = None
         self.codex_calls = 0
-        self.local_time = self.codex_time = 0
 
-    def recognize(self, frame, *, path, snapshot, clock, previous_action, last_action):
+    def recognize(self, frame, *, path, snapshot, timing, clock, previous_action, last_action):
         activity = self.game.activity
-        self.codex_time = 0
         start = time.monotonic()
         if activity.mode == "fishing":
             view = recognize_fishing(
@@ -39,7 +37,7 @@ class RecognitionService:
                 previous_action=previous_action,
                 recorder=self.recorder,
             )
-            self.local_time = time.monotonic() - start
+            timing.local = time.monotonic() - start
             return view
         if self.codex_snap is not None and changed(self.codex_snap, snapshot):
             self.codex_snap = None
@@ -57,12 +55,12 @@ class RecognitionService:
                 else None,
             )
         view = encounter.recheck(view, clock)
-        self.local_time = time.monotonic() - start
+        timing.local = time.monotonic() - start
         if view or not self.allow_codex:
             return view or {"screen": "unknown"}
-        return self._fallback(frame, path, snapshot)
+        return self._fallback(frame, path, snapshot, timing)
 
-    def _fallback(self, frame, path, snapshot):
+    def _fallback(self, frame, path, snapshot, timing):
         activity = self.game.activity
         if self.codex_snap is None:
             self.codex_snap = snapshot
@@ -87,8 +85,8 @@ class RecognitionService:
         except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             stats["failure"] = type(exc).__name__
             view = {"screen": "unknown", "error": type(exc).__name__}
-        self.codex_time = time.monotonic() - start
-        journal.end_call(self.db, path.name, stats, self.codex_time, view["screen"])
+        timing.codex = time.monotonic() - start
+        journal.end_call(self.db, path.name, stats, timing.codex, view["screen"])
         if view["screen"] == "miner":
             return treasure_miner(frame)
         return view

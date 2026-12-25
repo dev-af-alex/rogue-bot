@@ -15,13 +15,14 @@ from rogue_bot.adapters.vision.verification import (
     preview,
     shop_progress,
 )
-from rogue_bot.application.context import DeviceContext, GameContext, apply_action
+from rogue_bot.application.context import DeviceContext, GameContext
 from rogue_bot.application.planning import plan as plan
 from rogue_bot.application.recognition import RecognitionService
+from rogue_bot.application.session_journal import SessionJournal, StepTiming
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.decisions import TAPS
-from rogue_bot.domain.fishing import Exchange, FishingActivity
+from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.modes import SCROLL
 from rogue_bot.domain.navigation import OverlayHandler
@@ -82,6 +83,8 @@ class Run:
             folder.mkdir(parents=True, exist_ok=True)
             self.db = stack.enter_context(closing(journal.open_journal(folder / "run.db")))
             journal.bind_series(self.db, mode, level, count)
+            self.history = SessionJournal(self.db)
+            self.timing = StepTiming()
             self.recognition = RecognitionService(
                 self.game, self.recorder, self.db, allow_codex=allow_codex
             )
@@ -114,15 +117,7 @@ class Run:
         self.recorder.reset()
 
     def restore(self):
-        for view, action in journal.actions(self.db):
-            apply_action(self.series, view, action)
-        self.game.reset_observation()
-        if isinstance(self.series, FishingActivity):
-            state = self.series.context
-            if state.exchange and state.exchange.used is None:
-                state.exchange = Exchange()
-        if self.series.phase == "done":
-            raise RuntimeError(Message("finished"))
+        self.history.restore(self.game)
 
     def apply(self, view, action, *, observed=False):
         self.recognition.reset()
@@ -143,6 +138,7 @@ class Run:
             frame,
             path=self.path,
             snapshot=self.snap,
+            timing=self.timing,
             clock=self.clock,
             previous_action=self.previous[0] if self.previous else None,
             last_action=self.last_action,
@@ -151,29 +147,7 @@ class Run:
     def record(self, view, action=None):
         self.recorder.observe(self.snap, view, action)
         self.waiting = view.get("screen") == "wait"
-        print(time.strftime("%H:%M:%S"), self.path.name, view, action, flush=True)
-        attempt = (
-            self.series.attempts_used + 1
-            if self.series.phase in {"aiming", "playing"} or action in {"home", "aim"}
-            else self.series.attempts_used
-        )
-        event = journal.Observation(
-            self.path,
-            view,
-            action,
-            self.path.is_file(),
-            attempt,
-            self.series.phase,
-            (
-                self.capture_time,
-                self.recognition.local_time,
-                self.recognition.codex_time,
-                self.verify_time,
-                time.monotonic() - self.start,
-            ),
-            ocr.ocr_stats(),
-        )
-        journal.append(self.db, event)
+        self.history.record(self.path, self.series, view, action, self.timing)
         if action:
             self.apply(view, action, observed=True)
 
@@ -204,11 +178,10 @@ class Run:
         self.wait_point = None
         self.spinning = False
         ocr.reset_ocr_stats()
-        self.start = time.monotonic()
-        self.verify_time = 0
+        self.timing = StepTiming()
         if frame is None:
             frame = self.phone.frame()
-        self.capture_time = time.monotonic() - self.start
+        self.timing.capture = time.monotonic() - self.timing.start
         self.snap = preview(frame)
         self.path = self.folder / f"{time.time_ns()}.png"
         self.recorder.capture(self.path, self.snap)
@@ -322,7 +295,7 @@ class Run:
     def verify_and_execute(self, view, action, point):
         start = time.monotonic()
         stale = self.stale(view, point)
-        self.verify_time = time.monotonic() - start
+        self.timing.verification = time.monotonic() - start
         if stale:
             if action == "cast":
                 self.record({"screen": "wait", "reason": "aim"})
