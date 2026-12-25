@@ -54,8 +54,14 @@ class JoinTest(unittest.TestCase):
             self.assertEqual(saved_options(self.folder), Options(mode="adventure", join=True))
             self.assertEqual(summarize(self.folder.parent)["attempts"][0]["frames"], 0)
             view = {"screen": "skills", "skills": ["Corrosion", "Cleave", "Fire Weapon"]}
-            with patch("rogue_bot.application.session.local", return_value=view):
+            with (
+                patch("rogue_bot.application.session.local", return_value=view),
+                patch(
+                    "rogue_bot.adapters.vision.screens.skill_dialog", return_value=view
+                ) as verify,
+            ):
                 run.step()
+                verify.assert_called_once()
             self.assertEqual(run.series.attempt.skills, {"Corrosion"})
         with closing(Run(self.folder, False, phone=self.phone)) as run:
             self.assertEqual(run.series.attempt.skills, {"Corrosion"})

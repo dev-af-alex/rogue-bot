@@ -2,7 +2,8 @@ from typing import NamedTuple
 
 from rogue_bot.domain import fishing, miner
 from rogue_bot.domain.layout import layout_of
-from rogue_bot.domain.modes import ENTRY_SCREENS, entry_action
+from rogue_bot.domain.modes import ENTRY_SCREENS
+from rogue_bot.domain.navigation import Navigator, OverlayHandler
 from rogue_bot.domain.series import FINISH
 from rogue_bot.domain.strategy import shop_or_camp, vendor_side
 
@@ -135,18 +136,6 @@ def target(view, action, skills):
     return layout.skill_point(index, raised=raised)
 
 
-def popup_point(view):
-    x, y = view.get("x"), view.get("y")
-    if not isinstance(x, int) or not isinstance(y, int) or not (8 < x < 310 and 40 < y < 677):
-        return None
-    button = view.get("button")
-    if button == "X" and (x > 195 and y < 425):
-        return x, y
-    if button in ("Close", "No Thanks", "Later", "OK", "Continue", "Skip") and y > 260:
-        return x, y
-    return None
-
-
 class Decision(NamedTuple):
     action: str | None
     point: tuple[int, int] | None
@@ -165,18 +154,18 @@ def select_action(view, series, owned, skills, continue_button):
     if screen == "modifiers" and series.mode != "elite":
         return None, None
     if screen in ENTRY_SCREENS:
-        return entry_action(view, series)
+        return Navigator(series).next_step(view)
     if screen in FINISH:
         # Prefer the locally verified free button over the adjacent x2 offer.
         point = continue_button
         if point:
             return screen, point
-        if view.get("button") == "Continue" and popup_point(view):
-            return screen, popup_point(view)
+        if view.get("button") == "Continue" and OverlayHandler.popup_point(view):
+            return screen, OverlayHandler.popup_point(view)
         return None, None
     if series.phase != "playing":
-        if screen == "popup" and popup_point(view):
-            return "close", popup_point(view)
+        if screen == "popup" and OverlayHandler.popup_point(view):
+            return "close", OverlayHandler.popup_point(view)
         if screen == "dismiss":
             return "dismiss", (159, 402)
         return None, None

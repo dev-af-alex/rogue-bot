@@ -9,6 +9,18 @@ def page(panel, *labels, **ends):
     return PanelPage(panel, tuple(Card(name, i) for i, name in enumerate(labels)), **ends)
 
 
+class NavigatorTest(unittest.TestCase):
+    def test_unknown_dialog_and_invalid_close_coordinates_never_authorize_input(self):
+        from rogue_bot.domain.navigation import Navigator, OverlayHandler
+        from rogue_bot.domain.series import Series
+
+        nav = Navigator(Series(1))
+        for view in ({"screen": "unknown"}, {"screen": "notice", "footer_y": 200}):
+            self.assertEqual(nav.next_step(view), (None, None))
+            self.assertEqual(OverlayHandler.close_notice(view), (None, None))
+        self.assertEqual(nav.next_step({"screen": "notice"}), ("close_notice", (159, 665)))
+
+
 class PanelTest(unittest.TestCase):
     def test_find_reordered_and_skip_unknown(self):
         for panel in ("events", "offers"):

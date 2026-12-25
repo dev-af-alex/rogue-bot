@@ -37,7 +37,8 @@ from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import RESULTS, Exchange, Line, pull_ms
 from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.miner import treasure_complete
-from rogue_bot.domain.modes import MODES, SCROLL, close_notice
+from rogue_bot.domain.modes import MODES, SCROLL
+from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.series import FINISH, Series
 
 SECONDS_PER_ATTEMPT = 20 * 60
@@ -365,7 +366,10 @@ class Run:
             raise RuntimeError(Message("input_unknown"))
         self.begin_observation(frame)
         self.local_time = 0
-        self.verify_and_execute(notice, *close_notice(notice))
+        action, point = OverlayHandler.close_notice(notice)
+        if not action:
+            raise RuntimeError(Message("resume_run"))
+        self.verify_and_execute(notice, action, point)
 
     def step(self):
         frame = self.begin_observation()

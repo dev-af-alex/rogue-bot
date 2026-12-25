@@ -158,7 +158,9 @@ class SeriesTest(unittest.TestCase):
         self.assertEqual(series.next_home(), "done")
 
     def test_close_only_explicit_popup_controls(self):
-        from rogue_bot.domain.decisions import popup_point
+        from rogue_bot.domain.navigation import OverlayHandler
+
+        popup_point = OverlayHandler.popup_point
 
         self.assertIsNone(popup_point({"button": "Buy", "x": 280, "y": 110}))
         self.assertIsNone(popup_point({"button": "X", "x": 150, "y": 590}))

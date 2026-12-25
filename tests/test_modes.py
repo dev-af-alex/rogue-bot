@@ -19,7 +19,7 @@ class AdventureEntryTest(unittest.TestCase):
         import numpy as np
 
         from rogue_bot.adapters.vision import entry, verification
-        from rogue_bot.domain.modes import entry_action
+        from rogue_bot.domain.navigation import Navigator
 
         image = np.zeros((2772, 1272, 3), np.uint8)
         entry.crop(image, (226, 586, 229, 590))[:, :, 0] = 119
@@ -41,7 +41,7 @@ class AdventureEntryTest(unittest.TestCase):
             view = entry.entry_screen(image, 82)
             self.assertIsNotNone(view)
             self.assertEqual(view["map_name"], "The Highlands")
-            self.assertEqual(entry_action(view, series), ("home", (141, 573)))
+            self.assertEqual(Navigator(series).next_step(view), ("home", (141, 573)))
             self.assertFalse(verification.stale(image, view, None, series, None))
             labels[143, 578, 165, 594] = "X15"
             self.assertTrue(verification.stale(image, view, None, series, None))
@@ -56,7 +56,7 @@ class AdventureEntryTest(unittest.TestCase):
             self.assertTrue(view["shifted"])
             self.assertEqual(view["energy"], 55)
             self.assertEqual(view["map_name"], "Atlantis")
-            self.assertEqual(entry_action(view, series), ("home", (141, 573)))
+            self.assertEqual(Navigator(series).next_step(view), ("home", (141, 573)))
             self.assertFalse(verification.stale(image, view, None, series, None))
             labels[143, 578, 165, 594] = "X15"
             self.assertTrue(verification.stale(image, view, None, series, None))
