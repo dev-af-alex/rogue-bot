@@ -73,7 +73,7 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
             )
         return current != {key: value for key, value in view.items() if key != "exchange"}
     if screen in ENTRY_SCREENS:
-        current = entry_screen(latest, series.level)
+        current = entry_screen(latest, series.level, include_energy=False)
         if screen == "notice":
             return current != view
         expected = CampaignObservation.from_view(view)

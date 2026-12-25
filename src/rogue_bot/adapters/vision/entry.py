@@ -88,7 +88,7 @@ def map_name_from_title(title):
     return re.sub(r"\s+(?:[IVXLCDM]+|\d+)$", "", name.strip(), flags=re.I)
 
 
-def challenge_screen(frame, level):
+def challenge_screen(frame, level, *, include_energy=True):
     view = {"screen": "challenge"}
     levels = []
     for y in header_rows(frame):
@@ -111,7 +111,7 @@ def challenge_screen(frame, level):
                 level=number,
                 map_name=map_name_from_title(label),
                 ready_y=y + 120,
-                energy=energy_balance(frame),
+                energy=energy_balance(frame) if include_energy else None,
             )
         return view
     return dict(view, levels=levels, move=challenge_move(levels, level))
@@ -159,19 +159,19 @@ def event_notice(frame):
     return None
 
 
-def entry_screen(frame, level):
+def entry_screen(frame, level, *, include_energy=True):
     notice = event_notice(frame)
     if notice:
         return notice
     if read(frame, (97, 138, 220, 165)) == "Elite Mode":
         return elite_dialog(frame)
     if "star challenge" in read(frame, (89, 77, 229, 107), 160, True).lower():
-        return challenge_screen(frame, level)
-    home = home_screen(frame)
+        return challenge_screen(frame, level, include_energy=include_energy)
+    home = home_screen(frame, include_energy=include_energy)
     return home.view() if home else None
 
 
-def home_screen(frame):
+def home_screen(frame, *, include_energy=True):
     if read(frame, (208, 510, 265, 530)) != "Challenge":
         return None
     top = np.median(crop(frame, (226, 559, 229, 564)), axis=(0, 1))
@@ -185,5 +185,8 @@ def home_screen(frame):
         panel = CampaignPanel(
             "adventure", map_name=map_name_from_title(chapter["chapter"]), **chapter
         )
-        return HomeScreen(panel, ResourceBar(energy_balance(frame, layout_of(chapter))))
+        resources = (
+            ResourceBar(energy_balance(frame, layout_of(chapter))) if include_energy else None
+        )
+        return HomeScreen(panel, resources)
     return None

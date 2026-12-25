@@ -29,8 +29,11 @@ class CampaignObservation:
         title = view.get("chapter")
         world = view.get("world_id")
         number = view.get("level")
-        label = re.match(r"^\s*(?:(\d+)\s*-\s*)?(\d+)(?=[.)\s]|$)", title or "")
-        if label:
+        if title:
+            # An unreadable world prefix must not become a chapter-only route.
+            label = re.match(r"^\s*(?:(\d+)\s*-\s*)?(\d+)(?=[.):\s]|$)(?!\s*-)", title)
+            if not label:
+                return None
             prefix, raw = label.groups()
             if (world and prefix and world != prefix) or (
                 number is not None and number != int(raw)

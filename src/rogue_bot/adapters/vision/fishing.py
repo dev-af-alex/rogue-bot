@@ -82,7 +82,7 @@ def line_sample(frame):
 
 
 def event_icon(frame):
-    home = entry_screen(frame, 82)
+    home = entry_screen(frame, 82, include_energy=False)
     if not home or home["screen"] != "home":
         return None
     # Event slots move between weeks. Only act on a complete two-line label.

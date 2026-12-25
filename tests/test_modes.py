@@ -42,7 +42,9 @@ class AdventureEntryTest(unittest.TestCase):
             self.assertIsNotNone(view)
             self.assertEqual(view["map_name"], "The Highlands")
             self.assertEqual(Navigator(series).next_step(view), ("home", (141, 573)))
-            self.assertFalse(verification.stale(image, view, None, series, None))
+            with patch.object(entry, "energy_balance") as counter:
+                self.assertFalse(verification.stale(image, view, None, series, None))
+                counter.assert_not_called()
             labels[143, 578, 165, 594] = "X15"
             self.assertTrue(verification.stale(image, view, None, series, None))
             labels[143, 578, 165, 594] = "X5"
@@ -57,7 +59,9 @@ class AdventureEntryTest(unittest.TestCase):
             self.assertEqual(view["energy"], 55)
             self.assertEqual(view["map_name"], "Atlantis")
             self.assertEqual(Navigator(series).next_step(view), ("home", (141, 573)))
-            self.assertFalse(verification.stale(image, view, None, series, None))
+            with patch.object(entry, "energy_balance") as counter:
+                self.assertFalse(verification.stale(image, view, None, series, None))
+                counter.assert_not_called()
             labels[143, 578, 165, 594] = "X15"
             self.assertTrue(verification.stale(image, view, None, series, None))
             labels[143, 578, 165, 594] = "X5"
@@ -67,7 +71,14 @@ class AdventureEntryTest(unittest.TestCase):
 
 class WorldTargetTest(unittest.TestCase):
     def test_default_route_rejects_unsupported_world(self):
-        for title in ("3-82. Portal XX", "99-82. Future XX", "3-82 Portal XX"):
+        for title in (
+            "3-82. Portal XX",
+            "99-82. Future XX",
+            "3-82 Portal XX",
+            "3-82: Portal XX",
+            "3-?? Portal XX",
+            "3 - ?",
+        ):
             view = dict(screen="home", mode="adventure", chapter=title)
             self.assertEqual(plan(view, Series(1), set(), None), (None, None))
         for view in [
