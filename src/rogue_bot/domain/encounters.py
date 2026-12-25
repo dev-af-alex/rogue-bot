@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from rogue_bot.domain.layout import STANDARD, Layout, layout_of
 from rogue_bot.domain.miner import Board, Cell, treasure_complete
+from rogue_bot.domain.observations import MinerObservation, SkillObservation
 from rogue_bot.domain.strategy import vendor_side
 
 
@@ -18,7 +19,7 @@ def settled_offer(view, previous):
 class SkillSelectionContext:
     partial_cards: list[str] | None = None
     layout: Layout = STANDARD
-    offer: tuple[dict, float] | None = None
+    offer: tuple[SkillObservation, float] | None = None
 
     def settle(self, view):
         previous = self.partial_cards if self.layout == layout_of(view) else None
@@ -27,8 +28,9 @@ class SkillSelectionContext:
         return settled_offer(view, previous)
 
     def accepting_input(self, view, now):
-        if not self.offer or self.offer[0] != view:
-            self.offer = view, now
+        seen = SkillObservation.from_view(view)
+        if not self.offer or self.offer[0] != seen:
+            self.offer = seen, now
         return now - self.offer[1] >= 0.4
 
 
@@ -58,7 +60,8 @@ class EncounterContext:
             if action == "leave":
                 self.miner = None
             elif action == "dig":
-                self.miner = TreasureMinerContext(view["picks"], tuple(view["cell"]))
+                board = MinerObservation.from_view(view)
+                self.miner = TreasureMinerContext(board.picks, board.cell)
         if view.get("screen") == "skills":
             self.selection = SkillSelectionContext()
 

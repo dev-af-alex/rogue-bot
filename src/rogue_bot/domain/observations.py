@@ -52,3 +52,78 @@ class CampaignObservation:
             levels=tuple(view.get("levels", ())),
             energy=energy if type(energy) is int and energy >= 0 else None,
         )
+
+
+@dataclass(frozen=True)
+class ShopObservation:
+    skills: tuple[str, ...]
+    stat: str
+    refresh: bool
+    layout: Layout
+    balance_label: str | None
+
+    @classmethod
+    def from_view(cls, view):
+        return cls(
+            tuple(view["skills"]),
+            view.get("stat") or "",
+            view.get("refresh") is True,
+            layout_of(view),
+            view.get("balance_label"),
+        )
+
+    def confirmed_by(self, current):
+        if not current or current.get("screen") != "shop":
+            return False
+        other = ShopObservation.from_view(current)
+        # Model responses omit the silver counter. Preserve a local counter guard.
+        return (
+            self.skills == other.skills
+            and self.stat == other.stat
+            and self.refresh == other.refresh
+            and self.layout == other.layout
+            and (self.balance_label is None or self.balance_label == other.balance_label)
+        )
+
+
+@dataclass(frozen=True)
+class SkillObservation:
+    skills: tuple[str, ...]
+    layout: Layout
+    settled: bool
+    reroll: bool
+
+    @classmethod
+    def from_view(cls, view):
+        partial = view.get("screen") == "settling"
+        return cls(
+            tuple(view.get("cards" if partial else "skills", ())),
+            layout_of(view),
+            partial or view.get("settled") is True,
+            view.get("reroll") is True,
+        )
+
+    def confirmed_by(self, current):
+        expected = "settling" if self.settled else "skills"
+        return bool(
+            current
+            and current.get("screen") == expected
+            and self == SkillObservation.from_view(current)
+        )
+
+
+@dataclass(frozen=True)
+class MinerObservation:
+    picks: int | None
+    cell: tuple[int, int] | None
+    leave: bool
+    layout: Layout
+
+    @classmethod
+    def from_view(cls, view):
+        return cls(
+            view.get("picks"),
+            tuple(view["cell"]) if view.get("cell") else None,
+            view.get("leave") is True,
+            layout_of(view),
+        )

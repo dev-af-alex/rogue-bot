@@ -5,6 +5,7 @@ from rogue_bot.domain.encounters import settled_offer as settled_offer
 from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS
 from rogue_bot.domain.navigation import Navigator, OverlayHandler
+from rogue_bot.domain.observations import MinerObservation, ShopObservation, SkillObservation
 from rogue_bot.domain.series import FINISH
 from rogue_bot.domain.strategy import shop_or_camp, vendor_side
 
@@ -44,9 +45,10 @@ def decide(view, owned, skills, *, prefer_shop=False):
     if screen == "vendor":
         return vendor_side(*view["curses"])
     if screen == "miner":
-        if view.get("leave") and view.get("picks") == 0:
+        board = MinerObservation.from_view(view)
+        if board.leave and board.picks == 0:
             return "leave"
-        if view.get("picks", 0) > 0 and tuple(view.get("cell", ())) in miner.GRID:
+        if board.picks and board.picks > 0 and board.cell in miner.GRID:
             return "dig"
         return None
     if screen in {
@@ -77,28 +79,35 @@ def decide(view, owned, skills, *, prefer_shop=False):
         return view["side"] if view.get("side") in ("left", "right") else None
     if screen not in ("skills", "shop"):
         return None
-    offers = view["skills"]
-    if screen == "skills" and view.get("settled") and offers == ["Trash"]:
+    offer = (
+        ShopObservation.from_view(view)
+        if screen == "shop"
+        else SkillObservation.from_view(view)
+    )
+    offers = offer.skills
+    if isinstance(offer, SkillObservation) and offer.settled and offers == ("Trash",):
         return "forced_trash"
-    if screen == "shop":
-        offers = ["" if name == "Trash" else name for name in offers]
+    if isinstance(offer, ShopObservation):
+        offers = tuple("" if name == "Trash" else name for name in offers)
     names = [skills.canonical(name) if name else None for name in offers]
-    special_offer = screen == "skills" and view.get("settled") and len(names) in (1, 2, 4)
+    special_offer = (
+        isinstance(offer, SkillObservation) and offer.settled and len(names) in (1, 2, 4)
+    )
     if (len(names) != 3 and not special_offer) or any(
         raw and not name for raw, name in zip(offers, names, strict=True)
     ):
         return None
-    if screen == "shop":
+    if isinstance(offer, ShopObservation):
         return skills.shop_action(
             list(filter(None, names)),
             owned,
-            view.get("stat"),
-            view.get("refresh") is True,
+            offer.stat,
+            offer.refresh,
         )
     if not all(names):
         return None
     best = skills.choose(names, owned)
-    if skills.score(best, owned) < 70 and view.get("reroll") is True:
+    if skills.score(best, owned) < 70 and offer.reroll:
         return "reroll"
     # A fully recognized level-up offer requires a choice even if every score is negative.
     return best

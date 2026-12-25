@@ -20,7 +20,12 @@ from rogue_bot.adapters.vision.screens import (
 from rogue_bot.domain.fishing import cast_delay, pull_ms
 from rogue_bot.domain.layout import HIGHER, RecognitionProfile, layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS
-from rogue_bot.domain.observations import CampaignObservation
+from rogue_bot.domain.observations import (
+    CampaignObservation,
+    MinerObservation,
+    ShopObservation,
+    SkillObservation,
+)
 
 
 def preview(frame):
@@ -109,29 +114,38 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
     if screen == "anvil" and view.get("shifted"):
         return not vision.higher_anvil(latest)
     if screen == "shop":
-        mismatch = local(latest, layout=layout_of(view), profile=profile) != view
-        if mismatch or view.get("shifted"):
-            return mismatch
-    if screen == "skills" and view.get("settled"):
-        # A third card can arrive after two matching animation frames.
-        offer = local(latest, layout=layout_of(view))
-        return (
-            not offer
-            or layout_of(offer) != layout_of(view)
-            or offer.get("cards") != view["skills"]
-        )
+        shop = ShopObservation.from_view(view)
+        if not shop.confirmed_by(local(latest, layout=shop.layout, profile=profile)):
+            return True
+        if view.get("shifted"):
+            return False
     if screen == "skills":
-        mismatch = vision.skill_dialog(latest, series.attempt.skills, layout_of(view)) != view
+        offer = SkillObservation.from_view(view)
+        if offer.settled:
+            # A third card can arrive after two matching animation frames.
+            return not offer.confirmed_by(local(latest, layout=offer.layout, profile=profile))
+        if not offer.confirmed_by(
+            vision.skill_dialog(latest, series.attempt.skills, offer.layout)
+        ):
+            return True
         # The standard layout also has a calibrated pixel-change guard below.
-        if mismatch or view.get("shifted"):
-            return mismatch
+        if view.get("shifted"):
+            return False
     if screen == "path" and "shop_side" in view and "side" not in view:
         # Dice and arrows can still move while both route cards stay put.
         return shop_path(latest, prefer_shop=series.prefer_shop) != view
     if screen == "miner":
-        if view.get("shifted"):
-            return vision.miner_dialog(latest, HIGHER) != view
-        return treasure_miner(latest) != view
+        board = MinerObservation.from_view(view)
+        current = (
+            vision.miner_dialog(latest, HIGHER)
+            if view.get("shifted")
+            else treasure_miner(latest)
+        )
+        return (
+            not current
+            or current.get("screen") != "miner"
+            or MinerObservation.from_view(current) != board
+        )
     if screen == "minigame" and view.get("game") == "treasure":
         return treasure_cards(latest) != view
     if screen in {"dice", "claim", "dice_leave"}:
