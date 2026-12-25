@@ -1,12 +1,14 @@
 """State shared across observations and transitions in one game session."""
 
+import time
 from dataclasses import dataclass, field, replace
 
+from rogue_bot.adapters.storage.accounts import AccountStore
 from rogue_bot.application.skills import update_skills
+from rogue_bot.domain.account import AccountContext
 from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.layout import RecognitionProfile, layout_of
 from rogue_bot.domain.series import CampaignActivity
-from rogue_bot.domain.worlds import chapter_key
 
 
 def apply_action(series, view, action):
@@ -43,14 +45,6 @@ class DeviceContext:
 
 
 @dataclass
-class AccountContext:
-    account_id: str | None = None
-    energy: int | None = None
-    active_world: str | None = None
-    chapters: dict[str, int] = field(default_factory=dict)
-
-
-@dataclass
 class NavigationContext:
     screen: str | None = None
     dialog: str | None = None
@@ -71,6 +65,7 @@ class NavigationContext:
 class GameContext:
     """Hints from observations, never authorization for the next input."""
 
+    store: AccountStore | None = None
     activity: CampaignActivity | FishingActivity | None = None
     device: DeviceContext = field(default_factory=DeviceContext)
     account: AccountContext = field(default_factory=AccountContext)
@@ -81,19 +76,25 @@ class GameContext:
         if changed:
             self.device = device
         if self.account.account_id != account_id or (changed and account_id is None):
-            self.account = AccountContext(account_id)
-        self.navigation = NavigationContext()
+            self.activity = None
+            self.account = (
+                self.store.load(account_id) if self.store else AccountContext(account_id)
+            )
+        self.reset_observation()
 
-    def observe(self, view):
+    def reset_observation(self):
+        self.account.invalidate()
+        self.navigation = NavigationContext()
+        if self.activity:
+            self.activity.reset_observation()
+
+    def observe(self, view, *, observed_at=None):
         screen = view.get("screen")
         self.navigation.observe(screen)
-        adventure = screen == "home" and view.get("mode") == "adventure"
-        if adventure:
-            world, number = chapter_key(view)
-            self.account.active_world = world
-            if world and number:
-                self.account.chapters[world] = number
-        if adventure or screen == "challenge":
-            self.account.energy = view.get("energy")
-        if adventure or view.get("shifted"):
+        if screen in {"home", "challenge"}:
+            stamp = time.time() if observed_at is None else observed_at
+            readings = self.account.observe(view, stamp)
+            if self.store and self.account.account_id:
+                self.store.save(self.account.account_id, readings)
+        if (screen == "home" and view.get("mode") == "adventure") or view.get("shifted"):
             self.device.profile = replace(self.device.profile, layout=layout_of(view))

@@ -24,7 +24,6 @@ from rogue_bot.adapters.vision.verification import (
 from rogue_bot.application.context import (
     DeviceContext,
     GameContext,
-    NavigationContext,
     apply_action,
 )
 from rogue_bot.application.fishing import recognize_fishing
@@ -93,7 +92,9 @@ class Run:
         if mode == "fishing":
             count = None
         self.game = game or GameContext()
-        self.game.connect(DeviceContext(phone.serial, phone.mode), self.game.account.account_id)
+        device = DeviceContext(phone.serial, phone.mode)
+        if self.game.device.identity != device.identity:
+            self.game.connect(device, self.game.account.account_id)
         self.previous = None
         self.series = create_activity(count, mode=mode, level=level, release_rare=release_rare)
         self.allow_codex = allow_codex
@@ -130,16 +131,14 @@ class Run:
 
     def reset_observation(self):
         """Discard incomplete detections without forgetting the last confirmed input."""
-        self.game.navigation = NavigationContext()
-        self.series.reset_observation()
+        self.game.reset_observation()
         self.codex_snap = None
         self.recorder.reset()
 
     def restore(self):
         for view, action in journal.actions(self.db):
-            self.apply(view, action)
-        self.game.navigation = NavigationContext()
-        self.series.reset_observation()
+            apply_action(self.series, view, action)
+        self.game.reset_observation()
         if isinstance(self.series, FishingActivity):
             state = self.series.context
             if state.exchange and state.exchange.used is None:
@@ -147,10 +146,11 @@ class Run:
         if self.series.phase == "done":
             raise RuntimeError(Message("finished"))
 
-    def apply(self, view, action):
+    def apply(self, view, action, *, observed=False):
         self.codex_snap = None
         self.last_action = self.clock()
-        self.game.observe(view)
+        if not observed:
+            self.game.observe(view)
         apply_action(self.series, view, action)
 
     @property
@@ -249,7 +249,7 @@ class Run:
         )
         journal.append(self.db, event)
         if action:
-            self.apply(view, action)
+            self.apply(view, action, observed=True)
 
     def stale(self, view, point):
         if self.series.mode == "fishing" and view["screen"] == "aim":
@@ -305,7 +305,7 @@ class Run:
 
     def process_observation(self, frame, view):
         screen = view["screen"]
-        self.game.navigation.observe(screen)
+        self.game.observe(view)
         if screen == "wait":
             self.game.navigation.uncertain_since = None
             self.record(view)

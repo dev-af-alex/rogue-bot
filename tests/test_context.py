@@ -5,9 +5,9 @@ from tests.support import make_session
 
 class ContextTest(unittest.TestCase):
     def test_activity_selection_separates_campaign_and_cast_state(self):
+        from rogue_bot.application.context import apply_action
         from rogue_bot.domain.fishing import FishingActivity
         from rogue_bot.domain.series import CampaignActivity, create_activity
-        from rogue_bot.application.context import apply_action
 
         campaign = create_activity(3)
         fishing = create_activity(3, mode="fishing", release_rare=True)
@@ -35,7 +35,8 @@ class ContextTest(unittest.TestCase):
         game.connect(DeviceContext("b", "grpc"), "first")
         self.assertEqual(game.device.profile.layout, STANDARD)
         self.assertIsNone(game.navigation.screen)
-        self.assertEqual(game.account.energy, 5)
+        self.assertIsNone(game.account.energy)
+        self.assertEqual(game.account.last_energy.value, 5)
         game.connect(DeviceContext("b", "grpc"), "second")
         self.assertIsNone(game.account.energy)
 
