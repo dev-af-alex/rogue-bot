@@ -12,10 +12,10 @@ class ScheduleTest(unittest.TestCase):
         self.game = GameContext(activity=create_activity(3))
         self.game.navigation.observe("home")
         self.patrol = Task.patrol(last_claim=0)
-        self.schedule = Scheduler([self.patrol])
+        self.schedule = Scheduler(self.game, [self.patrol])
 
     def reserve(self, now, **kwargs):
-        return self.schedule.reserve(self.game, now, input_pending=False, **kwargs)
+        return self.schedule.reserve(now, input_pending=False, **kwargs)
 
     def test_patrol_waits_for_two_hours_then_saturates_at_eight(self):
         self.assertIsNone(self.reserve(2 * HOUR - 1))
@@ -33,7 +33,7 @@ class ScheduleTest(unittest.TestCase):
         self.game.navigation.observe("notice")
         self.assertIsNone(self.reserve(8 * HOUR))
         self.game.navigation.observe("home")
-        self.assertIsNone(self.schedule.reserve(self.game, 8 * HOUR, input_pending=True))
+        self.assertIsNone(self.schedule.reserve(8 * HOUR, input_pending=True))
         self.assertIsNone(self.reserve(8 * HOUR, cancelled=True))
         self.assertEqual(self.reserve(8 * HOUR), self.patrol)
         self.schedule.cancel_before_input(self.patrol)
@@ -46,7 +46,7 @@ class ScheduleTest(unittest.TestCase):
             self.patrol,
         ]
         self.schedule = Scheduler(
-            tasks, budgets={("run", "energy"): 5, ("tickets", "energy"): 10}
+            self.game, tasks, budgets={("run", "energy"): 5, ("tickets", "energy"): 10}
         )
         task = self.reserve(3 * HOUR)
         self.assertEqual(task.name, "run")
@@ -55,7 +55,7 @@ class ScheduleTest(unittest.TestCase):
 
     def test_budget_is_debited_only_on_confirmation(self):
         action = Task("run", currency="energy", cost=5, interval=60)
-        self.schedule = Scheduler([action], budgets={("run", "energy"): 5})
+        self.schedule = Scheduler(self.game, [action], budgets={("run", "energy"): 5})
         self.assertIs(self.reserve(10), action)
         self.schedule.cancel_before_input(action)
         self.assertIs(self.reserve(20), action)
@@ -63,6 +63,15 @@ class ScheduleTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.schedule.confirm(action, 20)
         self.assertIsNone(self.reserve(100))
+
+    def test_reservation_cannot_follow_a_switch_to_another_account(self):
+        from rogue_bot.application.context import DeviceContext
+
+        self.assertIs(self.reserve(2 * HOUR), self.patrol)
+        self.schedule.cancel_before_input(self.patrol)
+        self.game.connect(DeviceContext(), "other")
+        self.game.navigation.observe("home")
+        self.assertIsNone(self.reserve(3 * HOUR))
 
     def test_fishing_cannot_be_interrupted(self):
         self.game.activity = create_activity(None, mode="fishing")

@@ -18,7 +18,7 @@ from rogue_bot.adapters.vision.screens import (
     treasure_miner,
 )
 from rogue_bot.domain.fishing import cast_delay, pull_ms
-from rogue_bot.domain.layout import HIGHER, layout_of
+from rogue_bot.domain.layout import HIGHER, RecognitionProfile, layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS
 
 
@@ -53,7 +53,7 @@ def verified_cast_delay(latest, view, elapsed):
     return cast_delay(view, fishing.detect(latest, "aiming"), elapsed)
 
 
-def stale(latest, view, point, series, snapshot, *, profile=None):
+def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()):
     screen = view["screen"]
     if series.mode == "fishing":
         current = fishing.detect(latest, series.phase)
@@ -104,8 +104,9 @@ def stale(latest, view, point, series, snapshot, *, profile=None):
     if screen == "anvil" and view.get("shifted"):
         return not vision.higher_anvil(latest)
     if screen == "shop":
-        options = {"profile": profile} if profile else {}
-        return local(latest, layout=layout_of(view), **options) != view
+        mismatch = local(latest, layout=layout_of(view), profile=profile) != view
+        if mismatch or view.get("shifted"):
+            return mismatch
     if screen == "skills" and view.get("settled"):
         # A third card can arrive after two matching animation frames.
         offer = local(latest, layout=layout_of(view))
@@ -115,7 +116,10 @@ def stale(latest, view, point, series, snapshot, *, profile=None):
             or offer.get("cards") != view["skills"]
         )
     if screen == "skills":
-        return vision.skill_dialog(latest, series.attempt.skills, layout_of(view)) != view
+        mismatch = vision.skill_dialog(latest, series.attempt.skills, layout_of(view)) != view
+        # The standard layout also has a calibrated pixel-change guard below.
+        if mismatch or view.get("shifted"):
+            return mismatch
     if screen == "path" and "shop_side" in view and "side" not in view:
         # Dice and arrows can still move while both route cards stay put.
         return shop_path(latest, prefer_shop=series.prefer_shop) != view

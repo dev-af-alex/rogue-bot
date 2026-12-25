@@ -37,14 +37,19 @@ class PatrolTask(Task):
 class Scheduler:
     """One explicitly supplied plan for one account. A reservation is not input permission."""
 
-    def __init__(self, tasks, *, budgets=None):
+    def __init__(self, game, tasks, *, budgets=None):
+        self.game = game
+        self.account = game.account
         self.tasks = sorted(tasks, key=lambda task: task.priority, reverse=True)
         if len({task.name for task in self.tasks}) != len(self.tasks):
             raise ValueError("Each scheduled task needs a distinct name")
         self.budgets = dict(budgets or {})
         self.pending = None
 
-    def reserve(self, game, now, *, input_pending, cancelled=False):
+    def reserve(self, now, *, input_pending, cancelled=False):
+        game = self.game
+        if game.account is not self.account:
+            return None
         if cancelled or input_pending or self.pending is not None:
             return None
         if game.navigation.screen != "home" or game.navigation.dialog is not None:
@@ -67,12 +72,12 @@ class Scheduler:
         return None
 
     def cancel_before_input(self, task):
-        if task is None or self.pending is not task:
+        if self.game.account is not self.account or task is None or self.pending is not task:
             raise ValueError("No matching reservation")
         self.pending = None
 
     def confirm(self, task, now):
-        if task is None or self.pending is not task:
+        if self.game.account is not self.account or task is None or self.pending is not task:
             raise ValueError("No matching reservation")
         if task.cost:
             self.budgets[task.name, task.currency] -= task.cost

@@ -51,6 +51,12 @@ class PanelTest(unittest.TestCase):
             ScrollableList("offers", "x", 0).advance(page("offers", "a"))[0], "unknown"
         )
 
+    def test_unknown_cards_do_not_prove_target_absent(self):
+        search = ScrollableList("events", "fish")
+        first = page("events", "quests", "hero", top=True)
+        self.assertEqual(search.advance(first)[0], "later")
+        self.assertEqual(search.advance(page("events", "hero", "", bottom=True))[0], "unknown")
+
     def test_fishing_requires_one_complete_visible_label(self):
         with patch.object(fishing, "entry_screen", return_value={"screen": "home"}):
             for labels, expected in [

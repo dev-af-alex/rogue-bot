@@ -85,7 +85,7 @@ class WorldTargetTest(unittest.TestCase):
             self.assertEqual(plan(view | change, series, set(), None), (None, None))
 
     def test_catalog_accepts_new_world_without_changing_shared_rules(self):
-        from rogue_bot.domain.worlds import WorldCatalog, WorldDefinition, CampaignTarget
+        from rogue_bot.domain.worlds import CampaignTarget, WorldCatalog, WorldDefinition
 
         catalog = WorldCatalog((WorldDefinition("new", chapters=130),))
         self.assertTrue(catalog.supports(CampaignTarget("new", "elite", 120)))

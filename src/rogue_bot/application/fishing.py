@@ -3,10 +3,10 @@
 from dataclasses import asdict
 
 from rogue_bot.adapters.vision import fishing
-from rogue_bot.domain.fishing import RESULTS, pull_ms
+from rogue_bot.domain.fishing import RESULTS, FishingActivity, pull_ms
 
 
-def recognize_fishing(activity, frame, *, age, previous_action, recorder):
+def recognize_fishing(activity: FishingActivity, frame, *, age, previous_action, recorder):
     state = activity.context
     if (
         previous_action

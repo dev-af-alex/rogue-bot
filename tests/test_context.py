@@ -39,6 +39,7 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(game.account.last_energy.value, 5)
         game.connect(DeviceContext("b", "grpc"), "second")
         self.assertIsNone(game.account.energy)
+        self.assertIsNone(game.account.last_energy)
 
     def test_standard_offer_moving_up_cancels_the_tap(self):
         from unittest.mock import patch
@@ -55,6 +56,20 @@ class ContextTest(unittest.TestCase):
             patch("rogue_bot.adapters.vision.verification.preview"),
             patch("rogue_bot.adapters.vision.verification.button_changed", return_value=False),
             patch("rogue_bot.adapters.vision.verification.changed", return_value=False),
+        ):
+            self.assertTrue(stale(None, offer, (156, 305), Series(1), None))
+
+    def test_standard_offer_also_requires_unchanged_button_pixels(self):
+        from unittest.mock import patch
+
+        from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.domain.series import Series
+
+        offer = {"screen": "skills", "skills": ["A", "B", "C"], "reroll": False}
+        with (
+            patch("rogue_bot.adapters.vision.screens.skill_dialog", return_value=offer),
+            patch("rogue_bot.adapters.vision.verification.preview"),
+            patch("rogue_bot.adapters.vision.verification.button_changed", return_value=True),
         ):
             self.assertTrue(stale(None, offer, (156, 305), Series(1), None))
 

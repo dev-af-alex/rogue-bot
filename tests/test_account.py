@@ -48,6 +48,7 @@ class AccountTest(unittest.TestCase):
 
     def test_shared_launch_uses_only_explicit_account_alias(self):
         import os
+
         from rogue_bot.application.controller import create_run
         from rogue_bot.bootstrap.config import Options
 
