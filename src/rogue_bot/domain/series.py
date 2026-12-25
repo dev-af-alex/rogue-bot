@@ -14,7 +14,8 @@ class RunContext:
     map_name: str | None = None
     skills: set[str] = field(default_factory=set)
     tokens: int | None = None
-    chapter: str | None = None
+    chapter: int | None = None
+    world_id: str | None = None
     speed: int | None = None
     encounter: EncounterContext = field(default_factory=EncounterContext)
 

@@ -34,7 +34,7 @@ from rogue_bot.domain import decisions
 from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import Exchange, FishingActivity
 from rogue_bot.domain.layout import layout_of
-from rogue_bot.domain.modes import MODES, SCROLL
+from rogue_bot.domain.modes import SCROLL
 from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.series import FINISH, create_activity
 
@@ -324,12 +324,6 @@ class Run:
                 raise RuntimeError(Message("exchange_balance"))
             if screen == "lake":
                 raise RuntimeError(Message("fishing_cost"))
-            if (
-                screen == "challenge"
-                and view.get("energy") is not None
-                and view["energy"] < MODES["elite"].energy
-            ):
-                raise RuntimeError(Message("elite_energy"))
             if (
                 screen == "elite"
                 and self.series.phase != "playing"

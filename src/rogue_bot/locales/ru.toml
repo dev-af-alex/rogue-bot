@@ -404,7 +404,6 @@ entry_screen = "Открой Adventure или Star Challenge в английск
 resume_run = "Открой прерванный забег в игре."
 resume_menu = "Открой меню после завершённого забега."
 join_run = "Открой уже начатый забег или выбери запуск из меню."
-elite_energy = "Для Elite нужно 15 энергии. Старт отменён."
 elite_cost = "Не удалось подтвердить стоимость и множитель Elite."
 uncertain = "Нет уверенного решения за {seconds} с: {reason}"
 chapter_unavailable = "Глава {level} недоступна в Star Challenge"

@@ -7,7 +7,7 @@ See the [README](README.md) for behavior, the [architecture guide](docs/architec
 | Task | Start in [src/rogue_bot](src/rogue_bot) | Check in tests/ |
 |---|---|---|
 | Actions, skills, events | `domain/decisions.py`, `domain/strategy.py`, `domain/events.py`, `application/skills.py` | `test_bot.py`, `test_local.py` |
-| Adventure, Elite, transitions, resume | `domain/modes.py`, `domain/worlds.py`, `domain/series.py`, `application/session.py` | `test_modes.py`, `test_join.py`, `test_activity_launch.py` |
+| Adventure, Elite, transitions, resume | `domain/modes.py`, `domain/observations.py`, `domain/worlds.py`, `domain/series.py`, `application/session.py` | `test_modes.py`, `test_join.py`, `test_activity_launch.py` |
 | Home screen, navigation, overlays | `domain/home.py`, `domain/navigation.py`, `adapters/vision/entry.py` | `test_home.py`, `test_modes.py`, `test_autonomy.py` |
 | Game layout, attempt and event state | `domain/layout.py`, `domain/series.py`, `domain/encounters.py`, `application/context.py`, `application/session.py` | `test_context.py`, `test_local.py`, `test_autonomy.py` |
 | Player observations, task selection | `domain/player.py`, `application/context.py`, `application/scheduler.py` | `test_player.py`, `test_scheduler.py` |

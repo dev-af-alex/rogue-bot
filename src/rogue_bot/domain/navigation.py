@@ -4,8 +4,9 @@ from dataclasses import dataclass
 
 from rogue_bot.domain.home import CampaignPanel, NavigationBar
 from rogue_bot.domain.modes import MODES, SCROLL
+from rogue_bot.domain.observations import CampaignObservation
 from rogue_bot.domain.series import CampaignActivity
-from rogue_bot.domain.worlds import WORLDS
+from rogue_bot.domain.worlds import WORLDS, CampaignTarget
 
 
 class OverlayHandler:
@@ -51,50 +52,51 @@ class Navigator:
             return OverlayHandler.close_notice(view)
         finished = next_home == "done"
         target = series.target
-        if not WORLDS.supports(target):
+        observed = CampaignObservation.from_view(view)
+        if observed is None or not WORLDS.supports(target):
+            return None, None
+        if screen == "home" and finished:
+            return "done", None
+        actual = CampaignTarget(observed.world_id, target.mode, observed.chapter)
+        if not WORLDS.supports(actual):
             return None, None
         if screen == "home":
-            if finished:
-                return "done", None
-            current = view.get("mode")
-            if current not in ("adventure", "elite"):
+            if observed.mode not in ("adventure", "elite"):
                 return None, None
-            if current != series.mode:
+            if observed.mode != series.mode:
                 return "toggle", CampaignPanel.TOGGLE
-            if current == "elite":
+            if observed.mode == "elite":
                 return "challenge", NavigationBar().challenge
-            cost = MODES["adventure"].energy
-            balance = view.get("energy")
-            if not target.matches(view) or view.get("cost", cost) != cost:
-                return None, None
-            if balance is not None and (type(balance) is not int or balance < cost):
+            # The live detector requires X5. Legacy journal views omit the price.
+            if not target.matches(observed) or observed.cost not in (
+                None,
+                MODES["adventure"].energy,
+            ):
                 return None, None
             return "home", CampaignPanel.START
         if screen == "challenge":
             if finished or series.mode != "elite":
                 return "back", (32, 662)
-            if view.get("move") in SCROLL:
-                return view["move"], None
-            if (
-                target.matches(view)
-                and view.get("ready_y")
-                and (view.get("energy") or 0) >= MODES["elite"].energy
-            ):
-                return "ready", (159, view["ready_y"])
+            if observed.move in SCROLL:
+                return observed.move, None
+            if target.matches(observed) and observed.ready_y:
+                return "ready", (159, observed.ready_y)
             return None, None
         if screen == "elite":
             if (
                 not series.selected
                 or finished
                 or series.mode != "elite"
-                or view.get("mode", series.mode) != series.mode
+                or observed.mode != series.mode
                 or (
-                    series.world_id and view.get("world_id", series.world_id) != series.world_id
+                    series.world_id
+                    and observed.world_id
+                    and observed.world_id != series.world_id
                 )
             ):
                 return "cancel", (159, 549)
-            if view.get("cost") in (5, 10):
+            if observed.cost in (5, 10):
                 return "increase", (224, 474)
-            if view.get("cost") == MODES["elite"].energy:
+            if observed.cost == MODES["elite"].energy:
                 return "home", (159, 424)
         return None, None

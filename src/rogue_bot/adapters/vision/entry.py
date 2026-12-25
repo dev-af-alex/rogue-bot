@@ -1,6 +1,7 @@
 """Navigation before the first roll. Never accept a model-suggested Elite start."""
 
 import re
+import subprocess
 from itertools import groupby
 
 import numpy as np
@@ -11,6 +12,14 @@ from rogue_bot.domain.layout import STANDARD, layout_of
 
 
 def energy_balance(frame, layout=STANDARD):
+    try:
+        return _read_energy(frame, layout)
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+        # Only the optional counter can fail here. Price and mode checks are separate.
+        return None
+
+
+def _read_energy(frame, layout):
     rect = layout.header(138, 49, 187, 69)
     label = read(frame, rect)
     # Compression can turn the capacity "44" into "b4". Keep the

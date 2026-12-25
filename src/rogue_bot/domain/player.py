@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 
-from rogue_bot.domain.worlds import chapter_key
+from rogue_bot.domain.observations import CampaignObservation
 
 
 @dataclass(frozen=True)
@@ -23,16 +23,14 @@ class PlayerContext:
         self.energy = None
         self.active_world = None
 
-    def observe(self, view, observed_at):
-        screen = view.get("screen")
-        if screen == "home" and view.get("mode") == "adventure":
-            world, number = chapter_key(view)
-            self.active_world = world
-            if world and number:
-                self.chapters[world] = number
-        elif screen != "challenge":
+    def observe(self, entry: CampaignObservation | None, observed_at: float):
+        if entry is None:
+            self.invalidate()
             return
-        energy = view.get("energy")
-        self.energy = energy if type(energy) is int and energy >= 0 else None
+        if entry.screen == "home" and entry.mode == "adventure":
+            self.active_world = entry.world_id
+            if entry.world_id and entry.chapter:
+                self.chapters[entry.world_id] = entry.chapter
+        self.energy = entry.energy
         if self.energy is not None:
-            self.last_energy = ObservedValue(self.energy, observed_at, screen)
+            self.last_energy = ObservedValue(self.energy, observed_at, entry.screen)

@@ -1,6 +1,5 @@
 """World identifiers are distinct from map names and local chapter numbers."""
 
-import re
 from dataclasses import dataclass
 
 
@@ -10,26 +9,12 @@ class CampaignTarget:
     mode: str
     chapter: int | None
 
-    def matches(self, view):
-        # Elite lists omit world numbers. Explicit targets require positive evidence.
-        world, chapter = chapter_key(view)
+    def matches(self, observed):
         return (
-            (self.world_id is None or world == self.world_id)
-            and (self.chapter is None or chapter == self.chapter)
-            and view.get("mode", self.mode) == self.mode
+            (self.world_id is None or observed.world_id == self.world_id)
+            and (self.chapter is None or observed.chapter == self.chapter)
+            and observed.mode == self.mode
         )
-
-
-def chapter_key(view):
-    label = re.match(r"^(?:(\d+)\s*-\s*)?(\d+)[.)]", view.get("chapter") or "")
-    world = view.get("world_id")
-    number = view.get("level")
-    if label:
-        prefix, raw = label.groups()
-        if (world and prefix and world != prefix) or (number and number != int(raw)):
-            return None, None
-        return world or prefix, int(raw)
-    return world, number
 
 
 @dataclass(frozen=True)

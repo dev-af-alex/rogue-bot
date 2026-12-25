@@ -20,6 +20,7 @@ from rogue_bot.adapters.vision.screens import (
 from rogue_bot.domain.fishing import cast_delay, pull_ms
 from rogue_bot.domain.layout import HIGHER, RecognitionProfile, layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS
+from rogue_bot.domain.observations import CampaignObservation
 
 
 def preview(frame):
@@ -67,7 +68,11 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
             )
         return current != {key: value for key, value in view.items() if key != "exchange"}
     if screen in ENTRY_SCREENS:
-        return entry_screen(latest, series.level) != view
+        current = entry_screen(latest, series.level)
+        if screen == "notice":
+            return current != view
+        expected = CampaignObservation.from_view(view)
+        return not expected or not current or CampaignObservation.from_view(current) != expected
     if screen == "speed":
         return vision.speed_control(latest) != view
     if screen in {"victory", "defeat"} and view.get("shifted"):

@@ -66,6 +66,54 @@ class AdventureEntryTest(unittest.TestCase):
 
 
 class WorldTargetTest(unittest.TestCase):
+    def test_default_route_rejects_unsupported_world(self):
+        for title in ("3-82. Portal XX", "99-82. Future XX", "3-82 Portal XX"):
+            view = dict(screen="home", mode="adventure", chapter=title)
+            self.assertEqual(plan(view, Series(1), set(), None), (None, None))
+        for view in [
+            dict(screen="challenge", level=82, ready_y=421, world_id="3", energy=20),
+            dict(screen="elite", cost=15, world_id="3"),
+        ]:
+            series = Series(1, mode="elite", selected=True)
+            self.assertNotIn(plan(view, series, set(), None)[0], {"home", "ready"})
+
+    def test_balance_is_optional_even_during_verification(self):
+        from rogue_bot.adapters.vision import verification
+
+        for mode, view, expected in [
+            ("adventure", dict(screen="home", mode="adventure", chapter="2-1. A"), "home"),
+            ("elite", dict(screen="challenge", level=82, ready_y=421), "ready"),
+        ]:
+            series = Series(1, mode=mode)
+            for balance in [None, 0, 4, "?", 200]:
+                reading = dict(view, energy=balance)
+                self.assertEqual(plan(reading, series, set(), None)[0], expected)
+                with patch.object(verification, "entry_screen", return_value=view):
+                    self.assertFalse(verification.stale(None, reading, None, series, None))
+                with patch.object(
+                    verification, "entry_screen", return_value=dict(view, cost=99)
+                ):
+                    self.assertTrue(verification.stale(None, reading, None, series, None))
+
+    def test_ocr_failure_is_local_to_the_balance(self):
+        with patch("rogue_bot.adapters.vision.entry.read", side_effect=RuntimeError("OCR")):
+            self.assertIsNone(energy_balance(None))
+
+    def test_chapter_number_belongs_to_the_attempt_in_both_modes(self):
+        from rogue_bot.application.context import apply_action
+
+        campaign = Series(1)
+        apply_action(campaign, dict(screen="home", chapter="2-100. Atlantis XXV"), "home")
+        self.assertEqual(campaign.attempt.chapter, 100)
+        self.assertEqual(campaign.attempt.world_id, "2")
+        elite = Series(1, mode="elite")
+        apply_action(elite, dict(screen="challenge", level=82), "ready")
+        apply_action(elite, dict(screen="elite", cost=5), "increase")
+        apply_action(elite, dict(screen="elite", cost=15), "home")
+        self.assertEqual(elite.attempt.chapter, 82)
+        apply_action(elite, dict(screen="victory"), "victory")
+        self.assertIsNone(elite.attempt.chapter)
+
     def test_same_chapter_in_another_world_cannot_start(self):
         from rogue_bot.domain.worlds import CampaignTarget
 
@@ -79,7 +127,6 @@ class WorldTargetTest(unittest.TestCase):
             dict(chapter="1-82. Atlantis VII"),
             dict(chapter="82. Atlantis VII"),
             dict(cost=15),
-            dict(energy=4),
             dict(mode="unknown"),
         ):
             self.assertEqual(plan(view | change, series, set(), None), (None, None))
@@ -137,9 +184,6 @@ class EliteFlowTest(unittest.TestCase):
             self.act({"screen": "challenge", "level": 83, "energy": 100, "ready_y": 421})[0]
         )
         self.assertIsNone(self.act({"screen": "home"})[0])
-        self.assertIsNone(
-            self.act({"screen": "challenge", "level": 82, "energy": 14, "ready_y": 421})[0]
-        )
         self.assertFalse(self.series.selected)
 
     def test_adventure_can_switch_back(self):

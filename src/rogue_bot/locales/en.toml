@@ -402,7 +402,6 @@ entry_screen = "Open Adventure or Star Challenge in the English version of the g
 resume_run = "Reopen the interrupted run in the game."
 resume_menu = "Open the game menu after the completed run."
 join_run = "Open a run in progress or choose to start from the menu."
-elite_energy = "Elite requires 15 energy. Start canceled."
 elite_cost = "Could not verify the Elite cost and multiplier."
 uncertain = "No confident decision for {seconds} s: {reason}"
 chapter_unavailable = "Chapter {level} is unavailable in Star Challenge."

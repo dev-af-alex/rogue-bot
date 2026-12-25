@@ -22,7 +22,7 @@ uv run --locked rogue-panel
 
 The [dashboard](http://127.0.0.1:8765) opens in your browser. Use the language selector in the header to switch between English and Russian. Select a mode and click **Start series**. For Adventure and Elite, choose the number of runs and review the total energy cost first. The bot waits until then to send input to the phone.
 
-- **Elite** defaults to chapter 82. The bot toggles Elite to the right of START, opens Star Challenge, finds the requested chapter and taps READY on its card. It raises the multiplier to 3× Reward or checks the saved maximum. It verifies the ×15 price and that the + button is disabled. If verification fails or energy is below 15, the run cannot start. After launch it taps Continue in Level Modifiers. It reselects the same chapter before each attempt. Three starts cost 45 energy.
+- **Elite** defaults to chapter 82. The bot toggles Elite to the right of START, opens Star Challenge, finds the requested chapter and taps READY on its card. It raises the multiplier to 3× Reward or checks the saved maximum. It verifies the ×15 price and that the + button is disabled. If price or multiplier verification fails, the run cannot start. In both campaign modes, the remaining energy reading is informational. After launch it taps Continue in Level Modifiers. It reselects the same chapter before each attempt. Three starts cost 45 energy.
 - **Adventure** costs 5 energy per start. The bot plays the current chapter. If the game advances after a win, the next run uses the new chapter.
 - **Fishing Journey** uses one bait per cast during the weekly event. It continues until the bait runs out. See [Fishing Journey](#fishing-journey).
 

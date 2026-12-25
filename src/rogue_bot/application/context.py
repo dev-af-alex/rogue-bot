@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.layout import RecognitionProfile, layout_of
+from rogue_bot.domain.observations import CampaignObservation
 from rogue_bot.domain.player import PlayerContext
 from rogue_bot.domain.series import CampaignActivity
 
@@ -16,8 +17,11 @@ def apply_action(series, view, action):
         series.apply(action, view.get("map_name"), view=view)
         return
     series.apply(action, view.get("map_name"))
-    if action in {"ready", "home"} and view.get("chapter"):
-        series.attempt.chapter = view["chapter"]
+    if action in {"ready", "home"}:
+        entry = CampaignObservation.from_view(view)
+        if entry and entry.chapter is not None:
+            series.attempt.chapter = entry.chapter
+            series.attempt.world_id = entry.world_id
     if view.get("screen") == "speed":
         series.attempt.speed = view.get("multiplier")
     if view.get("screen") == "path" or "tokens" in view:
@@ -90,6 +94,6 @@ class GameContext:
         self.navigation.observe(screen)
         if screen in {"home", "challenge"}:
             stamp = time.time() if observed_at is None else observed_at
-            self.player.observe(view, stamp)
+            self.player.observe(CampaignObservation.from_view(view), stamp)
         if (screen == "home" and view.get("mode") == "adventure") or view.get("shifted"):
             self.device.profile = replace(self.device.profile, layout=layout_of(view))
