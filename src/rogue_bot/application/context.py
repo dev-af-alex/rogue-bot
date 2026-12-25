@@ -1,10 +1,10 @@
 """State shared across observations and transitions in one game session."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.decisions import settled_offer
-from rogue_bot.domain.layout import STANDARD, Layout, layout_of
+from rogue_bot.domain.layout import STANDARD, Layout, RecognitionProfile, layout_of
 from rogue_bot.domain.strategy import vendor_side
 
 
@@ -26,7 +26,7 @@ class DeviceContext:
     serial: str = ""
     capture: str = ""
     size: tuple[int, int] = (1272, 2772)
-    layout: Layout = STANDARD
+    profile: RecognitionProfile = RecognitionProfile()
 
     @property
     def identity(self):
@@ -78,7 +78,7 @@ class GameContext:
         if adventure or screen == "challenge":
             self.account.energy = view.get("energy")
         if adventure or view.get("shifted"):
-            self.device.layout = layout_of(view)
+            self.device.profile = replace(self.device.profile, layout=layout_of(view))
 
 
 @dataclass

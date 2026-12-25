@@ -23,6 +23,18 @@ class Layout:
     def token_box(self):
         return self.header(24, 71, 69, 92)
 
+    @property
+    def shop_rows(self):
+        return tuple(y - self.shop for y in (307, 397, 487))
+
+    def shop_point(self, index):
+        # Preserve the measured tap centres within the three price buttons.
+        return 270, self.shop_rows[index] + 48 - index
+
+    @property
+    def reroll_box(self):
+        return 113, 588 - self.skills, 206, 614 - self.skills
+
     def skill_rows(self, *, raised=False):
         first = (241 if raised else 266) - self.skills
         return tuple(first + 83 * index for index in range(4 if raised else 3))
@@ -37,6 +49,13 @@ class Layout:
 
 STANDARD = Layout()
 HIGHER = Layout(top=35, center=18, shop=16, skills=14)
+
+
+@dataclass(frozen=True)
+class RecognitionProfile:
+    layout: Layout = STANDARD
+    shop_label_threshold: int = 170
+    shop_button_bgr: tuple[int, int, int] = (50, 145, 205)
 
 
 def layout_of(view):

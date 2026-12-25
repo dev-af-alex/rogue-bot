@@ -130,7 +130,7 @@ def target(view, action, skills):
         return (103 if action == "left" else 215, 553)
     index = [skills.canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":
-        return 270, 355 - layout.shop + 89 * index
+        return layout.shop_point(index)
     raised = len(view["skills"]) == 4 or (len(view["skills"]) == 3 and view.get("settled"))
     return layout.skill_point(index, raised=raised)
 

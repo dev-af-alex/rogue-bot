@@ -253,7 +253,7 @@ class Run:
             view = local(
                 frame,
                 prefer_shop=self.series.prefer_shop,
-                layout=self.game.device.layout,
+                profile=self.game.device.profile,
                 retry_owned=self.series.attempt.skills
                 if self.event.retry_reason == "dealing"
                 else None,
@@ -337,7 +337,14 @@ class Run:
                 return True
             self.cast_at = current.timestamp + delay
             return False
-        return verification.stale(self.phone.frame(), view, point, self.series, self.snap)
+        return verification.stale(
+            self.phone.frame(),
+            view,
+            point,
+            self.series,
+            self.snap,
+            profile=self.game.device.profile,
+        )
 
     def begin_observation(self, frame=None):
         self.wait_point = None

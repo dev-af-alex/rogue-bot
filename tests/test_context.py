@@ -11,13 +11,31 @@ class ContextTest(unittest.TestCase):
         game = GameContext()
         game.connect(DeviceContext("a", "adb"), "first")
         game.observe(dict(screen="home", mode="adventure", energy=5, shifted=True))
-        self.assertEqual(game.device.layout, HIGHER)
+        self.assertEqual(game.device.profile.layout, HIGHER)
         game.connect(DeviceContext("b", "grpc"), "first")
-        self.assertEqual(game.device.layout, STANDARD)
+        self.assertEqual(game.device.profile.layout, STANDARD)
         self.assertIsNone(game.navigation.screen)
         self.assertEqual(game.account.energy, 5)
         game.connect(DeviceContext("b", "grpc"), "second")
         self.assertIsNone(game.account.energy)
+
+    def test_standard_offer_moving_up_cancels_the_tap(self):
+        from unittest.mock import patch
+
+        from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.domain.series import Series
+
+        offer = {"screen": "skills", "skills": ["A", "B", "C"], "reroll": False}
+        with (
+            patch(
+                "rogue_bot.adapters.vision.screens.skill_dialog",
+                return_value=dict(offer, shifted=True),
+            ),
+            patch("rogue_bot.adapters.vision.verification.preview"),
+            patch("rogue_bot.adapters.vision.verification.button_changed", return_value=False),
+            patch("rogue_bot.adapters.vision.verification.changed", return_value=False),
+        ):
+            self.assertTrue(stale(None, offer, (156, 305), Series(1), None))
 
     def test_partial_cards_must_stabilize_in_the_same_layout(self):
         from rogue_bot.application.context import EventContext
@@ -82,10 +100,10 @@ class ContextTest(unittest.TestCase):
         run.apply({"screen": "shop", "balance_label": "123"}, "exit")
         self.assertEqual(run.series.attempt.tokens, 123)
         run.apply({"screen": "victory"}, "victory")
-        self.assertEqual(run.game.device.layout, HIGHER)
+        self.assertEqual(run.game.device.profile.layout, HIGHER)
         self.assertEqual(run.game.account.energy, 55)
         run.apply({"screen": "home", "mode": "adventure"}, "home")
-        self.assertEqual(run.game.device.layout, STANDARD)
+        self.assertEqual(run.game.device.profile.layout, STANDARD)
         self.assertIsNone(run.game.account.energy)
 
     def test_event_reset_preserves_attempt_until_result(self):

@@ -10,13 +10,14 @@ from rogue_bot.adapters.vision.ocr import crop, read
 from rogue_bot.application.miner import choose_tile
 from rogue_bot.application.skills import canonical
 from rogue_bot.domain.events import CARD_EVENTS, card_choice
-from rogue_bot.domain.layout import HIGHER, STANDARD
+from rogue_bot.domain.layout import HIGHER, STANDARD, RecognitionProfile
 
 
-def enabled(frame, x, y):
+def enabled(frame, x, y, profile=RecognitionProfile()):
     # Shop price buttons are yellow when affordable, grey when disabled.
     blue, green, red = frame[y * 4, x * 4]
-    return blue < 50 and green > 145 and red > 205
+    b, g, r = profile.shop_button_bgr
+    return blue < b and green > g and red > r
 
 
 def silver_icon(frame, box):
@@ -42,16 +43,18 @@ def silver_shop_layout(frame, offset=0):
     return False
 
 
-def shop(frame, layout=STANDARD):
+def shop(frame, layout=STANDARD, profile=RecognitionProfile()):
     offset = layout.shop
     names = []
-    for y in (307, 397, 487):
-        y -= offset
+    for y in layout.shop_rows:
         # A wider price label moves the coin across the original yellow probe.
-        if not (enabled(frame, 250, y + 45) or (offset and enabled(frame, 250, y + 41))):
+        if not (
+            enabled(frame, 250, y + 45, profile)
+            or (offset and enabled(frame, 250, y + 41, profile))
+        ):
             names.append("")
             continue
-        label = read(frame, (85, y, 290, y + 21), 170)
+        label = read(frame, (85, y, 290, y + 21), profile.shop_label_threshold)
         name = canonical(label)
         if not name:
             short = read(frame, (85, y, 242, y + 18), 185, green=True)
@@ -63,7 +66,7 @@ def shop(frame, layout=STANDARD):
             return None
         names.append(name)
     stat = ""
-    if enabled(frame, 156, 280 - offset):
+    if enabled(frame, 156, 280 - offset, profile):
         label = read(frame, (143, 246 - offset, 213, 268 - offset))
         stat = next((key for key in ("HP", "ATK", "DEF") if key in label), None)
         if not stat:
@@ -449,7 +452,7 @@ def skill_offer(frame, header, retry_owned=None, *, layout=STANDARD, raised=Fals
     if all(names):
         if raised:
             return layout.mark(dict(waiting, cards=names))
-        reroll = read(frame, (113, 588 - layout.skills, 206, 614 - layout.skills))
+        reroll = read(frame, layout.reroll_box)
         return layout.mark(
             {
                 "screen": "skills",
@@ -741,7 +744,10 @@ def quick_dialog(frame, retry_owned, layout=STANDARD):
     return None
 
 
-def local(frame, *, prefer_shop=False, retry_owned=None, layout=STANDARD):
+def local(
+    frame, *, prefer_shop=False, retry_owned=None, layout=None, profile=RecognitionProfile()
+):
+    layout = layout or profile.layout
     revive = revive_offer(frame)
     if revive:
         return revive
@@ -759,7 +765,7 @@ def local(frame, *, prefer_shop=False, retry_owned=None, layout=STANDARD):
     for candidate in layout.candidates():
         offset = candidate.shop
         if silver_shop_layout(frame, offset):
-            return shop(frame, candidate) or shop(resample(frame), candidate)
+            return shop(frame, candidate, profile) or shop(resample(frame), candidate, profile)
     dialog = quick_dialog(frame, retry_owned, layout)
     if dialog:
         return dialog
@@ -786,7 +792,7 @@ def local(frame, *, prefer_shop=False, retry_owned=None, layout=STANDARD):
     if frame[-500::20, ::20].mean() < 12 and frame[0:500:20, ::20].mean() < 12:
         # Lucky Treasure dims the whole board behind the claim dialog.
         return claim_reward(frame) or {"screen": "wait"}
-    return board_screen(frame, prefer_shop, retry_owned, crown, layout)
+    return board_screen(frame, prefer_shop, retry_owned, crown, layout, profile)
 
 
 def higher_anvil(frame):
@@ -796,7 +802,9 @@ def higher_anvil(frame):
     )
 
 
-def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
+def board_screen(
+    frame, prefer_shop, retry_owned, crown, layout=STANDARD, profile=RecognitionProfile()
+):
     dice = dice_state(frame)
     if dice and (
         "30" in read(frame, (0, 378, 46, 403))
@@ -826,7 +834,7 @@ def board_screen(frame, prefer_shop, retry_owned, crown, layout=STANDARD):
         if battle := dice_dialog(frame, candidate):
             return battle
     if read(frame, (80, 88, 235, 146), 0) == "SHOP":
-        return shop(frame) or shop(resample(frame))
+        return shop(frame, profile=profile) or shop(resample(frame), profile=profile)
 
     if "Anvil" in read(frame, (40, 56, 279, 90)) and read(frame, (49, 611, 149, 652)) == "Take":
         return {"screen": "anvil"}

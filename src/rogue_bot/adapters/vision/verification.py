@@ -53,7 +53,7 @@ def verified_cast_delay(latest, view, elapsed):
     return cast_delay(view, fishing.detect(latest, "aiming"), elapsed)
 
 
-def stale(latest, view, point, series, snapshot):
+def stale(latest, view, point, series, snapshot, *, profile=None):
     screen = view["screen"]
     if series.mode == "fishing":
         current = fishing.detect(latest, series.phase)
@@ -103,8 +103,9 @@ def stale(latest, view, point, series, snapshot):
         return not power_next(latest)
     if screen == "anvil" and view.get("shifted"):
         return not vision.higher_anvil(latest)
-    if screen == "shop" and view.get("shifted"):
-        return local(latest, layout=HIGHER) != view
+    if screen == "shop":
+        options = {"profile": profile} if profile else {}
+        return local(latest, layout=layout_of(view), **options) != view
     if screen == "skills" and view.get("settled"):
         # A third card can arrive after two matching animation frames.
         offer = local(latest, layout=layout_of(view))
@@ -113,8 +114,8 @@ def stale(latest, view, point, series, snapshot):
             or layout_of(offer) != layout_of(view)
             or offer.get("cards") != view["skills"]
         )
-    if screen == "skills" and view.get("shifted"):
-        return vision.skill_dialog(latest, series.attempt.skills, HIGHER) != view
+    if screen == "skills":
+        return vision.skill_dialog(latest, series.attempt.skills, layout_of(view)) != view
     if screen == "path" and "shop_side" in view and "side" not in view:
         # Dice and arrows can still move while both route cards stay put.
         return shop_path(latest, prefer_shop=series.prefer_shop) != view
