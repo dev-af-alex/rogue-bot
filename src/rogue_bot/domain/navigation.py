@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from rogue_bot.domain.home import CampaignPanel, NavigationBar
 from rogue_bot.domain.modes import MODES, SCROLL
-from rogue_bot.domain.series import Series
+from rogue_bot.domain.series import CampaignActivity
 from rogue_bot.domain.worlds import WORLDS
 
 
@@ -39,7 +39,7 @@ class OverlayHandler:
 
 @dataclass(frozen=True)
 class Navigator:
-    series: Series
+    series: CampaignActivity
 
     def next_step(self, view):
         series = self.series

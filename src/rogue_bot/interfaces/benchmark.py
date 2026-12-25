@@ -5,6 +5,7 @@ import json
 import statistics
 import subprocess
 import time
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from rogue_bot.adapters.vision.screens import local
 from rogue_bot.application.context import apply_action
 from rogue_bot.application.replay import frame_path
 from rogue_bot.application.session import plan
-from rogue_bot.domain.series import Series
+from rogue_bot.domain.series import create_activity
 
 
 def samples(folder, selected):
@@ -30,21 +31,22 @@ def samples(folder, selected):
         limit = db.execute(
             "SELECT requested FROM launches ORDER BY ts DESC LIMIT 1"
         ).fetchone()[0]
-    series = Series(limit, mode=mode, level=level)
+    series = create_activity(limit, mode=mode, level=level)
     for index, frame, raw, action, screen, phase in rows:
         if action == "join":
             series.apply(action)
             continue
         image = frame_path(folder, frame)
         if screen and (not selected or index in selected):
-            attempt = replace(series.attempt, skills=series.attempt.skills.copy())
+            snapshot = deepcopy(series)
+            snapshot.phase = phase
             yield (
                 index,
                 image,
                 screen,
                 action,
-                attempt.skills,
-                replace(series, phase=phase, attempt=attempt),
+                snapshot.owned_skills,
+                snapshot,
             )
         if action:
             view = json.loads(raw)

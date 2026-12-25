@@ -4,6 +4,26 @@ from tests.support import make_session
 
 
 class ContextTest(unittest.TestCase):
+    def test_activity_selection_separates_campaign_and_cast_state(self):
+        from rogue_bot.domain.fishing import FishingActivity
+        from rogue_bot.domain.series import CampaignActivity, create_activity
+        from rogue_bot.application.context import apply_action
+
+        campaign = create_activity(3)
+        fishing = create_activity(3, mode="fishing", release_rare=True)
+        self.assertIsInstance(campaign, CampaignActivity)
+        self.assertIsInstance(fishing, FishingActivity)
+        self.assertFalse(hasattr(campaign, "checked_lakes"))
+        self.assertFalse(hasattr(fishing, "attempt"))
+        self.assertIsNone(fishing.limit)
+        apply_action(fishing, {"map_name": "A"}, "next_lake")
+        apply_action(fishing, {"cost": 1}, "aim")
+        apply_action(fishing, {}, "cast")
+        self.assertEqual(fishing.context.checked_lakes, {"A"})
+        self.assertEqual(fishing.context.bait_cost, 1)
+        self.assertIsNotNone(fishing.context.exchange)
+        self.assertEqual((campaign.completed, campaign.phase), (0, "initial"))
+
     def test_device_and_account_have_independent_lifetimes(self):
         from rogue_bot.application.context import DeviceContext, GameContext
         from rogue_bot.domain.layout import HIGHER, STANDARD

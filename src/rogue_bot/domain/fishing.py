@@ -162,17 +162,17 @@ def plan(view, series):
                 return "claim_task", (253, 292)
             return "close_tasks", (159, 622)
         if screen == "fishing_pass":
-            if series.rewards.pressed == "claim_pass":
+            if series.context.rewards.pressed == "claim_pass":
                 return "close_pass", (32, 662)
             return "claim_pass", (267, 663)
         if screen == "fishing_packs":
-            if view["available"] and series.rewards.pressed != "claim_ad_pack":
+            if view["available"] and series.context.rewards.pressed != "claim_ad_pack":
                 return "claim_ad_pack", (246, 286)
             return "close_packs", (159, 613)
         if screen == "bait_reward":
-            if series.rewards.pressed == "claim_task":
+            if series.context.rewards.pressed == "claim_task":
                 return "claim_task_reward", (159, 490)
-            if series.rewards.pressed in {"claim_pass", "claim_ad_pack"}:
+            if series.context.rewards.pressed in {"claim_pass", "claim_ad_pack"}:
                 return "claim_event_reward", (159, 490)
         if "exchange" in view:
             exchange = Exchange(**view["exchange"])
@@ -192,8 +192,8 @@ def plan(view, series):
         if screen == "fishing_event":
             if view.get("bait") is None:
                 return None, None
-            if view["bait"] == 0 or series.rewards.checked:
-                return series.rewards.next_menu(view)
+            if view["bait"] == 0 or series.context.rewards.checked:
+                return series.context.rewards.next_menu(view)
             if view.get("bait"):
                 return "open_lake", (159, 542)
         if series.phase == "initial" and screen == "fishing_icon":
@@ -208,7 +208,7 @@ def plan(view, series):
                 view.get("forward")
                 and view.get("total_kg", 0) >= 60
                 and view.get("map_name")
-                and view["map_name"] not in series.checked_lakes
+                and view["map_name"] not in series.context.checked_lakes
             ):
                 return "next_lake", (275, 663)
             return "aim", REEL
@@ -306,3 +306,63 @@ class Exchange:
         elif action == "escaped" and self.remaining:
             self.pending += 1
             self.remaining -= 1
+
+
+@dataclass
+class FishingContext:
+    rewards: FishingRewards = field(default_factory=FishingRewards)
+    checked_lakes: set[str] = field(default_factory=set)
+    exchange: Exchange | None = None
+    line: Line = field(default_factory=Line)
+    bait_cost: int | None = None
+    cast_grade: str | None = None
+    let_go: bool | None = None
+
+
+@dataclass
+class FishingActivity:
+    phase: str = "initial"
+    completed: int = 0
+    context: FishingContext = field(default_factory=FishingContext)
+
+    mode = "fishing"
+    limit = None
+    owned_skills = frozenset()
+
+    @property
+    def attempts_used(self):
+        return self.completed
+
+    def reset_observation(self):
+        self.context.cast_grade = None
+
+    def apply(self, action, map_name=None, *, view=None):
+        state = self.context
+        view = view or {}
+        if action in {"open_lake", "claim_progress"}:
+            state.checked_lakes.clear()
+        elif action == "next_lake" and map_name:
+            state.checked_lakes.add(map_name)
+        state.rewards.apply(action)
+        if state.exchange and "exchange" in view:
+            state.exchange = Exchange(**view["exchange"])
+            state.exchange.apply(view, action)
+        elif state.exchange and action == "escaped":
+            state.exchange.apply(view, action)
+        if action == "aim":
+            state.bait_cost = view.get("cost")
+            self.phase = "aiming"
+        elif action == "cast":
+            self.phase = "playing"
+            state.cast_grade = state.let_go = None
+            state.line = Line()
+        elif action == "reel":
+            state.let_go = False
+            state.line.floor = view.get("floor")
+            state.line.learn(view.get("samples", ()))
+        elif action in RESULTS:
+            if self.phase == "playing":
+                self.completed += 1
+            self.phase = "returning"
+        elif action == "done":
+            self.phase = "done"

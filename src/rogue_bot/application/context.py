@@ -4,13 +4,18 @@ from dataclasses import dataclass, field, replace
 
 from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.decisions import settled_offer
+from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.layout import STANDARD, Layout, RecognitionProfile, layout_of
+from rogue_bot.domain.series import CampaignActivity
 from rogue_bot.domain.strategy import vendor_side
 from rogue_bot.domain.worlds import chapter_key
 
 
 def apply_action(series, view, action):
     """Apply the same confirmed transition in live play, restore and offline tools."""
+    if isinstance(series, FishingActivity):
+        series.apply(action, view.get("map_name"), view=view)
+        return
     series.apply(action, view.get("map_name"))
     if view.get("screen") == "path" or "tokens" in view:
         series.attempt.tokens = view.get("tokens")
@@ -62,6 +67,7 @@ class NavigationContext:
 class GameContext:
     """Hints from observations, never authorization for the next input."""
 
+    activity: CampaignActivity | FishingActivity | None = None
     device: DeviceContext = field(default_factory=DeviceContext)
     account: AccountContext = field(default_factory=AccountContext)
     navigation: NavigationContext = field(default_factory=NavigationContext)

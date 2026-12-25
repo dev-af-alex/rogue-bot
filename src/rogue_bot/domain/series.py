@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from rogue_bot.domain.fishing import RESULTS, FishingRewards
+from rogue_bot.domain.fishing import Exchange, FishingActivity
 from rogue_bot.domain.modes import SCROLL
 from rogue_bot.domain.strategy import always_take_shop
 from rogue_bot.domain.worlds import CampaignTarget
@@ -16,7 +16,7 @@ class AttemptContext:
 
 
 @dataclass
-class Series:
+class CampaignActivity:
     limit: int | None
     completed: int = 0
     phase: str = "initial"
@@ -25,8 +25,6 @@ class Series:
     selected: bool = False
     scrolls: int = 0
     attempt: AttemptContext = field(default_factory=AttemptContext)
-    rewards: FishingRewards = field(default_factory=FishingRewards)
-    checked_lakes: set[str] = field(default_factory=set)
     interrupted: int = 0
     world_id: str | None = None
 
@@ -56,24 +54,38 @@ class Series:
         if action != "increase":
             self.selected = action == "ready"
         self.scrolls = self.scrolls + 1 if action in SCROLL else 0
-        if action in {"open_lake", "claim_progress"}:
-            self.checked_lakes.clear()
-        elif action == "next_lake" and map_name:
-            self.checked_lakes.add(map_name)
-        if self.mode == "fishing":
-            self.rewards.apply(action)
-        if self.mode == "fishing" and action == "aim":
-            self.phase = "aiming"
-        elif action in {"home", "join", "cast"}:
+        if action in {"home", "join"}:
             self.phase = "playing"
-        elif action == "interrupted" and self.phase == "playing" and self.mode != "fishing":
+        elif action == "interrupted" and self.phase == "playing":
             self.interrupted += 1
             self.phase = "returning"
             self.attempt = AttemptContext()
-        elif action in FINISH or (self.mode == "fishing" and action in RESULTS):
+        elif action in FINISH:
             if self.phase == "playing":
                 self.completed += 1
             self.phase = "returning"
             self.attempt = AttemptContext()
         elif action == "done":
             self.phase = "done"
+
+    @property
+    def owned_skills(self):
+        return self.attempt.skills
+
+    def reset_observation(self):
+        self.selected = False
+
+
+def create_activity(limit, *, mode="adventure", level=82, release_rare=False, **state):
+    if mode == "fishing":
+        activity = FishingActivity(**state)
+        if release_rare:
+            activity.context.exchange = Exchange()
+        return activity
+    if mode not in ("adventure", "elite"):
+        raise ValueError(mode)
+    return CampaignActivity(limit, mode=mode, level=level, **state)
+
+
+# Preserve the existing constructor for journal clients and integrations.
+Series = create_activity

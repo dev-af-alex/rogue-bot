@@ -349,20 +349,20 @@ class FishingTest(unittest.TestCase):
             (2, 50, 1, False),
             (2, 18, 2, False),
         ]:
-            run = Run.__new__(Run)
-            run.clock = lambda: 0
-            run.last_action = 0
-            run.previous = run.let_go = None
-            run.line = Line(sample=level)
-            run.series = Series(1, mode="fishing", phase="playing")
-            run.exchange = Exchange(remaining=remaining)
-            run.bait_cost = cost
+            from rogue_bot.application.fishing import recognize_fishing
+
+            activity = Series(1, mode="fishing", phase="playing")
+            activity.context.line = Line(sample=level)
+            activity.context.exchange = Exchange(remaining=remaining)
+            activity.context.bait_cost = cost
             view = dict(screen="tension", tension=level, color="green", distance=80)
             with patch.object(fishing, "detect", return_value=view):
-                result = run.recognize_fishing(None)
+                result = recognize_fishing(
+                    activity, None, age=0, previous_action=None, recorder=Mock()
+                )
             self.assertEqual(result.get("reason") == "release_rare", release)
             self.assertEqual(
-                plan(result, run.series, set(), None)[0], None if release else "reel"
+                plan(result, activity, set(), None)[0], None if release else "reel"
             )
 
     def test_last_escape_returns_to_shop_then_uses_replacement(self):

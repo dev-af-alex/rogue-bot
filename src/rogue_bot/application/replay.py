@@ -13,7 +13,7 @@ from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.screens import local
 from rogue_bot.application.context import apply_action
 from rogue_bot.application.session import plan
-from rogue_bot.domain.series import Series
+from rogue_bot.domain.series import create_activity
 
 
 def frame_path(folder, name):
@@ -31,7 +31,7 @@ def replay(folder, *, check_ocr=False):
         rows = db.execute(
             "SELECT frame,view,action,image_required FROM log ORDER BY rowid"
         ).fetchall()
-    series = Series(limit, mode=mode, level=level)
+    series = create_activity(limit, mode=mode, level=level)
     for name, raw, action, required in rows:
         view = json.loads(raw)
         if name:
@@ -58,7 +58,7 @@ def replay(folder, *, check_ocr=False):
                     match = local_view and local_view.get("screen") == view.get("screen")
                     counts["ocr_matched" if match else "ocr_review"] += 1
             if action:
-                predicted = plan(view, series, series.attempt.skills, None)[0]
+                predicted = plan(view, series, series.owned_skills, None)[0]
                 counts["matched" if predicted == action else "review"] += 1
                 if predicted != action:
                     print(name, action, "=>", predicted)
