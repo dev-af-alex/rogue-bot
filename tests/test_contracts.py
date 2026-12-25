@@ -121,6 +121,35 @@ class Contracts(unittest.TestCase):
             self.assertEqual(run.db.execute("SELECT COUNT(*) FROM inputs").fetchone()[0], 0)
         phone.tap.assert_not_called()
 
+    def test_cancellation_during_focus_check_does_not_send_or_confirm(self):
+        from contextlib import closing
+
+        from rogue_bot.adapters.device.phone import Phone
+        from rogue_bot.application.actions import InputResult
+
+        phone = Phone.__new__(Phone)
+        phone.mode = "grpc"
+        phone.serial = "test"
+        phone.source = Mock()
+        phone.last = Mock(generation=1)
+        phone.adb = Mock()
+        for action in ("home", "later", "reel"):
+            folder = self.root / action
+            phone.adb.reset_mock()
+            phone.verify = Mock(side_effect=lambda: (folder / "pause").touch())
+            mode = "fishing" if action == "reel" else "adventure"
+            with (
+                self.subTest(action=action),
+                closing(Run(folder, False, phone=phone, mode=mode)) as run,
+            ):
+                result = run.executor.send(
+                    phone, run.series, "first.png", {}, action, (1, 2), cast_at=None
+                )
+                phone.verify.assert_called_once()
+                phone.adb.assert_not_called()
+                self.assertIs(result, InputResult.CANCELLED)
+                self.assertEqual(run.db.execute("SELECT COUNT(*) FROM inputs").fetchone()[0], 0)
+
     def test_config_precedence_and_no_persistent_opt_in(self):
         from rogue_bot.bootstrap.config import data_dir, defaults
 

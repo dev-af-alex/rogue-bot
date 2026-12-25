@@ -621,6 +621,7 @@ class FishingTest(unittest.TestCase):
             with patch("subprocess.Popen", return_value=child):
                 samples = phone.reel(REEL, {}, lambda frame: ("red", 89), lambda: cancelled)
             if cancelled:
+                self.assertIsNone(samples)
                 child.communicate.assert_not_called()
             else:
                 child.communicate.assert_called_once()

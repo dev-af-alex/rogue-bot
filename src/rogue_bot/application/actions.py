@@ -143,15 +143,14 @@ class ActionExecutor:
             journal.cancel_input(self.db, frame_name)
             return InputResult.CANCELLED
         if action in SCROLL:
-            phone.scroll_chapters(action)
+            sent = phone.scroll_chapters(action, cancelled=self.cancelled)
         elif action == "cast":
-            if not phone.cast(point, cast_at, self.cancelled):
-                journal.cancel_input(self.db, frame_name)
-                return InputResult.MISSED_CAST
+            sent = phone.cast(point, cast_at, self.cancelled)
         elif action == "reel":
             samples = phone.reel(
                 point, activity.context.line.rates, fishing.line_sample, self.cancelled
             )
+            sent = samples is not None
             if samples:
                 origin = samples[0][0]
                 view["hold_ms"] = round((samples[-1][0] - origin) * 1000)
@@ -159,5 +158,10 @@ class ActionExecutor:
                     (round(ts - origin, 3), color, level) for ts, color, level in samples
                 ]
         else:
-            phone.tap(point, action == "roll")
+            sent = phone.tap(point, action == "roll", cancelled=self.cancelled)
+        if not sent:
+            journal.cancel_input(self.db, frame_name)
+            if action == "cast" and not self.cancelled():
+                return InputResult.MISSED_CAST
+            return InputResult.CANCELLED
         return InputResult.SENT

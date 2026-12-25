@@ -202,7 +202,9 @@ class RecoveryTest(unittest.TestCase):
         ):
             run.recover(run, RuntimeError(Message("foreground")))
         self.assertEqual(error.exception.args[0].key, "resume_run")
-        run.phone.tap.assert_called_once_with((159, 623), False)
+        run.phone.tap.assert_called_once_with(
+            (159, 623), False, cancelled=run.executor.cancelled
+        )
         self.assertEqual(list(journal.actions(run.db)), [(notice, "close_notice")])
         self.assertFalse(journal.input_pending(run.db))
         self.assertEqual(run.series.phase, "playing")

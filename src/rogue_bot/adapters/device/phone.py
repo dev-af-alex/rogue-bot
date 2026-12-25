@@ -156,12 +156,14 @@ class Phone:
         self.verify()
         if at is not None:
             time.sleep(max(0, at - time.monotonic()))
-            if cancelled() or time.monotonic() - at > 0.012:
-                return False
         if self.mode != "adb":
             if not self.source:
                 raise RuntimeError(Message("no_stream"))
             self.source.frames.guard(self.last)
+        if cancelled is not None and cancelled():
+            return False
+        if at is not None and time.monotonic() - at > 0.012:
+            return False
         self.adb("shell", "input", *args)
         self.before_input = self.last
         self.after_input = time.monotonic() + 0.15
@@ -188,17 +190,18 @@ class Phone:
                 str(duration),
             )
 
-    def tap(self, point, hold):
+    def tap(self, point, hold, *, cancelled=None):
         x, y = [str(n * 4) for n in point]
         args = ["swipe", x, y, x, y, "1250"] if hold else ["tap", x, y]
-        self.send_input(*args)
+        return self.send_input(*args, cancelled=cancelled)
 
     def reel(self, point, rates, sample, cancelled):
         """Keep a single touch down while fresh video confirms safe tension."""
         self.verify()
         self.source.frames.guard(self.last)
         if cancelled():
-            return []
+            # None means no touch was sent. An empty list means no samples after DOWN.
+            return None
         generation = self.last.generation
         x, y = (int(n * 4) for n in point)
         # Run both events in the same Android shell. EOF, newline or the
@@ -240,6 +243,8 @@ class Phone:
             raise subprocess.CalledProcessError(process.returncode, args)
         return samples
 
-    def scroll_chapters(self, direction):
+    def scroll_chapters(self, direction, *, cancelled=None):
         start, end = {"earlier": (250, 555), "later": (555, 250)}[direction]
-        self.send_input("swipe", "264", str(start * 4), "264", str(end * 4), "600")
+        return self.send_input(
+            "swipe", "264", str(start * 4), "264", str(end * 4), "600", cancelled=cancelled
+        )
