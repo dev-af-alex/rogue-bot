@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from rogue_bot.domain.home import CampaignPanel, NavigationBar
+
 
 @dataclass(frozen=True)
 class Mode:
@@ -36,10 +38,10 @@ def entry_action(view, series):
         if current not in MODES:
             return None, None
         if current != series.mode:
-            return "toggle", (217, 581)
+            return "toggle", CampaignPanel.TOGGLE
         if current == "elite":
-            return "challenge", (237, 505)
-        return "home", (141, 573)
+            return "challenge", NavigationBar().challenge
+        return "home", CampaignPanel.START
     if screen == "challenge":
         if finished or series.mode != "elite":
             return "back", (32, 662)

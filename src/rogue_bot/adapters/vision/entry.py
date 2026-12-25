@@ -6,6 +6,7 @@ from itertools import groupby
 import numpy as np
 
 from rogue_bot.adapters.vision.screens import crop, home_chapter, read
+from rogue_bot.domain.home import CampaignPanel, HomeScreen, ResourceBar
 from rogue_bot.domain.layout import STANDARD, layout_of
 
 
@@ -157,6 +158,11 @@ def entry_screen(frame, level):
         return elite_dialog(frame)
     if "star challenge" in read(frame, (89, 77, 229, 107), 160, True).lower():
         return challenge_screen(frame, level)
+    home = home_screen(frame)
+    return home.view() if home else None
+
+
+def home_screen(frame):
     if read(frame, (208, 510, 265, 530)) != "Challenge":
         return None
     top = np.median(crop(frame, (226, 559, 229, 564)), axis=(0, 1))
@@ -164,14 +170,11 @@ def entry_screen(frame, level):
     is_on = top[0] > 215 and top[2] > 175 and bottom[0] < 90
     is_off = top[0] < 90 and 100 < bottom[0] < 145
     if is_on and read(frame, (90, 551, 191, 583)) == "READY":
-        return {"screen": "home", "mode": "elite"}
+        return HomeScreen(CampaignPanel("elite"))
     chapter = home_chapter(frame)
     if chapter and is_off and label(frame, (143, 578, 165, 594), 180) == "X5":
-        return {
-            "screen": "home",
-            "mode": "adventure",
-            **chapter,
-            "map_name": map_name_from_title(chapter["chapter"]),
-            "energy": energy_balance(frame, layout_of(chapter)),
-        }
+        panel = CampaignPanel(
+            "adventure", map_name=map_name_from_title(chapter["chapter"]), **chapter
+        )
+        return HomeScreen(panel, ResourceBar(energy_balance(frame, layout_of(chapter))))
     return None

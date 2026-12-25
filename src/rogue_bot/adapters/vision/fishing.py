@@ -7,6 +7,7 @@ import numpy as np
 
 from rogue_bot.adapters.vision.entry import button_color, entry_screen
 from rogue_bot.adapters.vision.ocr import read
+from rogue_bot.domain.home import Card, PanelPage
 
 
 def casting_scale(frame):
@@ -85,11 +86,12 @@ def event_icon(frame):
     if not home or home["screen"] != "home":
         return None
     # Event slots move between weeks. Only act on a complete two-line label.
+    cards = []
     for y in range(390, 169, -44):
         label = read(frame, (271, y, 317, y + 23), multiline=True)
-        if re.sub(r"\W", "", label) == "FishingJourney":
-            return dict(screen="fishing_icon", y=y - 5)
-    return None
+        cards.append(Card(re.sub(r"\W", "", label), y - 5))
+    card = PanelPage("events", tuple(reversed(cards))).find("FishingJourney")
+    return dict(screen="fishing_icon", y=card.y) if card else None
 
 
 def retry_cross(frame):

@@ -1,0 +1,50 @@
+import unittest
+from unittest.mock import patch
+
+from rogue_bot.adapters.vision import fishing
+from rogue_bot.domain.home import Card, PanelPage, ScrollableList
+
+
+def page(panel, *labels, **ends):
+    return PanelPage(panel, tuple(Card(name, i) for i, name in enumerate(labels)), **ends)
+
+
+class PanelTest(unittest.TestCase):
+    def test_find_reordered_and_skip_unknown(self):
+        for panel in ("events", "offers"):
+            for labels in [("?", "fish"), ("fish", "other")]:
+                search = ScrollableList(panel, "fish")
+                result, card = search.advance(page(panel, *labels))
+                self.assertEqual((result, card.y), ("found", labels.index("fish")))
+
+    def test_absence_requires_both_ends_and_overlap(self):
+        for panel in ("events", "offers"):
+            search = ScrollableList(panel, "target")
+            self.assertEqual(search.advance(page(panel, "b", "c"))[0], "earlier")
+            self.assertEqual(search.advance(page(panel, "a", "b", top=True))[0], "later")
+            self.assertEqual(search.advance(page(panel, "b", "c", bottom=True))[0], "absent")
+            search = ScrollableList(panel, "target")
+            search.advance(page(panel, "a", top=True))
+            self.assertEqual(search.advance(page(panel, "b", bottom=True))[0], "unknown")
+
+    def test_stalled_ambiguous_cancelled_and_wrong_panel(self):
+        search = ScrollableList("events", "fish")
+        first = page("events", "quests", "hero", top=True)
+        search.advance(first)
+        self.assertEqual(search.advance(first)[0], "unknown")
+        self.assertEqual(search.advance(page("offers", "fish"))[0], "stop")
+        self.assertEqual(search.advance(page("events", "fish"), cancelled=True)[0], "stop")
+        self.assertEqual(search.advance(page("events", "fish", "fish"))[0], "unknown")
+        self.assertEqual(
+            ScrollableList("offers", "x", 0).advance(page("offers", "a"))[0], "unknown"
+        )
+
+    def test_fishing_requires_one_complete_visible_label(self):
+        with patch.object(fishing, "entry_screen", return_value={"screen": "home"}):
+            for labels, expected in [
+                (["", "Fishing Journey", "", "", "", ""], {"screen": "fishing_icon", "y": 341}),
+                (["Fishing"] * 6, None),
+                (["Fishing Journey"] * 6, None),
+            ]:
+                with patch.object(fishing, "read", side_effect=labels):
+                    self.assertEqual(fishing.event_icon(None), expected)
