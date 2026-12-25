@@ -3,11 +3,10 @@
 import time
 from dataclasses import dataclass, field, replace
 
-from rogue_bot.adapters.storage.accounts import AccountStore
 from rogue_bot.application.skills import update_skills
-from rogue_bot.domain.account import AccountContext
 from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.layout import RecognitionProfile, layout_of
+from rogue_bot.domain.player import PlayerContext
 from rogue_bot.domain.series import CampaignActivity
 
 
@@ -65,25 +64,23 @@ class NavigationContext:
 class GameContext:
     """Hints from observations, never authorization for the next input."""
 
-    store: AccountStore | None = None
     activity: CampaignActivity | FishingActivity | None = None
     device: DeviceContext = field(default_factory=DeviceContext)
-    account: AccountContext = field(default_factory=AccountContext)
+    player: PlayerContext = field(default_factory=PlayerContext)
     navigation: NavigationContext = field(default_factory=NavigationContext)
 
-    def connect(self, device, account_id=None):
-        changed = self.device.identity != device.identity
-        if changed:
+    def connect(self, device):
+        if self.device.identity != device.identity:
             self.device = device
-        if self.account.account_id != account_id or (changed and account_id is None):
-            self.activity = None
-            self.account = (
-                self.store.load(account_id) if self.store else AccountContext(account_id)
-            )
         self.reset_observation()
 
+    def confirm(self, view, action):
+        apply_action(self.activity, view, action)
+        if action == "home":
+            self.player.energy = None
+
     def reset_observation(self):
-        self.account.invalidate()
+        self.player.invalidate()
         self.navigation = NavigationContext()
         if self.activity:
             self.activity.reset_observation()
@@ -93,8 +90,6 @@ class GameContext:
         self.navigation.observe(screen)
         if screen in {"home", "challenge"}:
             stamp = time.time() if observed_at is None else observed_at
-            readings = self.account.observe(view, stamp)
-            if self.store and self.account.account_id:
-                self.store.save(self.account.account_id, readings)
+            self.player.observe(view, stamp)
         if (screen == "home" and view.get("mode") == "adventure") or view.get("shifted"):
             self.device.profile = replace(self.device.profile, layout=layout_of(view))

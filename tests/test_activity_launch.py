@@ -1,6 +1,5 @@
 """Exercise both front ends through the shared session factory with a fake phone."""
 
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,7 +30,6 @@ class ActivityLaunchTest(unittest.TestCase):
             with (
                 self.subTest(mode=mode),
                 tempfile.TemporaryDirectory() as folder,
-                patch.dict(os.environ, ROGUE_ACCOUNT_ID=""),
                 patch.object(cli, "defaults", return_value=Defaults(capture="grpc-rgb")),
                 patch.object(cli, "Phone", return_value=phone),
                 patch.object(cli, "check_components"),

@@ -64,14 +64,14 @@ class ScheduleTest(unittest.TestCase):
             self.schedule.confirm(action, 20)
         self.assertIsNone(self.reserve(100))
 
-    def test_reservation_cannot_follow_a_switch_to_another_account(self):
-        from rogue_bot.application.context import DeviceContext
-
+    def test_reservation_is_bound_to_the_actual_task(self):
         self.assertIs(self.reserve(2 * HOUR), self.patrol)
+        other = Task.patrol(last_claim=0)
+        with self.assertRaises(ValueError):
+            self.schedule.confirm(other, 2 * HOUR)
+        with self.assertRaises(ValueError):
+            self.schedule.cancel_before_input(other)
         self.schedule.cancel_before_input(self.patrol)
-        self.game.connect(DeviceContext(), "other")
-        self.game.navigation.observe("home")
-        self.assertIsNone(self.reserve(3 * HOUR))
 
     def test_fishing_cannot_be_interrupted(self):
         self.game.activity = create_activity(None, mode="fishing")

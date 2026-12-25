@@ -1,4 +1,4 @@
-"""Observed account data never authorizes gameplay on its own."""
+"""Informational readings for the single player."""
 
 from dataclasses import dataclass, field
 
@@ -13,8 +13,7 @@ class ObservedValue[T]:
 
 
 @dataclass
-class AccountContext:
-    account_id: str | None = None
+class PlayerContext:
     last_energy: ObservedValue[int] | None = None
     energy: int | None = None
     active_world: str | None = None
@@ -25,19 +24,15 @@ class AccountContext:
         self.active_world = None
 
     def observe(self, view, observed_at):
-        readings = []
         screen = view.get("screen")
         if screen == "home" and view.get("mode") == "adventure":
             world, number = chapter_key(view)
             self.active_world = world
             if world and number:
                 self.chapters[world] = number
-                readings.append(("chapter", world, ObservedValue(number, observed_at, screen)))
         elif screen != "challenge":
-            return readings
+            return
         energy = view.get("energy")
         self.energy = energy if type(energy) is int and energy >= 0 else None
         if self.energy is not None:
             self.last_energy = ObservedValue(self.energy, observed_at, screen)
-            readings.append(("energy", "", self.last_energy))
-        return readings

@@ -24,22 +24,19 @@ class ContextTest(unittest.TestCase):
         self.assertIsNotNone(fishing.context.exchange)
         self.assertEqual((campaign.completed, campaign.phase), (0, "initial"))
 
-    def test_device_and_account_have_independent_lifetimes(self):
+    def test_device_and_player_have_independent_lifetimes(self):
         from rogue_bot.application.context import DeviceContext, GameContext
         from rogue_bot.domain.layout import HIGHER, STANDARD
 
         game = GameContext()
-        game.connect(DeviceContext("a", "adb"), "first")
+        game.connect(DeviceContext("a", "adb"))
         game.observe(dict(screen="home", mode="adventure", energy=5, shifted=True))
         self.assertEqual(game.device.profile.layout, HIGHER)
-        game.connect(DeviceContext("b", "grpc"), "first")
+        game.connect(DeviceContext("b", "grpc"))
         self.assertEqual(game.device.profile.layout, STANDARD)
         self.assertIsNone(game.navigation.screen)
-        self.assertIsNone(game.account.energy)
-        self.assertEqual(game.account.last_energy.value, 5)
-        game.connect(DeviceContext("b", "grpc"), "second")
-        self.assertIsNone(game.account.energy)
-        self.assertIsNone(game.account.last_energy)
+        self.assertIsNone(game.player.energy)
+        self.assertEqual(game.player.last_energy.value, 5)
 
     def test_standard_offer_moving_up_cancels_the_tap(self):
         from unittest.mock import patch
@@ -137,10 +134,11 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(run.series.attempt.tokens, 123)
         run.apply({"screen": "victory"}, "victory")
         self.assertEqual(run.game.device.profile.layout, HIGHER)
-        self.assertEqual(run.game.account.energy, 55)
+        self.assertEqual(run.game.player.last_energy.value, 55)
+        self.assertIsNone(run.game.player.energy)
         run.apply({"screen": "home", "mode": "adventure"}, "home")
         self.assertEqual(run.game.device.profile.layout, STANDARD)
-        self.assertIsNone(run.game.account.energy)
+        self.assertIsNone(run.game.player.energy)
 
     def test_miner_exit_discards_local_history_only(self):
         run = make_session(self)

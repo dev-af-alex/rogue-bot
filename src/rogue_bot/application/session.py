@@ -94,7 +94,7 @@ class Run:
         self.game = game or GameContext()
         device = DeviceContext(phone.serial, phone.mode)
         if self.game.device.identity != device.identity:
-            self.game.connect(device, self.game.account.account_id)
+            self.game.connect(device)
         self.previous = None
         self.series = create_activity(count, mode=mode, level=level, release_rare=release_rare)
         self.allow_codex = allow_codex
@@ -151,7 +151,7 @@ class Run:
         self.last_action = self.clock()
         if not observed:
             self.game.observe(view)
-        apply_action(self.series, view, action)
+        self.game.confirm(view, action)
 
     @property
     def event(self):

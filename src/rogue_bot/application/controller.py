@@ -1,6 +1,5 @@
 """Coordinate the active series independently of HTTP."""
 
-import os
 import subprocess
 import time
 from contextlib import closing
@@ -8,13 +7,11 @@ from threading import Lock, Thread
 
 from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.device.phone import Phone
-from rogue_bot.adapters.storage.accounts import AccountStore
 from rogue_bot.adapters.storage.history import latest_folder, saved_options
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.application.autonomy import Autonomy, PreparationCancelled
-from rogue_bot.application.context import DeviceContext, GameContext
 from rogue_bot.application.session import Run, log_failure
 from rogue_bot.bootstrap.config import data_dir
 from rogue_bot.bootstrap.messages import Message, panel_error
@@ -53,11 +50,6 @@ def create_run(folder, options, phone, recorder, *, resume, autonomy=None, devic
         autonomy.prepare(phone, options.level, playing=options.join)
     elif not resume and not options.join:
         check_phone(phone, options.level)
-    alias = os.getenv("ROGUE_ACCOUNT_ID", "").strip()
-    game = None
-    if alias:
-        game = GameContext(store=AccountStore(data_dir() / "accounts.db"))
-        game.connect(DeviceContext(phone.serial, phone.mode), alias)
     run = Run(
         folder,
         not options.local_only,
@@ -65,7 +57,6 @@ def create_run(folder, options, phone, recorder, *, resume, autonomy=None, devic
         mode=options.mode,
         level=options.level,
         phone=phone,
-        **({"game": game} if game else {}),
         join=options.join and not resume,
         recorder=recorder,
         **({"device_lock": device_lock} if device_lock else {}),
