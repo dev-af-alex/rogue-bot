@@ -212,7 +212,7 @@ class Controller:
                 raise SessionConflict(Message("no_stream"))
             if self.active and (not self.parked or self.status != "running"):
                 raise SessionConflict(Message("manual_wait"))
-            self.view.send(gesture)
+            self.view.send(gesture, device=None if self.active else self.device)
 
     @property
     def active(self):

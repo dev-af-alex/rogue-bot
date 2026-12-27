@@ -12,6 +12,7 @@ from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.application.controller import Controller, SessionConflict
 from rogue_bot.application.manual import Gesture, View
+from tests.test_game_update import SHEET, SHEET_RECORD
 
 
 class ManualTest(unittest.TestCase):
@@ -104,6 +105,29 @@ class ManualTest(unittest.TestCase):
             self.control.gesture(self.token, self.fresh())
         self.phone.serial = self.source.serial
         self.phone.verify.side_effect = RuntimeError("focus")
+        with self.assertRaises(RuntimeError):
+            self.control.gesture(self.token, self.fresh())
+        self.phone.gesture.assert_not_called()
+
+    def test_manual_update_after_error_requires_verified_managed_listing(self):
+        device = self.control.device = Mock()
+        device.focus.return_value = f"Window{{123 u0 {SHEET}}}"
+        device.adb.return_value = SHEET_RECORD
+        self.phone.verify.side_effect = RuntimeError("foreground")
+        self.control.handover(self.token, True)
+        g = self.fresh()
+        self.control.gesture(self.token, g)
+        self.phone.gesture.assert_called_once_with(g.start, None, 250)
+        self.phone.gesture.reset_mock()
+        device.adb.return_value = SHEET_RECORD.replace("roguelegend", "other")
+        with self.assertRaises(RuntimeError):
+            self.control.gesture(self.token, self.fresh())
+        device.adb.return_value = SHEET_RECORD
+        device.matches_avd.return_value = False
+        with self.assertRaises(RuntimeError):
+            self.control.gesture(self.token, self.fresh())
+        device.matches_avd.return_value = True
+        device.focus.side_effect = [device.focus.return_value, "Window{123 u0 other/Activity}"]
         with self.assertRaises(RuntimeError):
             self.control.gesture(self.token, self.fresh())
         self.phone.gesture.assert_not_called()

@@ -154,6 +154,16 @@ class LaunchTest(unittest.TestCase):
         self.assertIsNone(control.device_error)
 
 
+SHEET = "com.android.vending/com.google.android.finsky.transparentmainactivity.TransparentMainActivityPrivate"
+SHEET_RECORD = (
+    f"* Hist  #1: ActivityRecord{{123 u0 {SHEET} t13}}\n"
+    "launchedFromPackage=com.android.vending userId=0\n"
+    "Intent { act=com.google.android.finsky.launchInStoreBottomSheetDetailsPage (has extras) }\n"
+    "* Hist  #0: ActivityRecord{456 u0 com.android.vending/com.google.android.finsky.activities.MainActivity t13}\n"
+    "launchedFromPackage=com.pockethaven.roguelegend userId=0\n"
+    "Intent { dat=https://play.google.com/store/apps/details?id=com.pockethaven.roguelegend }"
+)
+
 STORE_UI = """<hierarchy>
 <node package="com.android.vending" text="PocketHaven"/>
 <node package="com.android.vending" text="Rogue Legend - Roguelike RPG"/>
@@ -220,6 +230,47 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.inputs, [("927", "979")])
         self.launch.assert_called_once()
         ensure.assert_called_once()
+
+    def test_update_from_play_details_sheet(self):
+        self.window = f"Window{{123 u0 {SHEET}}}"
+        self.record = SHEET_RECORD
+        self.ui = STORE_UI.replace("[654,907][1200,1051]", "[654,1141][1200,1285]")
+        with patch.object(self.avd, "ensure"):
+            self.avd.install_update(17062, lambda: False)
+        self.assertEqual(self.inputs, [("927", "1213")])
+        self.launch.assert_called_once()
+
+    def test_sheet_opening_during_confirmation_needs_two_new_readings(self):
+        readings = []
+
+        def transition(*args, **kwargs):
+            if args[0] == "exec-out":
+                readings.append(self.window)
+                if len(readings) == 2:
+                    self.window = f"Window{{123 u0 {SHEET}}}"
+                    self.record = SHEET_RECORD
+            return self.command(*args, **kwargs)
+
+        self.adb.side_effect = transition
+        with patch.object(self.avd, "ensure"):
+            self.avd.install_update(17062, lambda: False)
+        self.assertEqual(len(readings), 4)
+        self.assertEqual(self.inputs, [("927", "979")])
+
+    def test_sheet_requires_immediate_game_listing_in_same_task(self):
+        self.window = f"Window{{123 u0 {SHEET}}}"
+        history = self.record
+        for old, new in (
+            ("t13", "t99"),
+            ("id=com.pockethaven.roguelegend", "id=other"),
+            ("launchInStoreBottomSheetDetailsPage", "purchase"),
+            ("launchedFromPackage=com.android.vending", "launchedFromPackage=other"),
+            ("launchedFromPackage=com.pockethaven.roguelegend", "launchedFromPackage=other"),
+        ):
+            self.record = SHEET_RECORD.replace(old, new, 1) + history
+            with self.subTest(old=old), self.assertRaises(RuntimeError):
+                self.avd.install_update(17062, lambda: False)
+            self.assertFalse(self.inputs)
 
     def test_wrong_listing_in_foreground_even_with_correct_page_in_history(self):
         self.record = self.record.replace("roguelegend", "other") + self.record

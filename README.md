@@ -99,7 +99,7 @@ The managed panel allows two automatic recovery attempts per launch for transien
 
 **Game updates.** When opening or restarting the emulator, opening the game or preparing a new Adventure or Elite series, the managed panel handles the English **New Update** prompt. It checks the Rogue Legend listing in Google Play, taps **Update** once, waits up to five minutes for a higher installed version and reopens the game. Android and Google Play must use English. The panel declines Rogue Legend's notification request. Other permission prompts require manual handling.
 
-You can watch the stream during the check. **Stop checking** (or **Stop** during series preparation) stops further automation. Google Play may finish an installation already in progress. Joining, resuming, connection recovery during play and Fishing Journey never initiate an update.
+You can watch the stream during the check. **Stop checking** (or **Stop** during series preparation) stops further automation. Google Play may finish an installation already in progress. Once the check has stopped or failed and no series is active, you can use **Take control** on the verified Rogue Legend listing in Google Play, including its bottom sheet. Tap **Update** and wait for **Play** to reopen the game. Joining, resuming, connection recovery during play and Fishing Journey never initiate an update.
 
 For the device alone use `bash tools/emulator.sh --avd-only`. To stop it after closing the panel, run `systemctl --user stop roguelegend37-avd`. For software rendering on the next cold boot, run `ROGUE_GPU=swiftshader bash tools/emulator.sh` (no NVIDIA preparation needed). For CPU video encoding with GPU rendering, set `ROGUE_NVENC=0` when starting the panel.
 
@@ -127,7 +127,7 @@ The gRPC stream supplies full-size frames without resizing. The bot first reques
 #### Manual control in the emulator
 
 1. On **Overview**, click **Start stream**. Viewing alone keeps the bot running. The GPU profile tries NVENC first and falls back to x264 if necessary. Both encoders stop when viewing ends.
-2. Click **Take control** and wait for the gold outline. The bot finishes its current action and pauses. Click to tap or drag to swipe. The panel checks the displayed frame and foreground game. Manual taps go directly to the game, including purchase buttons. Manual skill choices are missing from the bot’s log.
+2. Click **Take control** and wait for the gold outline. The bot finishes its current action and pauses. Click to tap or drag to swipe. The panel checks the displayed frame and foreground window. Manual taps go directly to the device, including purchase buttons. Manual skill choices are missing from the bot’s log.
 3. Click **Continue** to hand control back to the bot. Exiting manual control, losing the stream, closing the tab or switching to analytics leaves a paused series paused. After an error, exit manual control and use **Resume previous series** once the game shows the expected screen. Avoid starting another run manually.
 
 This control is available only in the gRPC viewer. If Android is showing a different app, bring the game back to the foreground with the launch command above.

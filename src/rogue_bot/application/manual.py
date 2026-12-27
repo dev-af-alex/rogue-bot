@@ -9,7 +9,9 @@ from threading import Lock
 from pydantic import BaseModel, ConfigDict, Field
 
 from rogue_bot.adapters.device.lock import lock_phone
+from rogue_bot.adapters.device.managed import SERIAL
 from rogue_bot.adapters.device.phone import Phone
+from rogue_bot.adapters.device.play_store import verify_manual_focus
 from rogue_bot.bootstrap.config import data_dir
 from rogue_bot.bootstrap.messages import Message
 
@@ -57,7 +59,7 @@ class View:
             self._device_lock.close()
             self._device_lock = None
 
-    def send(self, gesture):
+    def send(self, gesture, *, device=None):
         with self._lock:
             frame = next((f for f in reversed(self._sent) if f.sequence == gesture.frame), None)
         source = self.source
@@ -66,7 +68,10 @@ class View:
         phone = Phone(source.mode)
         if phone.serial != source.serial or not phone.serial.startswith("emulator-"):
             raise RuntimeError(Message("grpc_device"))
-        phone.verify()
+        if device and phone.serial == SERIAL:
+            verify_manual_focus(device)
+        else:
+            phone.verify()
         source.frames.guard(frame)
         if time.monotonic() - frame.timestamp > 0.6:
             raise RuntimeError(Message("stale_frame"))

@@ -10,6 +10,10 @@ from rogue_bot.bootstrap.messages import Message
 PACKAGE = GAME.rstrip("/")
 STORE = "com.android.vending"
 PLAY = STORE + "/com.google.android.finsky.activities.MainActivity"
+SHEET = (
+    STORE + "/com.google.android.finsky.transparentmainactivity.TransparentMainActivityPrivate"
+)
+DETAILS = "act=com.google.android.finsky.launchInStoreBottomSheetDetailsPage"
 PERMISSIONS = "com.google.android.permissioncontroller"
 GRANT = PERMISSIONS + "/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity"
 
@@ -80,21 +84,60 @@ def update_button(root):
     return button_center(buttons[0]) if len(buttons) == 1 else None
 
 
+def store_activity(window):
+    for activity in (PLAY, SHEET):
+        if window.endswith(" " + activity + "}"):
+            return activity
+    return None
+
+
 def correct_activity(device, activity):
-    # Check only the foreground record. A previous game listing can remain in history.
-    records = device.adb("shell", "dumpsys activity activities").split("* Hist", 2)
+    records = device.adb("shell", "dumpsys activity activities").split("* Hist", 3)
     if len(records) < 2 or activity not in records[1].partition("\n")[0].split():
         return False
     fields = records[1].split()
     if activity == GRANT:
         return f"launchedFromPackage={PACKAGE}" in fields
+    if activity == SHEET:
+        # The sheet has no URL. Only its direct parent in the same task identifies the app.
+        if (
+            len(records) < 3
+            or DETAILS not in fields
+            or f"launchedFromPackage={STORE}" not in fields
+        ):
+            return False
+        top, parent = (record.partition("\n")[0].split() for record in records[1:3])
+        task = next((field for field in top if re.fullmatch(r"t\d+}", field)), None)
+        fields = records[2].split()
+        if (
+            PLAY not in parent
+            or task not in parent
+            or f"launchedFromPackage={PACKAGE}" not in fields
+        ):
+            return False
     return f"dat=https://play.google.com/store/apps/details?id={PACKAGE}" in fields
+
+
+def verify_manual_focus(device):
+    window = device.focus()
+    if GAME in window:
+        return
+    activity = store_activity(window)
+    if not (
+        activity
+        and device.matches_avd()
+        and correct_activity(device, activity)
+        and device.focus() == window
+    ):
+        raise RuntimeError(Message("foreground"))
 
 
 def tap_verified(device, activity, button, cancelled):
     error = Message("permission_prompt" if activity == GRANT else "game_update")
     window = device.focus()
-    if not window.endswith(" " + activity + "}") or not correct_activity(device, activity):
+    if activity == PLAY and store_activity(window) == SHEET:
+        activity = SHEET
+    if not window.endswith(" " + activity + "}"):
         raise RuntimeError(error)
     previous = None
     deadline = time.monotonic() + 25
@@ -104,9 +147,17 @@ def tap_verified(device, activity, button, cancelled):
         if activity == GRANT and root is not None and not point:
             raise RuntimeError(error)
         confirmed = point and point == previous
-        if confirmed and not correct_activity(device, activity):
+        verified = correct_activity(device, activity)
+        if not device.matches_avd():
             raise RuntimeError(error)
-        if not device.matches_avd() or device.focus() != window:
+        current = device.focus()
+        if activity == PLAY and store_activity(current) == SHEET:
+            # Play can open the sheet while UIAutomator waits for the page to settle.
+            if not correct_activity(device, SHEET):
+                raise RuntimeError(error)
+            activity, window, previous = SHEET, current, None
+            continue
+        if current != window or not verified:
             raise RuntimeError(error)
         if confirmed:
             if not cancelled():
@@ -122,7 +173,7 @@ def install_update(device, version, cancelled):
     deadline = time.monotonic() + 25
     while not cancelled() and time.monotonic() < deadline:
         focus = device.focus()
-        if PLAY in focus:
+        if activity := store_activity(focus):
             break
         if "Window{" in focus and GAME not in focus and f"Splash Screen {STORE}" not in focus:
             raise RuntimeError(Message("game_update"))
@@ -132,13 +183,15 @@ def install_update(device, version, cancelled):
             return
         raise RuntimeError(Message("game_update"))
 
-    tap_verified(device, PLAY, update_button, cancelled)
+    tap_verified(device, activity, update_button, cancelled)
     deadline = time.monotonic() + 300
     while not cancelled() and time.monotonic() < deadline:
-        if not device.matches_avd() or PLAY not in device.focus():
+        window = device.focus()
+        activity = store_activity(window)
+        if not device.matches_avd() or not activity:
             raise RuntimeError(Message("game_update"))
         if device.game_version() > version:
-            if not correct_activity(device, PLAY) or PLAY not in device.focus():
+            if not correct_activity(device, activity) or device.focus() != window:
                 raise RuntimeError(Message("game_update"))
             if not cancelled():
                 device.launch_game()
