@@ -11,6 +11,42 @@ from tests.support import decide, make_session, target
 
 
 class PowerUpTest(unittest.TestCase):
+    def test_double_power_up_rechecks_step_and_shifted_cards(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 35, dtype=np.uint8)
+        frame[199 * 4, [51 * 4, 266 * 4]] = (0, 168, 217)
+        markers = frame[258 * 4]
+        active, inactive = (74, 112, 215), (170, 134, 135)
+        markers[[140 * 4, 165 * 4]] = active, inactive
+        labels = {
+            (92, 188, 225, 214): "POWER UP!",
+            (83, 224, 233, 245): "Select a Skill to learn!",
+            (89, 282, 285, 302): "Fire Wave+",
+            (89, 365, 285, 385): "Counter Icicle+",
+            (89, 448, 285, 468): "Poison Strike Lv. 2+",
+        }
+        series = Series(1, phase="playing")
+        with patch.object(vision, "read", lambda _, box, *a, **kw: labels.get(box, "")):
+            view = vision.local(frame)
+            self.assertEqual(view["skills"], ["Fire Wave", "Counter Icicle", "Poison Strike"])
+            action, point = plan(view, series, set(view["skills"]), frame)
+            self.assertEqual((action, point), ("Counter Icicle", (156, 404)))
+            self.assertFalse(stale(frame, view, point, series, None))
+            markers[[140 * 4, 165 * 4]] = inactive
+            self.assertEqual(vision.local(frame), {"screen": "settling"})
+            markers[[140 * 4, 165 * 4]] = inactive, active
+            self.assertTrue(stale(frame, view, point, series, None))
+            second = vision.local(frame)
+            self.assertEqual(second["skills"], view["skills"])
+            labels[89, 365, 285, 385] = "Warrior"
+            self.assertTrue(stale(frame, second, point, series, None))
+            labels[89, 365, 285, 385] = ""
+            self.assertEqual(vision.local(frame), {"screen": "settling"})
+            self.assertTrue(stale(frame, second, point, series, None))
+            labels[92, 188, 225, 214] = "BUY"
+            self.assertIsNone(vision.quick_dialog(frame, None))
+
     def test_raised_three_upgrades_require_empty_fourth_slot(self):
         from rogue_bot.adapters.vision.verification import stale
         from rogue_bot.domain.decisions import settled_offer

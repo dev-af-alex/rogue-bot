@@ -598,6 +598,24 @@ def quick_dialog(frame, retry_owned):
     def near(x, y, bgr):
         return np.max(np.abs(frame[y * 4, x * 4].astype(int) - bgr)) < 18
 
+    # The two-step upgrade moves the banner up and the three cards down.
+    if (
+        all(near(x, 199, [0, 168, 217]) for x in (51, 266))
+        and read(frame, (92, 188, 225, 214)).upper() == "POWER UP!"
+        and read(frame, (83, 224, 233, 245)) == "Select a Skill to learn!"
+    ):
+        active = [near(x, 258, [74, 112, 215]) for x in (140, 165)]
+        if active.count(True) != 1:
+            return {"screen": "settling"}
+        rows = (282, 365, 448)
+        names = skill_names(frame, rows)
+        if not all(names):
+            names = skill_names(resample(frame), rows)
+        if not all(names):
+            return {"screen": "settling"}
+        return dict(
+            screen="skills", skills=names, reroll=False, power_step=active.index(True) + 1
+        )
     if all(near(x, 213, [0, 168, 217]) for x in (51, 266)):
         header = read(frame, (70, 197, 245, 232)).upper()
         if header in ("LEVEL UP!", "POWER UP!"):
@@ -611,6 +629,17 @@ def quick_dialog(frame, retry_owned):
     ):
         return {"screen": "camp"}
     return None
+
+
+def loading_visible(frame):
+    # A partially uncovered menu can be bright around the dark loading label.
+    box = (95, 332, 223, 364)
+    region = crop(frame, box)[::4, ::4]
+    return (
+        (region.max(axis=2) < 40).mean() > 0.4
+        and (region.min(axis=2) > 180).mean() > 0.02
+        and read(frame, box).rstrip(".").casefold() == "loading"
+    )
 
 
 def local(frame, *, prefer_shop=False, retry_owned=None):
@@ -640,12 +669,7 @@ def local(frame, *, prefer_shop=False, retry_owned=None):
     if level_modifiers(frame):
         return {"screen": "modifiers"}
     # Loading can leave the previous result and its buttons visible but dim.
-    loading = (92, 330, 226, 366)
-    if (
-        frame[::16, ::16].mean() < 30
-        and (crop(frame, loading).min(axis=2) > 180).mean() > 0.02
-        and read(frame, loading).rstrip(".").casefold() == "loading"
-    ):
+    if loading_visible(frame):
         return {"screen": "wait", "reason": "loading"}
     if enabled(frame, 99, 568) or crop(frame, (95, 556, 188, 590))[:, :, 2].mean() > 180:
         title = home_title(frame)

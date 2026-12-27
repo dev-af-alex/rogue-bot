@@ -125,6 +125,7 @@ class Autonomy:
         run.series.selected = False
         run.partial_cards = run.retry_reason = run.uncertain_since = None
         run.skill_offer = run.home_seen = run.codex_snap = None
+        run.challenge_seen = None
         run.recorder.reset()
         # Keep previous, owned, counters and the original deadline.
         self.report("running", self.attempts)

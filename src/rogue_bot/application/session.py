@@ -36,6 +36,7 @@ from rogue_bot.domain.strategy import vendor_side
 SECONDS_PER_ATTEMPT = 20 * 60
 MAX_IDLE_SECONDS = 120
 UNKNOWN_SECONDS = 6
+CHALLENGE_STABLE_SECONDS = 3
 MAX_CODEX_PER_SCREEN = 2
 
 
@@ -89,6 +90,8 @@ class Run:
         self.retry_since = None
         self.partial_cards = None
         self.home_seen = None
+        self.challenge_seen = None
+        self.ready_attempts = 0
         self.skill_offer = None
         self.exchange = Exchange() if release_rare else None
         self.bait_cost = None
@@ -364,6 +367,8 @@ class Run:
         screen = view["screen"]
         if screen != "home":
             self.home_seen = None
+        if self.challenge_seen and self.challenge_seen[0] != view:
+            self.challenge_seen = None
         if screen != "skills":
             self.skill_offer = None
         if screen == "wait":
@@ -406,6 +411,14 @@ class Run:
 
     def animation_pending(self, frame, view):
         screen = view["screen"]
+        if screen == "challenge":
+            # Rewards and loading tiles can still cover an already legible list.
+            now = self.clock()
+            if self.challenge_seen is None:
+                self.challenge_seen = view, now
+            if now - self.challenge_seen[1] < CHALLENGE_STABLE_SECONDS:
+                self.record({"screen": "wait", "reason": "transition"})
+                return True
         # On the emulator the names become legible before cards accept taps.
         if screen == "skills" and self.phone.mode in ("grpc", "grpc-rgb"):
             now = self.clock()
@@ -449,6 +462,7 @@ class Run:
         stale = self.stale(view, point)
         self.verify_time = time.monotonic() - start
         if stale:
+            self.challenge_seen = None
             if action == "cast":
                 self.record({"screen": "wait", "reason": "aim"})
                 return
@@ -478,6 +492,20 @@ class Run:
             return
         if action == "done":
             self.record(view, action)
+            return
+        if action == "ready" and self.ready_attempts:
+            # READY overlaps START in the next dialog. Retry only the same verified row.
+            if (
+                self.ready_attempts != 1
+                or not self.series.selected
+                or not self.previous
+                or self.previous[2] != view
+                or changed(self.snap, self.previous[1])
+                or button_changed(self.snap, self.previous[1], point)
+            ):
+                self.record(view)
+                raise RuntimeError(Message("no_transition", action=action))
+            self.execute(view, action, point)
             return
         if self.previous:
             old_action, old_snap, old_view = self.previous
@@ -526,6 +554,8 @@ class Run:
                 ]
         else:
             self.phone.tap(point, action == "roll")
+        self.challenge_seen = None
+        self.ready_attempts = self.ready_attempts + 1 if action == "ready" else 0
         self.previous = action, self.snap, view
         self.wait_point = point
         self.spinning = action == "spin"
@@ -571,6 +601,7 @@ class Run:
                 self.series.selected = False
                 self.retry_reason = self.partial_cards = self.uncertain_since = None
                 self.home_seen = None
+                self.challenge_seen = None
                 self.skill_offer = None
                 self.previous = self.codex_snap = None
                 self.phone.before_input = None

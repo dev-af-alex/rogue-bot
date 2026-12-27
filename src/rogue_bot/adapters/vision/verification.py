@@ -89,6 +89,8 @@ def stale(latest, view, point, series, snapshot):
         from rogue_bot.adapters.vision.screens import power_next
 
         return not power_next(latest)
+    if screen == "skills" and "power_step" in view:
+        return local(latest) != view
     if screen == "skills" and view.get("settled"):
         # A third card can arrive after two matching animation frames.
         offer = local(latest)

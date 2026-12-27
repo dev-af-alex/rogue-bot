@@ -5,7 +5,7 @@ from itertools import groupby
 
 import numpy as np
 
-from rogue_bot.adapters.vision.screens import crop, home_title, read
+from rogue_bot.adapters.vision.screens import crop, home_title, loading_visible, read
 
 
 def energy_balance(frame):
@@ -172,6 +172,8 @@ def entry_screen(frame, level):
     if read(frame, (97, 138, 220, 165)) == "Elite Mode":
         return elite_dialog(frame)
     if "star challenge" in read(frame, (89, 77, 229, 107), 160, True).lower():
+        if loading_visible(frame):
+            return {"screen": "wait", "reason": "loading"}
         return challenge_screen(frame, level)
     if read(frame, (208, 510, 265, 530)) != "Challenge":
         return None
