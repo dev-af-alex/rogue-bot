@@ -129,6 +129,16 @@ def footer_cross(frame, start=600, stop=670):
     return None
 
 
+def new_update(frame):
+    return (
+        isinstance(frame, np.ndarray)
+        and frame.shape[:2] == (2772, 1272)
+        and np.max(abs(frame[375 * 4, [110 * 4, 208 * 4]].astype(int) - [59, 224, 192])) < 18
+        and read(frame, (100, 238, 218, 263)) == "New Update"
+        and read(frame, (110, 360, 208, 388)) == "UPDATE"
+    )
+
+
 def event_notice(frame):
     if y := footer_cross(frame):
         return {"screen": "notice", "footer_y": y}
@@ -143,6 +153,13 @@ def event_notice(frame):
         or label(frame, (125, 655, 194, 673), 25) == "TAPTOCLOSE"
     ):
         return {"screen": "notice"}
+    # The news carousel has a fading prompt over the dim Adventure tab.
+    if isinstance(frame, np.ndarray) and frame.shape[:2] == (2772, 1272):
+        dots = frame[550 * 4, [145 * 4, 159 * 4, 173 * 4]].astype(int)
+        if (np.max(abs(dots - [170, 134, 135]), axis=1) < 18).sum() >= 2 and label(
+            frame, (110, 655, 208, 674), 25
+        ) == "TAPTOCONTINUE":
+            return {"screen": "notice", "footer_y": 665}
     if read(frame, (44, 149, 274, 179)) == "Album Ending Soon!":
         return {"screen": "wait", "reason": "notice opening"}
     return None

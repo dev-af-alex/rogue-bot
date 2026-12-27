@@ -12,6 +12,7 @@ See the [README](README.md) for behavior, the [architecture guide](docs/architec
 | OCR, screens, minigames | `adapters/vision/`, `domain/miner.py`, `application/miner.py` | `test_ocr_events.py`, `test_local.py`, `test_miner.py`, `test_lucky_treasure.py` |
 | ADB, scrcpy, emulator gRPC, video | `adapters/device/`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_emulator.py`, `test_emulator_launcher.py`, `test_live.py` |
 | Managed AVD, power, recovery | `adapters/device/managed.py`, `application/autonomy.py`, `application/controller.py`, `interfaces/static/device.js`, [launcher](tools/emulator.sh) | `test_autonomy.py`, `test_emulator_launcher.py`, `test_http.py`, [browser smoke test](tools/browser_smoke.py) |
+| Managed AVD game updates | `adapters/device/play_store.py`, `adapters/vision/entry.py`, `application/autonomy.py` | `test_game_update.py`, `test_autonomy.py`, [browser smoke test](tools/browser_smoke.py) |
 | Codex fallback | `adapters/codex.py`, `application/session.py`, `interfaces/benchmark.py` | `test_codex_bridge.py` |
 | Logs, frames, analytics | `adapters/storage/`, `application/replay.py`, `application/analytics.py`, `interfaces/report.py` | `test_recording.py`, `test_run_analytics.py`, `test_contracts.py` |
 | Dashboard, API, CLI | `interfaces/`, `application/controller.py`, `application/manual.py`, [locales](src/rogue_bot/locales) | `test_dashboard.py`, `test_manual.py`, `test_http.py`, `test_locales.py`, [browser smoke test](tools/browser_smoke.py) |

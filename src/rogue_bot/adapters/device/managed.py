@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from rogue_bot.adapters.device import capture
+from rogue_bot.adapters.device import capture, play_store
 from rogue_bot.adapters.device.phone import GAME
 from rogue_bot.bootstrap.config import defaults, install_dir
 from rogue_bot.bootstrap.messages import Message
@@ -60,6 +60,33 @@ class ManagedAVD:
     def adb(self, *args, timeout=6):
         return output(adb_executable() or "adb", "-s", SERIAL, *args, timeout=timeout)
 
+    def matches_avd(self):
+        return self.adb("emu", "avd", "name").partition("\n")[0] == AVD
+
+    def focus(self):
+        return self.adb("shell", "dumpsys window | grep mCurrentFocus")
+
+    def game_version(self):
+        return play_store.game_version(self)
+
+    def install_update(self, version, cancelled):
+        play_store.install_update(self, version, cancelled)
+
+    def launch_game(self):
+        self.adb(
+            "shell",
+            "am",
+            "start",
+            "-W",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.LAUNCHER",
+            "-n",
+            GAME + "com.pockethaven.pocketroll.GameActivity",
+            timeout=20,
+        )
+
     def inspect(self):
         devices = output(adb_executable() or "adb", "devices").splitlines()
         serial = next((row for row in devices if row.startswith(SERIAL + "\t")), None)
@@ -67,9 +94,11 @@ class ManagedAVD:
             return "booting" if unit_pid() else "off"
         if serial.split() != [SERIAL, "device"]:
             return "booting" if unit_pid() else "unavailable"
-        if self.adb("emu", "avd", "name").partition("\n")[0] != AVD:
+        if not self.matches_avd():
             return "foreign"
-        focus = self.adb("shell", "dumpsys window | grep mCurrentFocus")
+        focus = self.focus()
+        if play_store.GRANT in focus:
+            return "permission"
         if GAME in focus:
             return "game"
         if any(name in focus for name in LAUNCHERS):
@@ -80,6 +109,8 @@ class ManagedAVD:
 
     def snapshot(self, details=False):
         state = self.inspect()
+        if state == "permission":
+            state = "other"
         info = dict(
             state=state, owned=state in {"game", "home", "other"} and owns_process(unit_pid())
         )
@@ -125,6 +156,7 @@ class ManagedAVD:
         booted = False
         deadline = time.monotonic() + 65
         launches = 0
+        denied = False
         while not cancelled() and time.monotonic() < deadline:
             state = self.inspect()
             if state == "game":
@@ -136,24 +168,21 @@ class ManagedAVD:
                 continue
             if state == "foreign":
                 raise RuntimeError(Message("grpc_device"))
+            if state == "permission":
+                if denied:
+                    raise RuntimeError(Message("permission_prompt"))
+                play_store.tap_verified(
+                    self, play_store.GRANT, play_store.deny_button, cancelled
+                )
+                denied = True
+                time.sleep(0.5)
+                continue
             if state == "other" and not explicit:
                 raise RuntimeError(Message("foreground"))
             if state in ("home", "other"):
                 if launches >= 2:
                     break
-                self.adb(
-                    "shell",
-                    "am",
-                    "start",
-                    "-W",
-                    "-a",
-                    "android.intent.action.MAIN",
-                    "-c",
-                    "android.intent.category.LAUNCHER",
-                    "-n",
-                    GAME + "com.pockethaven.pocketroll.GameActivity",
-                    timeout=20,
-                )
+                self.launch_game()
                 launches += 1
                 for _ in range(28):
                     if cancelled():

@@ -3,7 +3,7 @@
 import subprocess
 import time
 from contextlib import closing
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 
 from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.device.phone import Phone
@@ -13,7 +13,7 @@ from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.application.autonomy import Autonomy, PreparationCancelled
 from rogue_bot.application.session import Run, log_failure
-from rogue_bot.bootstrap.config import data_dir
+from rogue_bot.bootstrap.config import data_dir, defaults
 from rogue_bot.bootstrap.messages import Message, panel_error
 from rogue_bot.bootstrap.portable import is_portable, prepare_tools
 from rogue_bot.bootstrap.preflight import check_login, check_ocr
@@ -47,7 +47,9 @@ def create_run(folder, options, phone, recorder, *, resume, autonomy=None, devic
         if not resume and not fishing.detect(phone.frame(), "initial"):
             raise RuntimeError(Message("fishing_entry"))
     elif autonomy and not resume:
-        autonomy.prepare(phone, options.level, playing=options.join)
+        autonomy.prepare(
+            phone, options.level, playing=options.join, allow_update=not options.join
+        )
     elif not resume and not options.join:
         check_phone(phone, options.level)
     run = Run(
@@ -95,6 +97,7 @@ class Controller:
         self.parked = False
         self.device = device
         self.device_action = self.device_error = None
+        self.cancel_open = Event()
         self.shutdown_after = False
         self.recoveries = 0
 
@@ -103,25 +106,37 @@ class Controller:
             if not self.device or self.active or self.device_action or self.view:
                 raise SessionConflict(Message("avd_busy"))
             self.device_action = action
+            self.cancel_open.clear()
             self.device_error = None
             self.thread = Thread(target=self._device_worker, args=(action,), daemon=True)
             self.thread.start()
 
     def _device_worker(self, action):
         error = None
+
+        def opening(status, attempts):
+            with self.lock:
+                self.device_action = "updating" if status == "updating" else "checking"
+
         try:
             with closing(lock_phone(data_dir() / "phone.lock")):
                 if action in ("stop", "restart"):
                     self.device.shutdown()
                 if action in ("start", "restart"):
-                    self.device.ensure(lambda: False, explicit=True)
+                    cancelled = self.cancel_open.is_set
+                    self.device.ensure(cancelled, explicit=True)
+                    opening("checking", 0)
+                    with closing(Phone()) as phone:
+                        Autonomy(self.device, cancelled, opening).prepare(
+                            phone, defaults().level, playing=False, allow_update=True
+                        )
         except RuntimeError as exc:
             error = panel_error(exc)
         except OSError, subprocess.SubprocessError:
             error = Message("connection").payload()
         finally:
             with self.lock:
-                self.device_error = error
+                self.device_error = None if self.cancel_open.is_set() else error
                 self.device_action = None
 
     def _report(self, status, attempts):
@@ -150,7 +165,10 @@ class Controller:
 
     def attach(self, view):
         with self.lock:
-            if self.device_action or self.status == "powering_off":
+            if (
+                self.device_action in {"start", "stop", "restart"}
+                or self.status == "powering_off"
+            ):
                 raise SessionConflict(Message("avd_busy"))
             self.view = view
 
@@ -167,7 +185,7 @@ class Controller:
             if not enabled:
                 self.view.disable()
                 return
-            if self.active and self.status != "running":
+            if self.device_action or (self.active and self.status != "running"):
                 raise SessionConflict(Message("manual_wait"))
             if self.active:
                 (self.folder / "pause").touch()
@@ -184,7 +202,14 @@ class Controller:
 
     @property
     def active(self):
-        return self.status in {"checking", "running", "recovering", "powering_off", "stopping"}
+        return self.status in {
+            "checking",
+            "updating",
+            "running",
+            "recovering",
+            "powering_off",
+            "stopping",
+        }
 
     def start(
         self,
@@ -333,6 +358,9 @@ class Controller:
 
     def stop(self):
         with self.lock:
+            if self.device_action in {"checking", "updating"}:
+                self.cancel_open.set()
+                return
             if self.manual:
                 self.view.disable()
             if self.active and self.status != "powering_off":

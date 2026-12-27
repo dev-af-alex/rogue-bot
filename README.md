@@ -89,6 +89,10 @@ For subsequent launches use [Rogue Panel Emulator](.run/Rogue%20Panel%20Emulator
 
 The managed panel allows two automatic recovery attempts per launch for transient capture or foreground failures during Adventure and Elite. It keeps the worker, journal, run count and original time budget. If the game closes to Android Home it tries to reopen it. The bot must recognize a compatible screen before proceeding. A menu in place of an unfinished run, an unknown input outcome or a changed device requires intervention. Check **Start stream** and the action log. Use **Resume previous series** only after restoring the correct game screen. Fishing gestures require manual recovery.
 
+**Game updates.** When opening or restarting the emulator, opening the game or preparing a new Adventure or Elite series, the managed panel handles the English **New Update** prompt. It checks the Rogue Legend listing in Google Play, taps **Update** once, waits up to five minutes for a higher installed version and reopens the game. Android and Google Play must use English. The panel declines Rogue Legend's notification request. Other permission prompts require manual handling.
+
+You can watch the stream during the check. **Stop checking** (or **Stop** during series preparation) stops further automation. Google Play may finish an installation already in progress. Joining, resuming, connection recovery during play and Fishing Journey never initiate an update.
+
 For the device alone use `bash tools/emulator.sh --avd-only`. To stop it after closing the panel, run `systemctl --user stop roguelegend37-avd`. For software rendering on the next cold boot, run `ROGUE_GPU=swiftshader bash tools/emulator.sh` (no NVIDIA preparation needed). For CPU video encoding with GPU rendering, set `ROGUE_NVENC=0` when starting the panel.
 
 #### Manual setup on other Linux configurations
