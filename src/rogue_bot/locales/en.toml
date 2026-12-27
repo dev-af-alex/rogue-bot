@@ -101,6 +101,7 @@ enable = "Enable alerts for stalls and errors"
 disable = "Disable alerts for stalls and errors"
 
 [status]
+updating = "Updating Rogue Legend via Google Play…"
 recovering = "Restoring connection…"
 powering_off = "Shutting down the emulator…"
 idle = "Ready to start"
@@ -345,6 +346,8 @@ median = "Median, s"
 p95 = "P95, s"
 
 [errors]
+permission_prompt = "Check the Android permission request in the live view."
+game_update = "Could not verify the Rogue Legend update. Check the emulator screen and the game page in Google Play."
 avd_busy = "Stop the series and close the stream before managing the emulator. Wait for any device operation to finish."
 avd_sdk = "Could not find emulator.exe. Check the Android Emulator installation and ANDROID_HOME."
 avd_missing = "Create {name} in Android Studio Device Manager."
@@ -418,6 +421,8 @@ codex_login = "Run codex login and sign in with ChatGPT."
 ocr_language = "Install English language data (eng) for Tesseract OCR."
 
 [device]
+updating = "Updating Rogue Legend via Google Play…"
+cancel_open = "Stop checking"
 title = "Device"
 off = "Powered off"
 booting = "Booting Android…"

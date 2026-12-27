@@ -101,6 +101,7 @@ enable = "Включить уведомления о сбоях и зависа�
 disable = "Отключить уведомления о сбоях и зависаниях"
 
 [status]
+updating = "Обновляю Rogue Legend через Google Play…"
 recovering = "Восстанавливаю соединение…"
 powering_off = "Выключаю эмулятор…"
 idle = "Готов к запуску"
@@ -347,6 +348,8 @@ median = "Медиана, с"
 p95 = "P95, с"
 
 [errors]
+permission_prompt = "Проверь запрос разрешений Android в трансляции."
+game_update = "Не удалось подтвердить обновление Rogue Legend. Проверь экран эмулятора и страницу игры в Google Play."
 avd_busy = "Дождись завершения операции, останови серию и закрой трансляцию перед управлением эмулятором."
 avd_sdk = "Не найден emulator.exe. Проверь установку Android Emulator и путь ANDROID_HOME."
 avd_missing = "Создай {name} в Device Manager в Android Studio."
@@ -420,6 +423,8 @@ codex_login = "Выполни codex login и выбери вход через Ch
 ocr_language = "Установи английский язык eng в Tesseract OCR."
 
 [device]
+updating = "Обновляю Rogue Legend через Google Play…"
+cancel_open = "Прекратить проверку"
 title = "Устройство"
 off = "Выключено"
 booting = "Загрузка Android…"

@@ -32,6 +32,7 @@ from rogue_bot.domain.series import FINISH, create_activity
 SECONDS_PER_ATTEMPT = 20 * 60
 MAX_IDLE_SECONDS = 120
 UNKNOWN_SECONDS = 6
+CHALLENGE_STABLE_SECONDS = 3
 
 
 def log_failure(folder, stage, exc):
@@ -74,6 +75,7 @@ class Run:
         device = DeviceContext(phone.serial, phone.mode)
         if self.game.device.identity != device.identity:
             self.game.connect(device)
+        self.ready_attempts = 0
         self.previous = None
         self.series = create_activity(count, mode=mode, level=level, release_rare=release_rare)
         self.snap = self.path = None
@@ -226,6 +228,15 @@ class Run:
         self.verify_and_execute(view, action, point)
 
     def animation_pending(self, frame, view):
+        if view["screen"] == "challenge":
+            # The list can be legible before the reward overlay disappears.
+            nav = self.game.navigation
+            now = self.clock()
+            if nav.challenge_seen is None:
+                nav.challenge_seen = view, now
+            if now - nav.challenge_seen[1] < CHALLENGE_STABLE_SECONDS:
+                self.record({"screen": "wait", "reason": "transition"})
+                return True
         reason = self.verifier.animation_wait(
             frame,
             view,
@@ -251,6 +262,7 @@ class Run:
         stale = self.stale(view, point)
         self.timing.verification = time.monotonic() - start
         if stale:
+            self.game.navigation.challenge_seen = None
             if action == "cast":
                 self.record({"screen": "wait", "reason": "aim"})
                 return
@@ -278,6 +290,16 @@ class Run:
         elif action == "done":
             self.record(view, action)
             return
+        elif action == "ready" and self.ready_attempts:
+            # READY overlaps START. Only retry an unchanged button and listing once.
+            if (
+                self.ready_attempts != 1
+                or not self.series.selected
+                or transition is not Transition.UNCHANGED
+                or self.previous[2] != view
+            ):
+                self.record(view)
+                raise RuntimeError(Message("no_transition", action=action))
         elif transition is Transition.UNCHANGED:
             if action in {"stat", "refresh"}:
                 # Leave the shop rather than spend again without an inventory change.
@@ -302,6 +324,8 @@ class Run:
         if result is InputResult.MISSED_CAST:
             self.record({"screen": "wait", "reason": "aim"})
             return
+        self.game.navigation.challenge_seen = None
+        self.ready_attempts = self.ready_attempts + 1 if action == "ready" else 0
         self.previous = action, self.snap, view
         self.wait_point = point
         self.spinning = action == "spin"

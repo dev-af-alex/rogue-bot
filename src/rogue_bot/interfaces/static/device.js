@@ -7,12 +7,14 @@ function draw() {
   const s = latest;
   const state = device?.state || 'checking';
   const power = s.device_action;
+  const preparing = power === 'checking' || power === 'updating';
+  $('cancelOpen').hidden = !preparing;
   const watching = s.viewing || !$('phone').hidden;
   const blocked = s.active || power || watching;
   const shuttingDown = s.status === 'powering_off';
   const off = state === 'off' || state === 'foreign' || shuttingDown;
   const actions = { start: 'starting', stop: 'stopping', restart: 'restarting' };
-  const message = shuttingDown ? 'stopping' : actions[power] || state;
+  const message = shuttingDown ? 'stopping' : preparing ? power : actions[power] || state;
   bind('deviceState', 'device.' + message);
   $('deviceState').dataset.state = message;
   $('deviceIdentity').textContent = ['RogueLegend37', 'emulator-5554', device?.size]
@@ -34,7 +36,7 @@ function draw() {
   $('powerActions').hidden = !!blocked || !device?.owned;
   $('startDevice').hidden = !!blocked || !['off', 'home', 'other'].includes(state);
   bind('startDevice', state === 'off' ? 'device.start' : 'device.open');
-  $('watch').disabled = !!power || off || state === 'booting';
+  $('watch').disabled = (!!power && !preparing) || off || state === 'booting';
   if (off && watching) stopVideo();
   $('viewer').classList.toggle('offline', off);
   $('intervene').hidden = !s.error || off;
@@ -74,6 +76,7 @@ export function renderDevice(s) {
 }
 
 export function initDevice(command) {
+  $('cancelOpen').onclick = () => command('/stop');
   $('deviceDetails').ontoggle = probe;
   const prompts = { stop: 'device.confirm_stop', restart: 'device.confirm_restart' };
   for (const action of ['start', 'restart', 'stop']) {

@@ -135,6 +135,8 @@ def target(view, action, skills):
     index = [skills.canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":
         return layout.shop_point(index)
+    if "power_step" in view:
+        return 156, 321 + 83 * index
     raised = len(view["skills"]) == 4 or (len(view["skills"]) == 3 and view.get("settled"))
     return layout.skill_point(index, raised=raised)
 

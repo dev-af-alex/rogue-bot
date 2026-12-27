@@ -249,6 +249,109 @@ class EliteFlowTest(unittest.TestCase):
         self.assertEqual(plan({"screen": "home"}, Series(1), set(), None), (None, None))
 
 
+class ChallengeTransitionTest(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+
+        self.run_bot = run = make_session(self)
+        run.series = Series(2, mode="elite", level=85, phase="returning", completed=1)
+        run.clock = Mock()
+        self.image = np.zeros((2772, 1272, 3), np.uint8)
+        run.phone.frame.return_value = self.image
+        self.listing = dict(screen="challenge", level=85, ready_y=421, energy=30)
+
+    def observe(self, now, view=None, latest=None):
+        run = self.run_bot
+        run.clock.return_value = now
+        view = view or self.listing
+        with (
+            patch("rogue_bot.application.recognition.entry_screen", return_value=view),
+            patch(
+                "rogue_bot.adapters.vision.verification.entry_screen",
+                return_value=latest or view,
+            ),
+        ):
+            run.step()
+
+    def test_loading_over_partial_list_blocks_scroll_and_ready(self):
+        from rogue_bot.adapters.vision import entry, verification
+
+        entry.crop(self.image, (111, 338, 206, 352))[:] = 255
+        scroll = dict(screen="challenge", levels=[84], move="later")
+        with (
+            patch.object(
+                entry,
+                "read",
+                lambda _, box, *a: "Star Challenge" if box == (89, 77, 229, 107) else "",
+            ),
+            patch("rogue_bot.adapters.vision.screens.read", return_value="Loading..."),
+            patch.object(entry, "challenge_screen", return_value=scroll) as listing,
+        ):
+            self.assertEqual(
+                entry.entry_screen(self.image, 85), {"screen": "wait", "reason": "loading"}
+            )
+            for view in (scroll, self.listing):
+                listing.return_value = view
+                self.assertTrue(
+                    verification.stale(self.image, view, None, self.run_bot.series, None)
+                )
+
+    def test_waits_for_stable_list_and_retries_ready_only_once(self):
+        run = self.run_bot
+        self.observe(0, dict(screen="challenge", levels=[84], move="later"))
+        self.observe(1)
+        self.observe(2, dict(screen="wait", reason="loading"))
+        self.observe(3)
+        self.observe(5.9)
+        run.phone.scroll_chapters.assert_not_called()
+        run.phone.tap.assert_not_called()
+        self.observe(6)
+        self.observe(6.5)
+        self.observe(9.4)
+        run.phone.tap.assert_called_once_with(
+            (159, 421), False, cancelled=run.executor.cancelled
+        )
+        self.observe(9.5)
+        self.assertEqual(run.phone.tap.call_count, 2)
+        self.observe(10)
+        with self.assertRaisesRegex(RuntimeError, "No transition after ready"):
+            self.observe(13)
+        self.assertEqual(run.phone.tap.call_count, 2)
+        self.assertEqual(run.series.completed, 1)
+        self.assertEqual(run.db.execute("SELECT count(completed) FROM inputs").fetchone()[0], 2)
+
+    def test_ready_retry_cancels_on_dialog_or_changed_balance(self):
+        self.observe(0)
+        self.observe(3)
+        self.observe(4)
+        self.observe(7, latest=dict(self.listing, energy=15))
+        self.observe(8)
+        self.observe(11, latest=dict(screen="elite", cost=5))
+        self.run_bot.phone.tap.assert_called_once()
+        self.observe(12, dict(screen="elite", cost=5))
+        self.run_bot.phone.tap.assert_called_with(
+            (224, 474), False, cancelled=self.run_bot.executor.cancelled
+        )
+
+    def test_ready_does_not_retry_after_balance_changes(self):
+        self.observe(0)
+        self.observe(3)
+        changed = dict(self.listing, energy=15)
+        self.observe(4, changed)
+        with self.assertRaisesRegex(RuntimeError, "No transition after ready"):
+            self.observe(7, changed)
+        self.run_bot.phone.tap.assert_called_once()
+
+    def test_ready_does_not_retry_if_button_changes_despite_matching_ocr(self):
+        self.observe(0)
+        self.observe(3)
+        self.image[410 * 4 : 432 * 4, 140 * 4 : 178 * 4] = 255
+        self.observe(4)
+        with self.assertRaisesRegex(RuntimeError, "No transition after ready"):
+            self.observe(7)
+        self.run_bot.phone.tap.assert_called_once()
+
+
 class LevelModifiersTest(unittest.TestCase):
     def setUp(self):
         import numpy as np

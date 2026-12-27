@@ -73,7 +73,10 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
             )
         return current != {key: value for key, value in view.items() if key != "exchange"}
     if screen in ENTRY_SCREENS:
-        current = entry_screen(latest, series.level, include_energy=False)
+        retry = screen == "challenge" and series.selected and view.get("ready_y") is not None
+        current = entry_screen(latest, series.level, include_energy=retry)
+        if retry and current != view:
+            return True
         if screen == "notice":
             return current != view
         expected = CampaignObservation.from_view(view)
@@ -111,6 +114,8 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
         from rogue_bot.adapters.vision.screens import power_next
 
         return not power_next(latest)
+    if screen == "skills" and "power_step" in view:
+        return local(latest) != view
     if screen == "anvil" and view.get("shifted"):
         return not vision.higher_anvil(latest)
     if screen == "shop":

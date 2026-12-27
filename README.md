@@ -22,7 +22,7 @@ uv run --locked rogue-panel
 
 The [dashboard](http://127.0.0.1:8765) opens in your browser. Use the language selector in the header to switch between English and Russian. Select a mode and click **Start series**. For Adventure and Elite, choose the number of runs and review the total energy cost first. The bot waits until then to send input to the phone.
 
-- **Elite** defaults to chapter 82. The bot toggles Elite to the right of START, opens Star Challenge, finds the requested chapter and taps READY on its card. It raises the multiplier to 3× Reward or checks the saved maximum. It verifies the ×15 price and that the + button is disabled. If price or multiplier verification fails, the run cannot start. In both campaign modes, the remaining energy reading is informational. After launch it taps Continue in Level Modifiers. It reselects the same chapter before each attempt. Three starts cost 45 energy.
+- **Elite** defaults to chapter 82. The bot toggles Elite to the right of START and opens Star Challenge. It waits for the chapter list to finish loading and stay stable for 3 seconds before tapping READY. If the dialog does not open, it waits another 3 seconds and retries READY once after verifying the same chapter, button and energy balance. It raises the multiplier to 3× Reward or checks the saved maximum. It verifies the ×15 price and that the + button is disabled. If price or multiplier verification fails, the run cannot start. In both campaign modes, the remaining energy reading is informational. After launch it taps Continue in Level Modifiers. It reselects the same chapter before each attempt. Three starts cost 45 energy.
 - **Adventure** costs 5 energy per start. The bot plays the current chapter. If the game advances after a win, the next run uses the new chapter.
 - **Fishing Journey** uses one bait per cast during the weekly event. It continues until the bait runs out. See [Fishing Journey](#fishing-journey).
 
@@ -96,6 +96,10 @@ For subsequent launches use [Rogue Panel Emulator](.run/Rogue%20Panel%20Emulator
 5. For manual shutdown or restart, stop the series and close the stream. Power controls apply only to the matching `roguelegend37-avd` user service. Restart can lose unsaved progress.
 
 The managed panel allows two automatic recovery attempts per launch for transient capture or foreground failures during Adventure and Elite. It keeps the worker, journal, run count and original time budget. If the game closes to Android Home it tries to reopen it. The bot must recognize a compatible screen before proceeding. A menu in place of an unfinished run, an unknown input outcome or a changed device requires intervention. Check **Start stream** and the action log. Use **Resume previous series** only after restoring the correct game screen. Fishing gestures require manual recovery.
+
+**Game updates.** When opening or restarting the emulator, opening the game or preparing a new Adventure or Elite series, the managed panel handles the English **New Update** prompt. It checks the Rogue Legend listing in Google Play, taps **Update** once, waits up to five minutes for a higher installed version and reopens the game. Android and Google Play must use English. The panel declines Rogue Legend's notification request. Other permission prompts require manual handling.
+
+You can watch the stream during the check. **Stop checking** (or **Stop** during series preparation) stops further automation. Google Play may finish an installation already in progress. Joining, resuming, connection recovery during play and Fishing Journey never initiate an update.
 
 For the device alone use `bash tools/emulator.sh --avd-only`. To stop it after closing the panel, run `systemctl --user stop roguelegend37-avd`. For software rendering on the next cold boot, run `ROGUE_GPU=swiftshader bash tools/emulator.sh` (no NVIDIA preparation needed). For CPU video encoding with GPU rendering, set `ROGUE_NVENC=0` when starting the panel.
 

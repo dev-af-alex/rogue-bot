@@ -53,6 +53,7 @@ class NavigationContext:
     dialog: str | None = None
     uncertain_since: float | None = None
     home_seen: float | None = None
+    challenge_seen: tuple[dict, float] | None = None
 
     def observe(self, screen):
         if screen != "home":
@@ -92,6 +93,8 @@ class GameContext:
     def observe(self, view, *, observed_at=None):
         screen = view.get("screen")
         self.navigation.observe(screen)
+        if self.navigation.challenge_seen and self.navigation.challenge_seen[0] != view:
+            self.navigation.challenge_seen = None
         if screen in {"home", "challenge"}:
             stamp = time.time() if observed_at is None else observed_at
             self.player.observe(CampaignObservation.from_view(view), stamp)
