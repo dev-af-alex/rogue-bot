@@ -99,6 +99,7 @@ class SkillObservation:
     layout: Layout
     settled: bool
     reroll: bool
+    power_step: int | None
 
     @classmethod
     def from_view(cls, view):
@@ -108,6 +109,7 @@ class SkillObservation:
             layout_of(view),
             partial or view.get("settled") is True,
             view.get("reroll") is True,
+            view.get("power_step"),
         )
 
     def confirmed_by(self, current):

@@ -48,6 +48,20 @@ class OfferVerificationTest(unittest.TestCase):
         self.assertFalse(self.stale(local, local))
         self.assertTrue(self.stale(local, dict(local, balance_label="100")))
 
+    def test_identical_cards_in_different_power_steps_need_new_confirmation(self):
+        from rogue_bot.domain.encounters import SkillSelectionContext
+        from rogue_bot.domain.observations import SkillObservation
+
+        selection = SkillSelectionContext()
+        single = dict(screen="skills", skills=["Fire Wave", "Cleave", "Warrior"])
+        first = dict(single, power_step=1)
+        second = dict(single, power_step=2)
+        self.assertFalse(selection.accepting_input(single, 0))
+        self.assertFalse(selection.accepting_input(first, 1))
+        self.assertFalse(selection.accepting_input(second, 2))
+        self.assertTrue(selection.accepting_input(second, 3))
+        self.assertFalse(SkillObservation.from_view(single).confirmed_by(first))
+
     def test_forced_card_requires_same_dialog_and_layout(self):
         for shifted in (False, True):
             skills = dict(screen="skills", skills=["Trash"], settled=True, shifted=shifted)

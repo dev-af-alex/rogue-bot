@@ -168,7 +168,12 @@ class PowerUpTest(unittest.TestCase):
         frame = np.zeros((2772, 1272, 3), np.uint8)
         frame[199 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
         cards = ["Ice Weapon", "Fire Weapon", "Lightning Weapon"]
-        labels = {(70, 183, 245, 218): "POWER UP!"}
+        # A normal higher offer also matches both captions of the two-step dialog.
+        labels = {
+            (70, 183, 245, 218): "POWER UP!",
+            (92, 188, 225, 214): "POWER UP!",
+            (83, 224, 233, 245): "Select a Skill to learn!",
+        }
         for row, name in zip((252, 335, 418), cards, strict=True):
             labels[89, row, 285, row + 20] = name
         with patch.object(
@@ -179,6 +184,9 @@ class PowerUpTest(unittest.TestCase):
             self.assertEqual(view["skills"], cards)
             self.assertEqual(target(view, "Fire Weapon"), (156, 374))
             self.assertFalse(stale(frame, view, (156, 374), Series(1), None))
+            frame[258 * 4, [140 * 4, 165 * 4]] = (74, 112, 215), (170, 134, 135)
+            self.assertTrue(stale(frame, view, (156, 374), Series(1), None))
+            frame[258 * 4, [140 * 4, 165 * 4]] = 0
             labels[89, 335, 285, 355] = "Corrosion"
             self.assertTrue(stale(frame, view, (156, 374), Series(1), None))
             labels[70, 183, 245, 218] = ""

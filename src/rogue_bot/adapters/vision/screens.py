@@ -714,6 +714,8 @@ def near(frame, x, y, bgr):
 
 
 def skill_dialog(frame, retry_owned, layout, *, quick=False):
+    if offer := two_step_power(frame):
+        return offer
     # Both the fast color probe and the OCR fallback must inspect the same rows.
     partial = None
     for candidate in layout.candidates():
@@ -730,14 +732,19 @@ def skill_dialog(frame, retry_owned, layout, *, quick=False):
     return None
 
 
-def quick_dialog(frame, retry_owned, layout=STANDARD):
-    # The two-step upgrade moves the banner up and the three cards down.
+def two_step_power(frame):
+    # Higher single offers share the banner and both captions. Only the step
+    # indicators distinguish them before reading the different card rows.
     if (
         all(near(frame, x, 199, [0, 168, 217]) for x in (51, 266))
         and read(frame, (92, 188, 225, 214)).upper() == "POWER UP!"
         and read(frame, (83, 224, 233, 245)) == "Select a Skill to learn!"
     ):
         active = [near(frame, x, 258, [74, 112, 215]) for x in (140, 165)]
+        if not any(active) and not any(
+            near(frame, x, 258, [170, 134, 135]) for x in (140, 165)
+        ):
+            return None
         if active.count(True) != 1:
             return {"screen": "settling"}
         rows = (282, 365, 448)
@@ -749,6 +756,10 @@ def quick_dialog(frame, retry_owned, layout=STANDARD):
         return dict(
             screen="skills", skills=names, reroll=False, power_step=active.index(True) + 1
         )
+    return None
+
+
+def quick_dialog(frame, retry_owned, layout=STANDARD):
     if offer := skill_dialog(frame, retry_owned, layout, quick=True):
         return offer
     if (
