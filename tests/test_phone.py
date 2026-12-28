@@ -27,6 +27,17 @@ class CaptureTest(unittest.TestCase):
                 self.assertEqual(self.phone.raw_capture(), b"next")
                 adb.assert_called_with("exec-out", "screencap")
 
+    def test_stale_automated_tap_is_cancelled_before_adb(self):
+        from rogue_bot.adapters.device.capture import FrameBuffer
+
+        self.phone.mode = "grpc"
+        self.phone.source = Mock(frames=FrameBuffer())
+        self.phone.last = None
+        self.assertFalse(self.phone.tap((156, 348), False, cancelled=lambda: False))
+        self.phone.adb.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            self.phone.tap((156, 348), False)
+
     def test_focus_lost(self):
         self.phone.verify.side_effect = RuntimeError("foreground")
         with self.assertRaises(RuntimeError):

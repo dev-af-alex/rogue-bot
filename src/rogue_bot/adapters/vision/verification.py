@@ -92,6 +92,8 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
         )
     if screen == "revive":
         return revive_offer(latest) != view
+    if view.get("game") == "wise_monk":
+        return vision.wise_monk(latest) != view
     if screen == "spin":
         return vision.lucky_treasure(latest, layout_of(view)) != view
     if screen == "vendor":

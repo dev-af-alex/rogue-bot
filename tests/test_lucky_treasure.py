@@ -12,6 +12,36 @@ from tests.support import make_session
 
 
 class LuckyTreasureTest(unittest.TestCase):
+    def test_wise_monk_requires_matching_spin_prompt(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        labels = {
+            (98, 59, 221, 86): "Wise Monk",
+            (113, 615, 205, 653): "SPIN",
+            (53, 502, 265, 530): "Meditate to learn a skill",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.local(frame)
+            self.assertEqual(view, {"screen": "spin", "game": "wise_monk"})
+            series = Series(1, phase="playing")
+            self.assertEqual(plan(view, series, set(), frame), ("spin", (159, 634)))
+            self.assertFalse(stale(frame, view, (159, 634), series, None))
+            labels[113, 615, 205, 653] = "SPIN 10"
+            self.assertTrue(stale(frame, view, (159, 634), series, None))
+            labels[26, 504, 290, 530] = "Spend 25% HP to meditate again"
+            labels.pop((53, 502, 265, 530))
+            frame[634 * 4, 43 * 4] = [215, 241, 255]
+            frame[635 * 4, 25 * 4] = [69, 38, 50]
+            paid = vision.wise_monk(frame)
+            self.assertEqual(paid, {"screen": "dismiss", "game": "wise_monk"})
+            self.assertEqual(plan(paid, series, set(), frame), ("dismiss", (44, 634)))
+            self.assertTrue(stale(frame, view, (159, 634), series, None))
+            frame[634 * 4, 43 * 4] = 0
+            self.assertTrue(stale(frame, paid, (44, 634), series, None))
+
     def test_higher_spin_requires_same_free_spin_prompt(self):
         from rogue_bot.adapters.vision.verification import stale
         from rogue_bot.domain.layout import HIGHER

@@ -639,6 +639,22 @@ def claim_reward(frame):
             return {**offer, "reason": "tap anywhere to claim"}
 
 
+def wise_monk(frame):
+    if read(frame, (98, 59, 221, 86)) != "Wise Monk":
+        return None
+    if (
+        near(frame, 43, 634, [215, 241, 255])
+        and near(frame, 25, 635, [69, 38, 50])
+        and read(frame, (26, 504, 290, 530)) == "Spend 25% HP to meditate again"
+    ):
+        return {"screen": "dismiss", "game": "wise_monk"}
+    if (
+        read(frame, (53, 502, 265, 530)) == "Meditate to learn a skill"
+        and read(frame, (113, 615, 205, 653)) == "SPIN"
+    ):
+        return {"screen": "spin", "game": "wise_monk"}
+
+
 def lucky_treasure(frame, layout=STANDARD):
     dy = layout.center
     if "LUCKY TREASURE" not in read(frame, layout.dialog(32, 204, 290, 245)):
@@ -714,6 +730,19 @@ def near(frame, x, y, bgr):
 
 
 def skill_dialog(frame, retry_owned, layout, *, quick=False):
+    if (
+        all(near(frame, x, 255, [0, 168, 217]) for x in (51, 266))
+        and read(frame, (92, 242, 225, 270)).upper() in ("POWER UP!", "LEVEL UP!")
+        and read(frame, (83, 278, 233, 299)) == "Select a Skill to learn!"
+    ):
+        names = skill_names(frame, (309, 392))
+        count = visible_slots(frame, (309, 392, 475))
+        if count == 1 and not names[1] and trash_label(frame, 309):
+            return dict(screen="settling", cards=["Trash"], centered_cards=True)
+        if all(names) and count == 2:
+            reroll = read(frame, STANDARD.reroll_box).lower().replace(" ", "") == "reroll(1)"
+            return dict(screen="skills", skills=names, reroll=reroll, centered_cards=True)
+        return {"screen": "settling"}
     if offer := two_step_power(frame):
         return offer
     # Both the fast color probe and the OCR fallback must inspect the same rows.
@@ -884,6 +913,8 @@ def board_screen(
             outcome = battle_result(resample(frame), candidate) or outcome
         if outcome:
             return outcome
+    if monk := wise_monk(frame):
+        return monk
     if power_next(frame):
         return {"screen": "power_next"}
     for candidate in layout.candidates():

@@ -9,6 +9,7 @@ from typing import get_args
 import cv2
 import numpy as np
 
+from rogue_bot.adapters.device.capture import StaleFrame
 from rogue_bot.bootstrap.config import Capture, defaults
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
@@ -159,7 +160,12 @@ class Phone:
         if self.mode != "adb":
             if not self.source:
                 raise RuntimeError(Message("no_stream"))
-            self.source.frames.guard(self.last)
+            try:
+                self.source.frames.guard(self.last)
+            except StaleFrame:
+                if cancelled is None:
+                    raise
+                return False
         if cancelled is not None and cancelled():
             return False
         if at is not None and time.monotonic() - at > 0.012:

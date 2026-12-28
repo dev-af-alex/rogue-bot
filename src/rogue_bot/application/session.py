@@ -208,17 +208,17 @@ class Run:
                 raise RuntimeError(Message("exchange_balance"))
             if screen == "lake":
                 raise RuntimeError(Message("fishing_cost"))
-            if (
-                screen == "elite"
-                and self.series.phase != "playing"
-                and self.series.selected
-                and "cost" not in view
-            ):
-                raise RuntimeError(Message("elite_cost"))
             now = self.clock()
             if self.game.navigation.uncertain_since is None:
                 self.game.navigation.uncertain_since = now
             elif now - self.game.navigation.uncertain_since >= UNKNOWN_SECONDS:
+                if (
+                    screen == "elite"
+                    and self.series.phase != "playing"
+                    and self.series.selected
+                    and "cost" not in view
+                ):
+                    raise RuntimeError(Message("elite_cost"))
                 reason = view.get("reason") or view.get("error") or screen
                 raise RuntimeError(Message("uncertain", seconds=UNKNOWN_SECONDS, reason=reason))
             return

@@ -11,6 +11,8 @@ from rogue_bot.domain.strategy import vendor_side
 def settled_offer(view, previous):
     cards = view.get("cards")
     if cards and cards == previous:
+        if view.get("centered_cards"):
+            return dict(screen="skills", skills=cards, settled=True, centered_cards=True)
         return layout_of(view).mark({"screen": "skills", "skills": cards, "settled": True})
     return None
 

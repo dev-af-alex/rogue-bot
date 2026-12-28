@@ -100,6 +100,7 @@ class SkillObservation:
     settled: bool
     reroll: bool
     power_step: int | None
+    centered_cards: bool
 
     @classmethod
     def from_view(cls, view):
@@ -110,6 +111,7 @@ class SkillObservation:
             partial or view.get("settled") is True,
             view.get("reroll") is True,
             view.get("power_step"),
+            view.get("centered_cards") is True or view.get("centered_pair") is True,
         )
 
     def confirmed_by(self, current):

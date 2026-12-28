@@ -162,6 +162,73 @@ class PowerUpTest(unittest.TestCase):
             vision.crop(frame, (100, 372, 260, 398))[:] = 180
             self.assertTrue(stale(frame, view, (156, 291), series, None))
 
+    def test_emulator_waits_for_dialog_animation(self):
+        for screen in ("power_next", "modifiers"):
+            with self.subTest(screen=screen):
+                run = make_session(self)
+                run.phone.mode = "grpc"
+                run.record = Mock()
+                run.clock = Mock(side_effect=[0, 0.3, 0.8])
+                view = {"screen": screen}
+                self.assertTrue(run.animation_pending(None, view))
+                self.assertTrue(run.animation_pending(None, view))
+                self.assertFalse(run.animation_pending(None, view))
+                run.phone.tap.assert_not_called()
+
+    def test_centered_trash_requires_empty_second_slot(self):
+        from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.domain.encounters import EncounterContext
+
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        frame[255 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
+        vision.crop(frame, (100, 346, 260, 372))[:] = 180
+        labels = {
+            (92, 242, 225, 270): "POWER UP!",
+            (83, 278, 233, 299): "Select a Skill to learn!",
+            (89, 309, 285, 329): "Trash",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            event = EncounterContext()
+            partial = vision.local(frame)
+            self.assertEqual(event.recheck(partial, lambda: 0)["screen"], "wait")
+            view = event.recheck(partial, lambda: 1)
+            series = Series(1, phase="playing")
+            self.assertEqual(plan(view, series, set(), frame), ("forced_trash", (156, 348)))
+            self.assertFalse(stale(frame, view, (156, 348), series, None))
+            vision.crop(frame, (100, 429, 260, 455))[:] = 180
+            self.assertTrue(stale(frame, view, (156, 348), series, None))
+
+    def test_centered_pair_requires_both_cards_to_match(self):
+        from rogue_bot.adapters.vision.verification import preview, stale
+
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        frame[255 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
+        for row in (309, 392):
+            vision.crop(frame, (100, row + 37, 260, row + 63))[:] = 180
+        labels = {
+            (92, 242, 225, 270): "POWER UP!",
+            (83, 278, 233, 299): "Select a Skill to learn!",
+            (89, 309, 285, 329): "Cleave",
+            (89, 392, 285, 412): "Shuriken Throw",
+        }
+        with patch.object(
+            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
+        ):
+            view = vision.skill_dialog(frame, None, vision.STANDARD, quick=True)
+            self.assertIsNotNone(view)
+            self.assertIsNotNone(plan(view, Series(1, phase="playing"), set(), frame)[0])
+            point = target(view, "Shuriken Throw")
+            self.assertEqual(point, (156, 431))
+            self.assertFalse(stale(frame, view, point, Series(1), preview(frame)))
+            labels[92, 242, 225, 270] = "LEVEL UP!"
+            labels[113, 588, 206, 614] = "Reroll (1)"
+            view = vision.skill_dialog(frame, None, vision.STANDARD)
+            self.assertTrue(view["reroll"])
+            labels[89, 392, 285, 412] = "Corrosion"
+            self.assertTrue(stale(frame, view, point, Series(1), preview(frame)))
+
     def test_higher_skill_dialog_requires_fresh_matching_cards(self):
         from rogue_bot.adapters.vision.verification import stale
 

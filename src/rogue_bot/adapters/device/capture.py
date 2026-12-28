@@ -37,6 +37,10 @@ def game_image(frame):
     return image
 
 
+class StaleFrame(RuntimeError):
+    """The decision expired before input was sent."""
+
+
 class FrameBuffer:
     def __init__(self):
         self.changed = Condition()
@@ -108,7 +112,7 @@ class FrameBuffer:
                 or now - self.latest.timestamp > MAX_AGE
                 or now - decision.timestamp > 2
             ):
-                raise RuntimeError(Message("stale_frame"))
+                raise StaleFrame(Message("stale_frame"))
 
 
 class Viewer:

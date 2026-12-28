@@ -90,8 +90,9 @@ def decide(view, owned, skills, *, prefer_shop=False):
     if isinstance(offer, ShopObservation):
         offers = tuple("" if name == "Trash" else name for name in offers)
     names = [skills.canonical(name) if name else None for name in offers]
-    special_offer = (
-        isinstance(offer, SkillObservation) and offer.settled and len(names) in (1, 2, 4)
+    special_offer = isinstance(offer, SkillObservation) and (
+        (offer.settled and len(names) in (1, 2, 4))
+        or (offer.centered_cards and len(names) == 2)
     )
     if (len(names) != 3 and not special_offer) or any(
         raw and not name for raw, name in zip(offers, names, strict=True)
@@ -114,7 +115,13 @@ def decide(view, owned, skills, *, prefer_shop=False):
 
 
 def target(view, action, skills):
+    if action == "dismiss" and view.get("game") == "wise_monk":
+        return 44, 634
+    if action == "spin" and view.get("game") == "wise_monk":
+        return 159, 634
     if action == "forced_trash":
+        if view.get("centered_cards") or view.get("centered_pair"):
+            return 156, 348
         return layout_of(view).skill_point(0)
     if action == "dig":
         return miner.center(view["cell"], layout_of(view))
@@ -135,6 +142,8 @@ def target(view, action, skills):
     index = [skills.canonical(name) for name in view["skills"]].index(action)
     if view["screen"] == "shop":
         return layout.shop_point(index)
+    if view.get("centered_cards") or view.get("centered_pair"):
+        return 156, 348 + 83 * index
     if "power_step" in view:
         return 156, 321 + 83 * index
     raised = len(view["skills"]) == 4 or (len(view["skills"]) == 3 and view.get("settled"))

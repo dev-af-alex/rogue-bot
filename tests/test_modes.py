@@ -320,6 +320,14 @@ class ChallengeTransitionTest(unittest.TestCase):
         self.assertEqual(run.series.completed, 1)
         self.assertEqual(run.db.execute("SELECT count(completed) FROM inputs").fetchone()[0], 2)
 
+    def test_missing_elite_price_waits_without_tapping_then_stops(self):
+        self.observe(0)
+        self.observe(3)
+        self.observe(4, {"screen": "elite"})
+        with self.assertRaisesRegex(RuntimeError, "Elite cost"):
+            self.observe(10, {"screen": "elite"})
+        self.run_bot.phone.tap.assert_called_once()
+
     def test_ready_retry_cancels_on_dialog_or_changed_balance(self):
         self.observe(0)
         self.observe(3)
@@ -327,6 +335,8 @@ class ChallengeTransitionTest(unittest.TestCase):
         self.observe(7, latest=dict(self.listing, energy=15))
         self.observe(8)
         self.observe(11, latest=dict(screen="elite", cost=5))
+        self.run_bot.phone.tap.assert_called_once()
+        self.observe(11.5, dict(screen="elite"))
         self.run_bot.phone.tap.assert_called_once()
         self.observe(12, dict(screen="elite", cost=5))
         self.run_bot.phone.tap.assert_called_with(
