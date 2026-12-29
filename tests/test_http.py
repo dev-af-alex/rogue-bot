@@ -164,6 +164,50 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(inventory["items"]), 8)
             self.assertIsNone((await self.client.get("/build")).json())
 
+    async def test_planner_preview_history_and_invalid_input(self):
+        from tests.test_planner import hq_export, planner_export
+
+        headers = {"origin": "http://localhost:8765"}
+        url = "/planner/import"
+        data = hq_export()
+        data["sections"]["account"] = {"unrelated": "do-not-keep"}
+        self.assertEqual((await self.client.post(url, json=data)).status_code, 403)
+        self.assertEqual(
+            (await self.client.post(url, headers=headers, content=b"{}")).status_code, 415
+        )
+        preview = await self.client.post(url, headers=headers, json=data)
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.json()["source"], "hq")
+        self.assertNotIn("do-not-keep", preview.text)
+        self.assertIsNone((await self.client.get("/planner")).json())
+        saved = await self.client.post(url + "?save=true", headers=headers, json=data)
+        self.assertEqual((await self.client.get("/planner")).json(), saved.json())
+        self.assertIn("observed_at", saved.json())
+        self.assertNotIn(b"do-not-keep", self.controller.builds.path.read_bytes())
+        self.assertIsNone((await self.client.get("/inventory")).json())
+        self.assertIsNone((await self.client.get("/build")).json())
+        for bad in [
+            {"version": 1, "format": "oops"},
+            [],
+            None,
+            {"format": "rogue-legend-planner-build", "version": 1},
+        ]:
+            response = await self.client.post(
+                url + "?save=true",
+                headers={**headers, "content-type": "application/json"},
+                json=bad,
+            )
+            self.assertEqual(response.status_code, 422)
+        self.assertEqual((await self.client.get("/planner")).json(), saved.json())
+        response = await self.client.post(
+            url + "?save=true", headers=headers, json=planner_export()
+        )
+        self.assertEqual(response.json()["source"], "planner")
+        self.assertEqual(
+            (await self.client.get("/planner?source=hq&uid=sim")).json(), saved.json()
+        )
+        self.assertIsNone((await self.client.get("/planner?uid=other")).json())
+
     async def test_events_reject_foreign_origin(self):
         response = await self.client.get("/events", headers={"Origin": "http://example.org"})
         self.assertEqual(response.status_code, 403)

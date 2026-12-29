@@ -866,7 +866,7 @@ canvas.interactive { cursor: crosshair; touch-action: none; }
 
 .tabs, #build .row { flex-wrap: wrap; }
 #buildHint, #buildInfo { margin: 12px 0; }
-#buildError { color: #ffa798; }
+#buildError, #plannerError { color: #ffa798; }
 #buildSummary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
@@ -880,15 +880,15 @@ canvas.interactive { cursor: crosshair; touch-action: none; }
 }
 #buildSummary strong { display: block; font-size: 21px; }
 #buildSummary div:last-child { background: #19322e; color: var(--mint); }
-#buildStats { columns: 2 350px; column-gap: 36px; margin: 0; }
-#buildStats div {
+#buildStats, #plannerNumbers dl { columns: 2 350px; column-gap: 36px; margin: 0; }
+#buildStats div, #plannerNumbers dl div {
   display: flex;
   break-inside: avoid;
   justify-content: space-between;
   padding: 7px 0;
   border-bottom: 1px solid var(--line);
 }
-#buildStats dd { margin-left: 10px; font-variant-numeric: tabular-nums; color: var(--mint); }
+#buildStats dd, #plannerNumbers dd { margin-left: 10px; font-variant-numeric: tabular-nums; color: var(--mint); }
 #build details { margin-top: 20px; }
 #unobserved { columns: 2 300px; color: var(--soft); }
 #inventoryResults { border-bottom: 1px solid var(--line); padding-bottom: 20px; }
@@ -907,13 +907,25 @@ canvas.interactive { cursor: crosshair; touch-action: none; }
   padding: 14px;
 }
 .equipmentGrid strong { font-size: 17px; }
-.equipmentGrid ol, #looseRunes { padding-left: 22px; margin: 8px 0; }
-#inventoryResults li { padding: 4px 0; overflow-wrap: anywhere; }
-#inventoryResults li small { display: block; color: #ffa798; }
-#looseRunes { columns: 2 320px; }
-#looseRunes li { break-inside: avoid; }
-#inventoryResults [data-rarity="Mythic"] { color: #ff909e; }
-#inventoryResults [data-rarity="Legendary"] { color: #ffce75; }
-#inventoryResults [data-rarity="Epic"] { color: #d3afff; }
-#inventoryResults [data-rarity="Rare"] { color: #8bd6ff; }
-#inventoryResults [data-rarity="Great"] { color: #aff1a5; }
+.equipmentGrid ol, .equipmentGrid ul, .looseRunes { padding-left: 22px; margin: 8px 0; }
+.itemList li { padding: 4px 0; overflow-wrap: anywhere; }
+.itemList li small { display: block; color: #ffa798; }
+.looseRunes { columns: 2 320px; }
+.looseRunes li { break-inside: avoid; }
+.itemList [data-rarity="Mythic"] { color: #ff909e; }
+.itemList [data-rarity="Legendary"] { color: #ffce75; }
+.itemList [data-rarity="Epic"] { color: #d3afff; }
+.itemList [data-rarity="Rare"] { color: #8bd6ff; }
+.itemList [data-rarity="Great"] { color: #aff1a5; }
+
+#planner { border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 16px; }
+#planner h2, #plannerActions strong { margin-right: auto; }
+#planner .hint { margin: 8px 0; }
+#planner summary { cursor: pointer; }
+#plannerMeta, #plannerNumbers dt { overflow-wrap: anywhere; }
+#plannerNumbers dl { margin-top: 10px; }
+#plannerStatus, #plannerTitle, #hqBookmark { color: var(--mint); }
+#hqBookmark { font-weight: 650; cursor: grab; margin-right: 6px; }
+#plannerActions { margin-top: 16px; color: var(--gold); }
+#plannerActions button { color: #f7f8ff; }
+#savePlanner { border-color: var(--mint); }

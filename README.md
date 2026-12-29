@@ -28,6 +28,8 @@ Open the [phone dashboard](http://127.0.0.1:8765) or [emulator dashboard](http:/
 
 With the Shuriken preset selected and the game on its home screen, choose **Character → Refresh stats**. The bot visits Stats Details, reads the full table locally and returns home. The panel shows the last complete snapshot and an estimated ordinary Shuriken hit. **Refresh inventory** reads the six equipped items, their sockets, spare gear and loose rune stacks. Opening item cards can clear NEW badges. [Build reference and storage (RU)](docs/build.md).
 
+For a quick inventory update without ADB, open **Character → Import from Rogue HQ**. Drag the bookmark link to your bookmarks bar once. Launch Rogue HQ from the panel, sign in on the site and click the bookmark in the planner tab. Review the preview before saving. You can also load an **Export Build** JSON with a complete inventory. Account snapshots, planner models and device scans have separate histories.
+
 ## How it works
 
 The bot checks that the game is in front, reads a fresh frame with OpenCV and Tesseract and chooses an action from the current screen and run history. Before sending input through ADB it checks a second frame. A changed offer can cancel the tap. If the last command has an unknown outcome, the bot blocks automatic resume.

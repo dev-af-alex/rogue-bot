@@ -16,6 +16,16 @@ The launch form uses `supports_runs`, `supports_join` and `supports_codex` from 
 
 [Character](build.md) loads the latest Shuriken stats and inventory independently with `GET /build` and `GET /inventory`. An origin-checked POST to the corresponding URL starts a local ADB scan from the game home screen. `POST /build/cancel` stops either scan. State updates expose `device_action` (`stats` or `inventory`), `inventory_count` (entries checked), `build_error` and `build_revision`. The tab fetches both snapshots after completion. A scan holds the user device lock and cannot run alongside a series or manual input. It never starts the emulator or a series.
 
+The [planner client](../src/rogue_bot/interfaces/static/planner.js) accepts a build message for ten minutes from the exact Rogue HQ tab opened by the panel. Only the two listed HTTPS origins are allowed. The bookmark sends selected game fields to the panel origin. Authentication stays on Rogue HQ. A local file picker accepts the same account format or a saved model.
+
+| Local API | Behavior |
+|---|---|
+| `POST /planner/import` | Preview a v1 `rogue-planner-rogue-hq-export` or `rogue-legend-planner-build` JSON body up to 8 MiB. Send `Content-Type: application/json` and an `Origin` matching the panel URL. |
+| `POST /planner/import?save=true` | Validate again and append the normalized snapshot to SQLite. The reply adds `observed_at` in Unix seconds. |
+| `GET /planner` | Latest saved snapshot or `null`. Optionally filter by `source=hq` or `source=planner` and game `uid` when available. |
+
+These endpoints do not access Android or contact the game. Invalid input returns 422, oversize bodies 413, unsupported content types 415 and origin failures 403. No import replaces Stats Details or the device inventory.
+
 ### Analytics and video capture
 
 `GET /analytics` starts a single [analytics worker](../src/rogue_bot/interfaces/analytics.py) on demand. It reads journals once per snapshot, aggregates statistics for each filter and serializes JSON in a spawned process. The browser requests `?views=true` on first use and after a result or interruption, using the same state updates as the dashboard. A hidden tab defers the request. Filtering, changing language and reopening an unchanged snapshot use browser memory. `?run=...` remains available for single views. The worker keeps the existing bounded analytics cache and exits with the panel. Keep `freeze_support()` in the launcher for the frozen Windows build. Test with `tests.test_http`, `tests.test_run_analytics`, `tests.test_emulator` and the browser smoke test.

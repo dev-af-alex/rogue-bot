@@ -1,5 +1,6 @@
 """Loopback HTTP boundary for the local dashboard."""
 
+import json
 import sqlite3
 import subprocess
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from typing import Literal, Protocol
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from rogue_bot.adapters.catalog import build_catalog
@@ -26,6 +28,7 @@ from rogue_bot.bootstrap.config import Options, Retention, defaults, series_root
 from rogue_bot.bootstrap.messages import CATALOGS, Message, panel_error
 from rogue_bot.domain.build import shuriken_hit, stat_names
 from rogue_bot.domain.modes import MODES
+from rogue_bot.domain.planner import import_build
 from rogue_bot.interfaces import live
 from rogue_bot.interfaces.analytics import AnalyticsWorker
 from rogue_bot.interfaces.events import StateFeed
@@ -199,6 +202,52 @@ def current_inventory(request: Request):
 def refresh_inventory(request: Request):
     request.app.state.control.refresh_build(inventory=True)
     return {"ok": True}
+
+
+@router.get("/planner")
+def current_planner(
+    request: Request, source: Literal["planner", "hq"] | None = None, uid: str | None = None
+):
+    try:
+        snapshot = request.app.state.control.builds.latest_planner(source, uid)
+        return JSONResponse(snapshot, headers={"Cache-Control": "no-store"})
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        raise HTTPException(503, Message("build_storage").payload()) from exc
+
+
+@commands.post("/planner/import")
+async def planner_import(request: Request, save: bool = False):
+    if (
+        request.headers.get("content-type", "").split(";")[0].strip().lower()
+        != "application/json"
+    ):
+        raise HTTPException(415, Message("planner_file").payload())
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 8 * 1024 * 1024:
+            raise HTTPException(413, Message("planner_file").payload())
+        body.extend(chunk)
+
+    def decode():
+        try:
+            result = import_build(json.loads(body), build_catalog())
+            if save:
+                result = request.app.state.control.builds.save_planner(result)
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
+        except (
+            ValueError,
+            TypeError,
+            AttributeError,
+            KeyError,
+            IndexError,
+            OverflowError,
+            RecursionError,
+        ) as exc:
+            raise HTTPException(422, Message("planner_file").payload()) from exc
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(503, Message("build_storage").payload()) from exc
+
+    return await run_in_threadpool(decode)
 
 
 @commands.post("/build/cancel")

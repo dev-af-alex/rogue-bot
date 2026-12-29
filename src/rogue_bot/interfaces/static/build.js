@@ -71,7 +71,7 @@ function runeLabel(rune) {
   return line;
 }
 
-function itemCard(item) {
+function itemCard(item, ordered) {
   const card = document.createElement('article');
   const rank = item.rank ? ' +' + item.rank : '';
   const name = node('strong', item.name + rank);
@@ -80,22 +80,28 @@ function itemCard(item) {
     node('small', t('inventory.' + (item.position || item.slot))),
     name,
     node('span', item.rarity + ' · ' + t('inventory.level', item)),
-    node('small', item.basic.join(' · ')),
   );
+  if (item.basic.length) card.append(node('small', item.basic.join(' · ')));
   if (item.infusion)
     card.append(node('small', [t('inventory.infusion', { level: item.infusion }), ...item.bonuses].join(' · ')));
-  const sockets = document.createElement('ol');
+  const sockets = document.createElement(ordered ? 'ol' : 'ul');
   let locked = 0;
+  let unknown = 0;
   for (const [index, rune] of item.sockets.entries()) {
     if (rune === 'locked') {
       locked++;
       continue;
     }
+    if (rune === 'unknown') {
+      unknown++;
+      continue;
+    }
     const row = rune === 'empty' ? node('li', t('inventory.empty_socket')) : runeLabel(rune);
-    row.value = index + 1;
+    if (ordered) row.value = index + 1;
     sockets.append(row);
   }
   if (sockets.childElementCount) card.append(sockets);
+  if (unknown) card.append(node('small', t('planner.filled', { filled: item.filled, total: unknown })));
   if (locked) card.append(node('small', t('inventory.locked', { count: locked })));
   return card;
 }
@@ -105,14 +111,18 @@ function drawInventory() {
   if (!inventory) return bind('inventoryInfo', 'inventory.empty');
   const date = new Date(inventory.observed_at * 1000).toLocaleString(locale);
   bind('inventoryInfo', 'inventory.updated', { date, device: inventory.serial });
-  const worn = inventory.items.filter(item => item.position);
-  const spares = inventory.items.filter(item => !item.position);
+  renderInventory($('inventoryResults'), inventory);
+}
+
+export function renderInventory(root, snapshot) {
+  const part = name => root.querySelector('.' + name);
+  const worn = snapshot.items.filter(item => item.position);
+  const spares = snapshot.items.filter(item => !item.position);
   const installed = worn.flatMap(item => item.sockets).filter(rune => rune.text);
-  bind('equippedTitle', 'inventory.equipped', { items: worn.length, runes: installed.length });
-  bind('sparesTitle', 'inventory.spares', { count: spares.length });
-  const count = inventory.runes.reduce((sum, rune) => sum + rune.quantity, 0);
-  bind('runesTitle', 'inventory.runes', { count });
-  $('equipped').replaceChildren(...worn.map(itemCard));
+  bind(part('equippedTitle'), 'inventory.equipped', { items: worn.length, runes: installed.length });
+  bind(part('sparesTitle'), 'inventory.spares', { count: spares.length });
+  const ordered = snapshot.source !== 'hq';
+  part('equipped').replaceChildren(...worn.map(item => itemCard(item, ordered)));
   const groups = new Map();
   for (const item of spares) {
     const key = JSON.stringify(item);
@@ -120,12 +130,17 @@ function drawInventory() {
     if (group) group.count++;
     else groups.set(key, { item, count: 1 });
   }
-  $('spares').replaceChildren(...Array.from(groups.values(), ({ item, count }) => {
-    const card = itemCard(item);
+  part('spares').replaceChildren(...Array.from(groups.values(), ({ item, count }) => {
+    const card = itemCard(item, ordered);
     if (count > 1) card.querySelector('strong').prepend(count + ' × ');
     return card;
   }));
-  $('looseRunes').replaceChildren(...inventory.runes.map(rune => {
+  renderRunes(part('runesTitle'), part('looseRunes'), snapshot.runes, 'inventory.runes');
+}
+
+export function renderRunes(title, list, runes, key) {
+  bind(title, key, { count: runes.reduce((sum, rune) => sum + rune.quantity, 0) });
+  list.replaceChildren(...runes.map(rune => {
     const row = runeLabel(rune);
     row.prepend(node('strong', rune.quantity + ' × ' + t('inventory.' + rune.slot) + ' · '));
     return row;

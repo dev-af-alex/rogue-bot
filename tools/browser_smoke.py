@@ -1,5 +1,6 @@
 """Run a real loopback panel with an isolated fake device, no Android input."""
 
+import json
 import os
 import socket
 import time
@@ -177,7 +178,120 @@ def check_translated_data(browser, url):
     expect(page.locator("#scanInventory")).to_have_text("Refresh inventory")
     expect(page.locator("#looseRunes")).to_contain_text("2 × Weapon")
     expect(page.locator("#buildSummary")).to_contain_text("Shuriken hit")
+    check_planner_import(page, item, stack)
     page.close()
+
+
+def check_planner_import(page, item, stack):
+    """Run the bookmark in a separate, simulated HQ tab. Never use a real login."""
+    origin = "https://rogue.desoware.nl"
+    page.context.route(
+        origin + "/**",
+        lambda route: route.fulfill(
+            content_type="text/html", body='<iframe class="rlp-frame"></iframe>'
+        ),
+    )
+    export = dict(
+        format="rogue-planner-rogue-hq-export",
+        version=1,
+        sections=dict(
+            account=dict(private="omit"),
+            equipmentRunes=dict(pieces=[], runes=[]),
+            equippedBuild=dict(
+                build=dict(
+                    slots=[], runes=[], heroes=[dict(name="Sam", level=12, extra=5), None]
+                )
+            ),
+            loadouts=dict(loadouts=[dict(name="Dungeon", missing=1, extra=5)]),
+        ),
+    )
+    requests = []
+
+    def fake_import(route):
+        body = route.request.post_data_json
+        requests.append(body)
+        hq = body["format"] == export["format"]
+        route.fulfill(
+            json=dict(
+                source="hq" if hq else "planner",
+                observed_at=1,
+                items=[
+                    dict(item, position="weapon"),
+                    dict(item, position=None, sockets=["unknown"], filled=1),
+                ],
+                runes=[stack],
+                unplaced=[stack] if hq else [],
+                team=dict(heroes=[dict(name="Sam", level=12)]) if hq else {},
+                loadouts=[dict(name="Dungeon", gear={"weapon": 0}, missing=1, ignored=2)]
+                if hq
+                else [],
+                calculated={} if hq else dict(current=dict(final=dict(ATK=240), power=500)),
+            )
+        )
+
+    page.route("**/planner/import*", fake_import)
+    with page.expect_popup() as popup:
+        page.locator("#openHQ").click()
+    child = popup.value
+    child.wait_for_load_state()
+    child.evaluate(
+        """data => {
+        document.querySelector('iframe').readPlannerBuild = async () => data;
+        document.querySelector('iframe').plannerScope = 'player/sim';
+    }""",
+        export,
+    )
+    # Neither an unrelated opener nor a different origin may start an import.
+    page.evaluate(
+        """([origin, data]) => window.dispatchEvent(new MessageEvent('message', {
+        source: window, origin, data: {type: 'rogue-build', data}
+    }))""",
+        [origin, export],
+    )
+    child.evaluate("window.name = 'test-hq'")
+    page.evaluate(
+        """data => window.dispatchEvent(new MessageEvent('message', {
+        source: window.open('', 'test-hq'), origin: 'https://unrelated.invalid',
+        data: {type: 'rogue-build', data}
+    }))""",
+        export,
+    )
+    expect(page.locator("#plannerStatus")).to_contain_text("bookmark")
+    bookmark = page.locator("#hqBookmark").get_attribute("href")
+    child.evaluate("url => { location.href = url; }", bookmark)
+    expect(page.locator("#plannerActions")).to_be_visible()
+    child.close()
+    assert len(requests) == 1
+    sent = requests[0]["sections"]
+    assert "account" not in sent
+    assert sent["equipmentRunes"]["uid"] == "sim"
+    assert sent["equippedBuild"]["build"]["heroes"] == [dict(name="Sam", level=12)]
+    assert sent["loadouts"]["loadouts"] == [dict(name="Dungeon", missing=1)]
+    expect(page.locator("#plannerInventory .equipped ul")).to_contain_text("Fire DMG")
+    expect(page.locator("#unplacedTitle")).to_contain_text("2")
+    page.locator("#loadoutTitle").click()
+    expect(page.locator("#loadoutList")).to_contain_text("Dungeon · 1/6")
+    expect(page.locator("#loadoutList small")).to_contain_text("Skipped rune assignments · 2")
+    page.locator("#cancelPlanner").click()
+    expect(page.locator("#plannerResult")).to_be_hidden()
+    assert len(requests) == 1
+
+    model = dict(format="rogue-legend-planner-build", version=1)
+    with page.expect_file_chooser() as picker:
+        page.locator("#choosePlanner").click()
+    picker.value.set_files(
+        dict(name="model.json", mimeType="application/json", buffer=json.dumps(model).encode())
+    )
+    expect(page.locator("#plannerTitle")).to_have_text("Build Planner model")
+    page.locator("#plannerNumbers summary").click()
+    expect(page.locator("#plannerNumbers dl")).to_contain_text("240")
+    expect(page.locator("#buildStats")).to_contain_text("+25%")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    with page.expect_request("**/planner/import?save=true"):
+        page.locator("#savePlanner").click()
+    expect(page.locator("#plannerActions")).to_be_hidden()
+    expect(page.locator("#plannerTitle")).to_contain_text("saved")
+    assert requests[1:] == [model, model]
 
 
 def mock_video(page, *, emulator=False):

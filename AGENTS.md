@@ -5,6 +5,7 @@ Run `git status --short --branch` first. Preserve existing changes. Read the rel
 | Task | Start here |
 |---|---|
 | Modes, actions, state, OCR, Daily Routine, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
+| Character, Rogue HQ, Build Planner and Android catalogs | [Build (RU)](docs/build.md) · [Game and recognition](docs/task-map.md#game-and-recognition) · [Dashboard API](docs/dashboard.md#character-stats) |
 | Character stats, inventory scans, equipment, runes and damage | [Build (RU)](docs/build.md) · [Task map](docs/task-map.md#game-and-recognition) |
 | ADB, video, emulator power, recovery and updates | [Devices and recovery](docs/task-map.md#devices-and-recovery) · [Launch profiles](docs/task-map.md#launch-profiles) · [AVD setup](docs/emulator.md) |
 | Codex, logs, dashboard, CLI, configuration and packaging | [Tools and interfaces](docs/task-map.md#tools-and-interfaces) · [Dashboard](docs/dashboard.md) |
@@ -38,3 +39,4 @@ Use a fake AVD for power and recovery tests. Check launchers without device acce
 - Reproduce bugs in a test before fixing them. Test both action selection and cancellation. Check detector order and `adapters/vision/verification.py` conditions. Preserve focus, frame freshness and cost checks.
 - Use temporary directories and a simulated device. Require an explicit user request to start a series, send input to a real phone, send frames to Codex or publish a release. Using `--model` with `rogue-benchmark` uploads images and uses quota.
 - Keep screenshots, logs, ADB keys, Codex profiles and personal settings out of Git and builds. Never clear user directories for tests.
+- Use synthetic planner exports for tests. Keep account exports, browser sessions and local build history out of Git.

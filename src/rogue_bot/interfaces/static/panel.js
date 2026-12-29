@@ -8,6 +8,7 @@ import { analyticsState, loadAnalytics } from './analytics.js';
 import { stopVideo } from './video.js';
 import { initSetup } from './setup.js';
 import { loadBuild, renderBuild } from './build.js';
+import { loadPlanner } from './planner.js';
 import { watchState } from './events.js';
 
 let modes, active = false, busy = false;
@@ -109,7 +110,10 @@ for (const tab of ['overview', 'reports', 'character']) {
     $('build').hidden = tab !== 'character';
     if (tab !== 'overview') stopVideo();
     if (tab === 'reports') loadAnalytics();
-    if (tab === 'character') loadBuild();
+    if (tab === 'character') {
+      loadPlanner();
+      loadBuild();
+    }
   };
 }
 $('scanInventory').onclick = () => command('/inventory');

@@ -14,6 +14,7 @@ DASHBOARD_ASSETS = (
     "monitor.js",
     "panel.css",
     "panel.js",
+    "planner.js",
     "setup.js",
     "video.js",
 )

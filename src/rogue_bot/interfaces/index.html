@@ -148,6 +148,58 @@
         <button id="reports" aria-pressed="false" aria-controls="analytics" data-i18n="analytics.title"></button>
       </nav>
       <section id="build" class="panel" hidden>
+        <section id="planner">
+          <div class="row">
+            <h2 data-i18n="planner.heading"></h2>
+            <button id="openHQ" data-i18n="planner.open"></button>
+            <button id="choosePlanner" data-i18n="planner.file"></button>
+            <input id="plannerFile" type="file" accept=".json,application/json" hidden />
+          </div>
+          <p class="hint">
+            <a id="hqBookmark" draggable="true" data-i18n="planner.bookmark"></a>
+            <span data-i18n="planner.help"></span>
+          </p>
+          <p class="hint" data-i18n="planner.alternative"></p>
+          <p id="plannerStatus" role="status" hidden></p>
+          <p id="plannerError" role="alert" hidden></p>
+          <div id="plannerActions" hidden>
+            <div class="row">
+              <strong data-i18n="planner.preview"></strong>
+              <button id="savePlanner" data-i18n="planner.save"></button>
+              <button id="cancelPlanner" data-i18n="planner.cancel"></button>
+            </div>
+          </div>
+          <details id="plannerResult" hidden>
+            <summary id="plannerTitle"></summary>
+            <p id="plannerMeta" class="hint"></p>
+            <div id="plannerNumbers"></div>
+            <details id="plannerLoadouts" class="itemList" hidden>
+              <summary id="loadoutTitle"></summary>
+              <ul id="loadoutList"></ul>
+            </details>
+            <details id="plannerTeam" class="itemList" hidden>
+              <summary data-i18n="planner.team"></summary>
+              <ul id="teamList"></ul>
+            </details>
+            <div id="plannerInventory" class="itemList">
+              <h3 class="equippedTitle"></h3>
+              <div class="equipmentGrid equipped"></div>
+              <details>
+                <summary class="sparesTitle"></summary>
+                <div class="equipmentGrid spares"></div>
+              </details>
+              <details>
+                <summary class="runesTitle"></summary>
+                <ul class="looseRunes"></ul>
+              </details>
+              <details id="unplaced" hidden>
+                <summary id="unplacedTitle"></summary>
+                <small data-i18n="planner.unplaced_hint"></small>
+                <ul id="unplacedRunes" class="looseRunes"></ul>
+              </details>
+            </div>
+          </details>
+        </section>
         <div class="row">
           <h2 data-i18n="build.heading"></h2>
           <button id="scan" data-i18n="build.refresh" disabled></button>
@@ -157,16 +209,16 @@
         <p id="buildHint" class="hint" role="status" data-i18n="build.help"></p>
         <p id="buildError" role="alert" hidden></p>
         <p id="inventoryInfo" role="status"></p>
-        <div id="inventoryResults" hidden>
-          <h3 id="equippedTitle"></h3>
-          <div class="equipmentGrid" id="equipped"></div>
+        <div id="inventoryResults" class="itemList" hidden>
+          <h3 id="equippedTitle" class="equippedTitle"></h3>
+          <div class="equipmentGrid equipped" id="equipped"></div>
           <details>
-            <summary id="sparesTitle"></summary>
-            <div class="equipmentGrid" id="spares"></div>
+            <summary id="sparesTitle" class="sparesTitle"></summary>
+            <div class="equipmentGrid spares" id="spares"></div>
           </details>
           <details>
-            <summary id="runesTitle"></summary>
-            <ul id="looseRunes"></ul>
+            <summary id="runesTitle" class="runesTitle"></summary>
+            <ul class="looseRunes" id="looseRunes"></ul>
           </details>
         </div>
         <p id="buildInfo" role="status"></p>

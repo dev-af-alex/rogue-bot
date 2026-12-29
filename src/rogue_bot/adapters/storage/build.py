@@ -105,3 +105,44 @@ class BuildHistory:
             data = dict(snapshot)
             data.update(json.loads(data.pop("payload")))
             return data
+
+    def save_planner(self, snapshot):
+        """Keep simulated and online data separate from measured device history."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS planner_snapshots(
+                    id INTEGER PRIMARY KEY, source TEXT NOT NULL, uid TEXT,
+                    observed_at REAL NOT NULL, payload TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS planner_profile ON planner_snapshots(source,uid,id);
+            """)
+            recorded = dict(snapshot, observed_at=time.time())
+            db.execute(
+                "INSERT INTO planner_snapshots(source,uid,observed_at,payload) VALUES(?,?,?,?)",
+                (
+                    snapshot["source"],
+                    snapshot["uid"],
+                    recorded["observed_at"],
+                    json.dumps(recorded, allow_nan=False),
+                ),
+            )
+            return recorded
+
+    def latest_planner(self, source=None, uid=None):
+        if not self.path.is_file():
+            return None
+        with closing(sqlite3.connect(self.path)) as db:
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='planner_snapshots'"
+            ).fetchone():
+                return None
+            row = db.execute(
+                """
+                SELECT payload FROM planner_snapshots
+                WHERE (? IS NULL OR source=?) AND (? IS NULL OR uid=?)
+                ORDER BY id DESC LIMIT 1
+            """,
+                (source, source, uid, uid),
+            ).fetchone()
+            return json.loads(row[0]) if row else None
