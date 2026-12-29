@@ -233,6 +233,60 @@ class EventLoopTest(unittest.TestCase):
             self.assertTrue(settled(self.image))
         self.phone.tap.assert_not_called()
 
+    def shop_rescan_time(self, animation, skill=""):
+        from functools import partial
+
+        from tests.support import Clock
+
+        clock = Clock()
+        self.run.clock = clock
+        self.phone.mode = "grpc"
+        self.phone.before_input = VideoFrame(self.image, 1, 0, 1)
+        self.phone.after_input = 0.15
+        self.phone.wait_for_signal = partial(Phone.wait_for_signal, self.phone)
+        offer = dict(
+            screen="shop",
+            skills=["", skill, ""],
+            stat="ATK",
+            refresh=False,
+            balance_label="120",
+        )
+        digits = ocr.crop(self.image, STANDARD.token_box)[:10, :10]
+
+        def sample(after, timeout):
+            clock.advance(min(max(after - clock(), 0.05), timeout))
+            if clock() < animation:
+                digits[:] = 255 - digits
+            return VideoFrame(self.image, 2, clock(), 1)
+
+        def recognize(frame):
+            if self.phone.tap.called:
+                (self.path / "stop").touch()
+                return {"screen": "wait"}
+            self.assertEqual(clock(), 0)
+            return offer
+
+        self.phone.source.frames.wait_update.side_effect = sample
+        with (
+            patch("rogue_bot.adapters.device.phone.time.monotonic", clock),
+            patch.object(self.run, "recognize", recognize),
+            patch("rogue_bot.adapters.vision.verification.local", return_value=offer),
+        ):
+            self.run.play()
+        self.phone.tap.assert_called_once()
+        return clock()
+
+    def test_shop_rescans_when_silver_settles_after_combat_timeout(self):
+        elapsed = self.shop_rescan_time(0.68)
+        self.assertGreaterEqual(elapsed, 0.75)
+        self.assertLess(elapsed, 0.9)
+
+    def test_shop_still_rescans_if_counter_never_settles(self):
+        self.assertAlmostEqual(self.shop_rescan_time(2), 0.9)
+
+    def test_skill_purchase_allows_a_longer_silver_animation(self):
+        self.assertAlmostEqual(self.shop_rescan_time(2, "Shuriken Throw"), 1.0)
+
     def test_combat_probe_wakes_on_controls_without_ocr(self):
         badge = ocr.crop(self.image, (15, 646, 68, 672))
         badge[:] = (70, 45, 55)

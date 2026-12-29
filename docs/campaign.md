@@ -57,7 +57,7 @@ In Adventure and Elite, the bot checks **Revive Now!** locally. It taps a single
 
 Before tapping, the bot rechecks the offer on a fresh frame. It never spends gems on a revive. If it cannot verify a free option, it waits.
 
-Between a result and the next start, the bot dismisses event notices using **Tap anywhere to close** at the bottom. In **Album Ending Soon!**, it waits for this prompt and taps it, skipping **Go Now**.
+The bot waits for the home screen to stay visible for 2 seconds before the first start and 4 seconds after a result, when promotions can appear late. It samples the menu at the normal waiting cadence. A notice resets the timer. The bot dismisses event notices using **Tap anywhere to close** at the bottom. In **Album Ending Soon!**, it waits for this prompt and taps it, skipping **Go Now**.
 
 ## Minigames
 

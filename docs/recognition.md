@@ -26,7 +26,9 @@ The gRPC stream supplies full-size frames without resizing. The bot first reques
 
 The bot loads the English Tesseract model once per worker thread. By default, it falls back to the Tesseract CLI if the native library is unavailable. Set `ROGUE_OCR=native` to require the library or `ROGUE_OCR=cli` to force the CLI. A 128-entry cache covers selected labels and names only when preprocessed pixels match exactly. When the bot reads prices, balances or confirmations, it bypasses this cache. The remaining campaign energy is generally informational. A [READY retry](campaign.md#elite) also checks the previous energy reading.
 
-After a tap, streaming capture waits at least 150 ms for the screen to change and settle. During automatic play, lightweight video checks watch for a change in controls, a reward or a revive offer. After a purchase or a balance mismatch, the bot watches the silver digits for 100 ms of stability. Both waits end within 600 ms. Each signal triggers a new foreground check and a fresh frame. Every tap still requires separate verification.
+After a tap, streaming capture waits at least 150 ms for the screen to change and settle. During automatic play, lightweight video checks watch for a change in controls, a reward or a revive offer for up to 600 ms.
+
+In the shop, recognition resumes as soon as the silver digits stay stable for 100 ms. The wait is capped at 1 second after buying a skill and 900 ms after a stat upgrade, a refresh or a balance mismatch. Each signal or timeout triggers a new foreground check and a fresh frame. Every tap still requires separate verification.
 
 ## Codex setup and benchmarking
 

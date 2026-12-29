@@ -162,7 +162,10 @@ class Run:
         start = time.monotonic()
         self.recorder.observe(self.snap, view, action)
         self.timing.details["recording"] = time.monotonic() - start
-        self.waiting = view.get("screen") == "wait"
+        # Keep the home observation in the journal but throttle scans during the notice window.
+        self.waiting = view.get("screen") == "wait" or (
+            view.get("screen") == "home" and action is None
+        )
         self.history.record(self.path, self.series, view, action, self.timing)
         if action:
             self.apply(view, action, observed=True)
@@ -204,6 +207,11 @@ class Run:
         view = self.recognize(frame)
         self.process_observation(frame, view)
 
+    def watch_balance(self, view, *, bought_skill=False):
+        # Larger deductions can keep the last digit moving for almost a second.
+        self.watch = shop_watch(layout_of(view), self.clock)
+        self.watch_timeout = 1.0 if bought_skill else 0.9
+
     def process_observation(self, frame, view):
         screen = view["screen"]
         self.game.observe(view)
@@ -216,6 +224,7 @@ class Run:
                 self.budget.observe_combat(frame, self.clock())
                 if self.phone.mode in ("scrcpy", "grpc", "grpc-rgb"):
                     self.watch = combat_watch(frame)
+                    self.watch_timeout = 0.6
             self.game.navigation.uncertain_since = None
             self.record(view)
             return
@@ -302,7 +311,7 @@ class Run:
                 self.record({"screen": "wait", "reason": "aim"})
                 return
             if self.timing.details.get("shop_rejection") == "balance":
-                self.watch = shop_watch(layout_of(view), self.clock)
+                self.watch_balance(view)
             self.record({"stale": view})
             return
         if self.executor.cancelled():
@@ -367,7 +376,7 @@ class Run:
         self.wait_point = point
         self.spinning = action == "spin"
         if view["screen"] == "shop" and action != "exit":
-            self.watch = shop_watch(layout_of(view), self.clock)
+            self.watch_balance(view, bought_skill=action not in {"stat", "refresh"})
         self.record(view, action)
 
     def reward_visible(self, frame):
@@ -432,7 +441,7 @@ class Run:
                 self.phone.wait_for_signal(
                     self.watch,
                     lambda: pause.exists() or stop.exists(),
-                    timeout=0.6,
+                    timeout=self.watch_timeout,
                     interval=0.04,
                 )
             else:

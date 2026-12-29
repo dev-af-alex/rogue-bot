@@ -7,6 +7,33 @@ from tests.support import make_session
 
 
 class EventNoticeTest(unittest.TestCase):
+    def test_returning_home_uses_wait_cadence_until_start_is_safe(self):
+        import numpy as np
+
+        from tests.support import Clock
+
+        clock = Clock()
+        run = make_session(self, clock=clock)
+        run.series = Series(2, phase="returning", completed=1)
+        run.phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
+        home = dict(screen="home", mode="adventure", chapter="2-100. Atlantis XXV")
+        run.recognize = Mock(side_effect=[home, home])
+
+        def wait(point, waiting, idle):
+            if not point:
+                self.assertTrue(waiting)
+                run.phone.tap.assert_not_called()
+                clock.advance(4)
+            else:
+                self.assertFalse(waiting)
+                (run.folder / "stop").touch()
+
+        run.phone.wait_for_update.side_effect = wait
+        with patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=home):
+            run.play()
+        self.assertEqual(run.recognize.call_count, 2)
+        run.phone.tap.assert_called_once()
+
     def test_delayed_promotion_interrupts_the_wait_before_the_next_start(self):
         run = make_session(self)
         run.series = Series(10, phase="returning", completed=2)
