@@ -28,6 +28,7 @@ Use the row for the area you are changing. For detectors, see the [order and mod
 
 | Task | Start in [src/rogue_bot](../src/rogue_bot) | Check in tests/ |
 |---|---|---|
+| [Passive game diagnostics](build.md#сетевые-события-игры) | [observe_game_network.py](../tools/observe_game_network.py) | `test_game_network.py` |
 | ADB, scrcpy, emulator gRPC, video | `adapters/device/capture.py`, `phone.py`, `video.py`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_emulator.py`, `test_emulator_launcher.py`, `test_live.py` |
 | Managed AVD, power, recovery | `adapters/device/managed.py`, `adapters/device/windows.py`, `application/autonomy.py`, `application/device_errors.py`, `application/controller.py`, `interfaces/static/device.js`, [Linux launcher](../tools/emulator.sh), [Windows launcher](../StartEmulator.cmd) | `test_autonomy.py`, `test_windows_avd.py`, `test_emulator_launcher.py`, `test_http.py`, [browser smoke test](../tools/browser_smoke.py) |
 | Managed AVD game updates | `adapters/device/play_store.py`, `adapters/vision/entry.py`, `application/autonomy.py` | `test_game_update.py`, `test_autonomy.py`, [browser smoke test](../tools/browser_smoke.py) |

@@ -40,3 +40,4 @@ Use a fake AVD for power and recovery tests. Check launchers without device acce
 - Use temporary directories and a simulated device. Require an explicit user request to start a series, send input to a real phone, send frames to Codex or publish a release. Using `--model` with `rogue-benchmark` uploads images and uses quota.
 - Keep screenshots, logs, ADB keys, Codex profiles and personal settings out of Git and builds. Never clear user directories for tests.
 - Use synthetic planner exports for tests. Keep account exports, browser sessions and local build history out of Git.
+- For read-only Android diagnostics see [game logs](docs/build.md#сетевые-события-игры). Use synthetic lines in tests. Never store raw device logs with the project.

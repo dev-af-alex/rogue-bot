@@ -10,7 +10,14 @@ CATALOG = Path(__file__).resolve().parents[1] / "src/rogue_bot/domain/build.json
 DIRECTORY = "/sdcard/Android/data/com.pockethaven.roguelegend/files/external_configs"
 FILENAME = re.compile(r"[a-f0-9]{64}\.json")
 RUNE = r"runes[.](weapon|armor|ring|accessory)[.][a-z0-9_]+"
-TABLES = "equipmentDataById|skillTreesById|materialFamilies|" + RUNE
+ROSTERS = {
+    "heroDataById": "heroes",
+    "mountDataById": "mounts",
+    "sentinelDataById": "sentinels",
+    "artifactDataById": "artifacts",
+    "pets": "pets",
+}
+TABLES = "|".join(["equipmentDataById", "skillTreesById", "materialFamilies", *ROSTERS, RUNE])
 
 
 def device_tables(serial):
@@ -43,6 +50,11 @@ def equipment(data, reference, details):
         ss=sorted(key for key, piece in pieces.items() if piece.get("isSSTier")),
     )
     if details:
+        if "loadoutUnlockCosts" in data:
+            summary["loadouts"] = dict(
+                free=data["freeLoadoutCount"],
+                prices=[costs(price) for price in data["loadoutUnlockCosts"]],
+            )
         levels = data["equipmentLevelUpCosts"]
         awake = data["equipmentAwakening"]
         summary.update(
@@ -61,6 +73,44 @@ def equipment(data, reference, details):
             ),
         )
     return summary
+
+
+def roster(key, data, details):
+    entries = data[key]
+    result: dict[str, object] = dict(count=len(entries), ids=sorted(entries))
+    if not details:
+        return result
+    result["rarities"] = {name: row.get("rarity") for name, row in entries.items()}
+    if key == "heroDataById":
+        result.update(
+            synergy_after_chapter=data["heroSynergyChapterToCompleteToUnlock"],
+            synergy_stars=data["heroSynergySlotUnlockStars"],
+            companion_levels=data["companionSkillSlotUnlockLevels"],
+            scaling=data["heroBaseStatsScalingByLevelUpRange"]["scalingByStatName"],
+            costs={
+                rank: dict(
+                    levels=[
+                        costs(level["priceDatas"]) for level in prices["levelUpCostsByLevel"]
+                    ],
+                    shards=[star["shardAmount"] for star in prices["starUpCostsByStar"]],
+                )
+                for rank, prices in data["heroLevelUpCostsByRarity"].items()
+            },
+        )
+    elif key == "artifactDataById":
+        result.update(
+            unlock_chapter=data["chapterToUnlock"],
+            sets={k: v["artifactIds"] for k, v in data["artifactSetDataById"].items()},
+        )
+    elif key == "mountDataById" and "mountCombatSkillSlots" in data:
+        result["skill_chapters"] = [
+            s["unlockChapter"] for s in data["mountCombatSkillSlots"]["slots"]
+        ]
+    elif key == "pets" and "primal" in data:
+        result["primal"] = dict(
+            rank=data["primal"]["unlockPetRarity"], level=data["primal"]["unlockPetLevel"]
+        )
+    return result
 
 
 def skill_nodes(trees, details):
@@ -88,6 +138,13 @@ def inspect_tables(tables, reference, details=False):
         data = json.loads(text)
         if not isinstance(data, dict):
             continue
+        for key, group in ROSTERS.items():
+            if (
+                isinstance(data.get(key), dict)
+                and data[key]
+                and all(isinstance(row, dict) for row in data[key].values())
+            ):
+                variants.append({"file": name, group: roster(key, data, details)})
         if "equipmentDataById" in data:
             variants.append(
                 dict(file=name, equipment=equipment(data, reference["gear"], details))

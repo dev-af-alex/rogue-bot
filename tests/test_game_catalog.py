@@ -17,6 +17,38 @@ PRICE = {"type": "Currency", "currencyId": "dust", "amount": 7}
 
 
 class GameCatalogTest(unittest.TestCase):
+    def test_team_references_exclude_unrelated_data(self):
+        data = {
+            "artifactDataById": {"artifact.one": {"rarity": "Epic", "unused": "ignore"}},
+            "chapterToUnlock": 5,
+            "artifactSetDataById": {"example": {"artifactIds": ["artifact.one"]}},
+        }
+        team = {
+            "heroDataById": {"hero.test": {"rarity": "Rare"}},
+            "heroSynergyChapterToCompleteToUnlock": 13,
+            "heroSynergySlotUnlockStars": [0, 3, 6],
+            "companionSkillSlotUnlockLevels": [0, 40, 70],
+            "heroBaseStatsScalingByLevelUpRange": {"scalingByStatName": {}},
+            "heroLevelUpCostsByRarity": {
+                "Rare": {
+                    "levelUpCostsByLevel": [{"priceDatas": [PRICE]}],
+                    "starUpCostsByStar": [{"shardAmount": 12}],
+                }
+            },
+        }
+        report = inspect_tables(
+            [("artifacts", json.dumps(data).encode()), ("team", json.dumps(team).encode())],
+            REFERENCE,
+            True,
+        )
+        artifacts, heroes = report["variants"]
+        self.assertEqual(artifacts["artifacts"]["sets"], {"example": ["artifact.one"]})
+        self.assertEqual(heroes["heroes"]["companion_levels"], [0, 40, 70])
+        self.assertEqual(
+            heroes["heroes"]["costs"]["Rare"], dict(levels=[[["dust", 7]]], shards=[12])
+        )
+        self.assertNotIn("ignore", json.dumps(report))
+
     def test_variants_are_not_combined(self):
         tables = [
             ("first", b'{"equipmentDataById":{"one":{"isSSTier":true}}}'),
