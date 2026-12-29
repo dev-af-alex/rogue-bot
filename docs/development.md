@@ -30,6 +30,8 @@ Edit dependencies in [pyproject.toml](../pyproject.toml) and run `uv lock` to up
 3. [Domain rules](../src/rogue_bot/domain) select an action. A second frame can cancel it. The journal records intent before input, then commits the receipt and step result in one transaction. Failure between writes blocks resuming the series. Check the game and, if necessary, join the active run in a new series.
 4. Some retention modes omit PNGs. `rogue-replay` checks decisions against logged observations. Add `--ocr` to recheck recognition on available half-resolution PNGs. Rows with a screen change or canceled input cannot validate the strategy.
 
+The [activity policies](../src/rogue_bot/domain/policies.py) share planning and confirmation across live play, restore and offline readers. Test policy changes with `uv run --locked python -m unittest tests.test_policies tests.test_replay_exchange tests.test_commands`.
+
 When adding a screen, check the detector in `adapters/vision`, rules and coordinates in `domain`, the pre-input check in [verification.py](../src/rogue_bot/adapters/vision/verification.py) and detector order in [screens.py](../src/rogue_bot/adapters/vision/screens.py).
 
 ## Comparing timings
@@ -56,6 +58,6 @@ The script starts a local dashboard on a free port with a simulated phone and vi
 
 ## Release checks
 
-- Build the wheel with `uv build --wheel`. Check that it contains the skill catalog, message templates and static assets. Install it in a clean environment and run the self-test.
+- Build the wheel with `uv build --wheel`. With exactly one wheel in `dist/`, run `uv run --locked python packaging/verify_wheel.py` to compare the catalog, messages and static files against the source tree. Install it in a clean environment and run the self-test.
 - Follow the [Windows guide](../WINDOWS.md) for Portable. `Build.cmd` creates `build/windows-env`, runs tests, prepares external components and invokes [PyInstaller](../packaging/RogueBot.spec). Package metadata supplies the version.
 - On `main`, the [Windows workflow](../.github/workflows/windows.yml) verifies the ZIP, a fresh profile with Cyrillic paths and OCR model recovery. Before releasing, test on the target OS and match the version in `pyproject.toml` to the new tag. Pushing `vX.Y.Z` publishes the verified archive from the same commit.

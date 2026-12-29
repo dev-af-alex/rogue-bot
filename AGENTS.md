@@ -7,7 +7,7 @@ Run `git status --short --branch` first. Preserve existing changes. Read the rel
 | Modes, actions, state, OCR, Daily Routine, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
 | ADB, video, emulator power, recovery and updates | [Devices and recovery](docs/task-map.md#devices-and-recovery) · [Launch profiles](docs/task-map.md#launch-profiles) · [AVD setup](docs/emulator.md) |
 | Codex, logs, dashboard, CLI, configuration and packaging | [Tools and interfaces](docs/task-map.md#tools-and-interfaces) · [Dashboard](docs/dashboard.md) |
-| Documentation or cross-cutting changes | [Architecture (RU)](docs/architecture.md) · [Refactoring review (RU)](docs/clean-code-review.md) · [Developer guide](docs/development.md) |
+| Documentation or cross-cutting changes | [Architecture (RU)](docs/architecture.md) · [Review (RU)](docs/clean-code-review.md) · [Refactoring results (RU)](docs/refactoring.md) · [Developer guide](docs/development.md) |
 
 ## Checks
 
@@ -23,6 +23,8 @@ uv run --locked rogue-panel --self-test
 ```
 
 `tests.test_modes` is a focused test example. For UI changes, also run the [browser smoke test](docs/development.md#browser-smoke-test). Report what you tested, simulated and left unverified.
+
+For distribution changes, build with `uv build --wheel`, then run `uv run --locked python packaging/verify_wheel.py` with one wheel in `dist/`. See [release checks](docs/development.md#release-checks).
 
 See [pyproject.toml](pyproject.toml) for entry points. Pass the series directory to `uv run --locked rogue-report`, `uv run --locked rogue-replay` or `uv run --locked rogue-benchmark`.
 

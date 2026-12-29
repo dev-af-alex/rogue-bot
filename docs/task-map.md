@@ -1,6 +1,6 @@
 # Task map
 
-[Agent guide](../AGENTS.md) · [Development checks](development.md) · [Architecture (RU)](architecture.md) · [Package review and refactoring plan (RU)](clean-code-review.md)
+[Agent guide](../AGENTS.md) · [Development checks](development.md) · [Architecture (RU)](architecture.md) · [Package review and refactoring plan (RU)](clean-code-review.md) · [Implemented changes (RU)](refactoring.md)
 
 Use the row for the area you are changing. For detectors, see the [order and module links (RU)](components.md#распознавание). Adjacent filenames in a row share the preceding directory.
 
@@ -8,6 +8,8 @@ Use the row for the area you are changing. For detectors, see the [order and mod
 
 | Task | Start in [src/rogue_bot](../src/rogue_bot) | Check in tests/ |
 |---|---|---|
+| Activity policies and catalog | `domain/policies.py`, `adapters/catalog.py`, `application/planning.py`, `application/context.py` | `test_policies.py`, `test_replay_exchange.py`, `test_contracts.py` |
+| Verification, repeats and input | `application/commands.py`, `application/repetition.py`, `application/actions.py`, `adapters/vision/verification.py`, `adapters/device/gestures.py` | `test_commands.py`, `test_phone.py`, `test_fishing.py` |
 | Actions and strategy | `domain/decisions.py`, `domain/strategy.py`, `application/skills.py`, `application/planning.py`, `application/actions.py` | `test_bot.py`, `test_skill_cards.py`, `test_event_choices.py`, `test_observations.py`, `test_contracts.py` |
 | Adventure, Elite, transitions, resume | `domain/modes.py`, `domain/observations.py`, `domain/worlds.py`, `domain/series.py`, `application/session.py` | `test_modes.py`, `test_join.py`, `test_activity_launch.py` |
 | Home screen, navigation, overlays | `domain/home.py`, `domain/navigation.py`, `adapters/vision/entry.py` | `test_home.py`, `test_notices.py`, `test_modes.py`, `test_autonomy.py` |
@@ -24,8 +26,8 @@ Use the row for the area you are changing. For detectors, see the [order and mod
 
 | Task | Start in [src/rogue_bot](../src/rogue_bot) | Check in tests/ |
 |---|---|---|
-| ADB, scrcpy, emulator gRPC, video | `adapters/device/`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_emulator.py`, `test_emulator_launcher.py`, `test_live.py` |
-| Managed AVD, power, recovery | `adapters/device/managed.py`, `adapters/device/windows.py`, `application/autonomy.py`, `application/controller.py`, `interfaces/static/device.js`, [Linux launcher](../tools/emulator.sh), [Windows launcher](../StartEmulator.cmd) | `test_autonomy.py`, `test_windows_avd.py`, `test_emulator_launcher.py`, `test_http.py`, [browser smoke test](../tools/browser_smoke.py) |
+| ADB, scrcpy, emulator gRPC, video | `adapters/device/capture.py`, `phone.py`, `video.py`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_emulator.py`, `test_emulator_launcher.py`, `test_live.py` |
+| Managed AVD, power, recovery | `adapters/device/managed.py`, `adapters/device/windows.py`, `application/autonomy.py`, `application/device_errors.py`, `application/controller.py`, `interfaces/static/device.js`, [Linux launcher](../tools/emulator.sh), [Windows launcher](../StartEmulator.cmd) | `test_autonomy.py`, `test_windows_avd.py`, `test_emulator_launcher.py`, `test_http.py`, [browser smoke test](../tools/browser_smoke.py) |
 | Managed AVD game updates | `adapters/device/play_store.py`, `adapters/vision/entry.py`, `application/autonomy.py` | `test_game_update.py`, `test_autonomy.py`, [browser smoke test](../tools/browser_smoke.py) |
 
 ## Tools and interfaces
@@ -33,10 +35,12 @@ Use the row for the area you are changing. For detectors, see the [order and mod
 | Task | Start in [src/rogue_bot](../src/rogue_bot) | Check in tests/ |
 |---|---|---|
 | Codex fallback | `adapters/codex.py`, `application/recognition.py`, `interfaces/benchmark.py` | `test_codex_bridge.py` |
-| Logs, frames, analytics | `adapters/storage/`, `application/session_journal.py`, `application/replay.py`, `application/analytics.py`, `interfaces/report.py` | `test_recording.py`, `test_run_analytics.py`, `test_contracts.py` |
+| Logs, frames, analytics | `adapters/storage/queries.py`, `recording.py`, `journal.py`, `history.py`, `application/session_journal.py`, `interfaces/replay.py`, `application/replay.py`, `application/analytics.py`, `interfaces/report.py` | `test_recording.py`, `test_run_analytics.py`, `test_contracts.py` |
+| Launch and resume | `application/controller.py`, `application/launch.py`, `bootstrap/session.py`, `bootstrap/config.py` | `test_activity_launch.py`, `test_dashboard.py` |
 | Dashboard, API, CLI | `interfaces/` (SSE in `interfaces/events.py` and `interfaces/static/events.js`, analytics worker in `interfaces/analytics.py`), `application/controller.py`, `application/manual.py`, [locales](../src/rogue_bot/locales) | `test_dashboard.py`, `test_manual.py`, `test_http.py`, `test_locales.py`, [browser smoke test](../tools/browser_smoke.py) |
-| Config, setup | `bootstrap/`, `bootstrap/messages.py`, [WINDOWS.md](../WINDOWS.md) | `test_portable.py`, `test_portability.py`, `test_contracts.py` |
-| Build, release | [pyproject.toml](../pyproject.toml), [packaging/](../packaging), [.github/workflows/](../.github/workflows) | [Release checks](development.md#release-checks) |
+| Config, setup | `bootstrap/portable.py`, `wizard.py`, `messages.py`, `adapters/installer.py`, [WINDOWS.md](../WINDOWS.md) | `test_portable.py`, `test_portability.py`, `test_contracts.py` |
+| Skill imports | [import_skills.py](../tools/import_skills.py) | `test_import_skills.py` |
+| Build, release | `bootstrap/self_test.py`, [verify_wheel.py](../packaging/verify_wheel.py), [pyproject.toml](../pyproject.toml), [packaging/](../packaging), [.github/workflows/](../.github/workflows) | `test_distribution.py`, [Release checks](development.md#release-checks) |
 
 ## Launch profiles
 

@@ -8,7 +8,7 @@
 
 **Privacy.** Before sending a frame, the bot masks the top 144 rows of the 636×1386 copy. Notifications below that area may remain visible. Local screenshots include the entire screen. The SQLite log and screenshots stay in the series directory.
 
-Campaign recognition allows up to two Codex calls on an unchanged screen before the next action. Fishing always uses local recognition. See [campaign decisions](campaign.md) for retry windows and checks.
+Campaign recognition allows up to two Codex calls on an unchanged screen before the next action. Fishing and Daily Routine always use local recognition. The bot treats a model-only event choice or minigame target as unknown. On victory and defeat it locates the free Continue button locally. For Treasure Miner it rereads the board and chooses a tile locally. These checks can stop a series when the local detector cannot confirm a target. See [campaign decisions](campaign.md) for retry windows and checks.
 
 ## Frame capture
 
@@ -42,7 +42,7 @@ The bot reads settings at the start of a series. You can set them in PowerShell 
 | `ROGUE_CODEX_EFFORT` | `low` | `low`, `medium` or `high` |
 | `ROGUE_CODEX_TIMEOUT` | `75` | Per-process timeout in seconds, 1–300 |
 
-`rogue-benchmark` reads the series log and screenshots without connecting to a phone. By default, it reruns local recognition on frames with logged Codex calls. Use `--rows` to select `log.rowid` values. **Each explicit `--model` sends one masked copy of each selected frame through the CLI and uses subscription quota.** `--repeat` repeats the full set for each model.
+`rogue-benchmark` reads the series log and screenshots without connecting to a phone. By default, it reruns local recognition on frames with logged Codex calls. The benchmark uses journal insertion order even if the system clock changes. It skips missing or damaged PNGs and reports “no measurements” when none can be processed. Use `--rows` to select `log.rowid` values. **Each explicit `--model` sends one masked copy of each selected frame through the CLI and uses subscription quota.** `--repeat` repeats the full set for each model.
 
 ```powershell
 $run = (Get-ChildItem "$env:LOCALAPPDATA\RogueBot\series" -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName

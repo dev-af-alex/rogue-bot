@@ -6,6 +6,8 @@
 
 Run `uv run --locked rogue-doctor --offline` to locate the data directory. Each `series/<id>` contains a SQLite journal (`run.db`), recording settings (`recording.json`) and selected screenshots. Check `errors.log` in the series directory for failures and `series/errors.log` for dashboard launch errors. Keep these files private.
 
+Both the CLI and the dashboard save the effective frame settings and the fishing exchange permission in `recording.json`. A dashboard resume uses the saved permission. If the file is missing or malformed, the dashboard warns you and disables exchange. The CLI uses the options for that invocation. Codex access and emulator shutdown require a fresh opt-in.
+
 ## Frame retention
 
 Choose **Frame retention** under **Frame storage**. For a saved series, open **Resume settings**.
