@@ -5,7 +5,6 @@ import time
 
 from rogue_bot.adapters.device import capture
 from rogue_bot.adapters.device.managed import SERIAL
-from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.vision import daily
 from rogue_bot.adapters.vision.entry import entry_screen, new_update
 from rogue_bot.adapters.vision.screens import local
@@ -88,7 +87,7 @@ class Autonomy:
             raise RuntimeError(Message("resume_run" if playing else "entry_screen"))
 
     def reconnect(self, phone, level, playing, exc, run=None, *, allow_update=False):
-        if run and journal.input_pending(run.db):
+        if run and run.history.input_pending():
             raise RuntimeError(Message("input_unknown")) from exc
         while transient(exc) and self.attempts < 2 and not self.cancelled():
             self.attempts += 1
@@ -105,7 +104,7 @@ class Autonomy:
                 )
                 return
             except (RuntimeError, subprocess.SubprocessError) as failure:
-                if run and journal.input_pending(run.db):
+                if run and run.history.input_pending():
                     raise RuntimeError(Message("input_unknown")) from failure
                 exc = failure
         raise exc

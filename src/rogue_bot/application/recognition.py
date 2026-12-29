@@ -4,7 +4,6 @@ import subprocess
 import time
 
 from rogue_bot.adapters.codex import inspect_game
-from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.minigames import treasure_miner
 from rogue_bot.adapters.vision.screens import local
@@ -15,10 +14,10 @@ MAX_CODEX_PER_SCREEN = 2
 
 
 class RecognitionService:
-    def __init__(self, game, recorder, db, *, daily=None, codex_settings=None):
+    def __init__(self, game, recorder, history, *, daily=None, codex_settings=None):
         self.game = game
         self.recorder = recorder
-        self.db = db
+        self.history = history
         self.daily = daily
         self.codex_settings = codex_settings
         self.reset()
@@ -90,7 +89,7 @@ class RecognitionService:
         self.recorder.keep()
         self.recorder.update("codex")
         self.codex_calls += 1
-        journal.begin_call(self.db, path.name)
+        self.history.begin_call(path.name)
         start = time.monotonic()
         stats = {}
         try:
@@ -106,7 +105,7 @@ class RecognitionService:
             stats["failure"] = type(exc).__name__
             view = {"screen": "unknown", "error": type(exc).__name__}
         timing.codex = time.monotonic() - start
-        journal.end_call(self.db, path.name, stats, timing.codex, view["screen"])
+        self.history.end_call(path.name, stats, timing.codex, view["screen"])
         return safe_model_view(view, frame)
 
 

@@ -38,11 +38,26 @@ class StepTiming:
 class SessionJournal:
     db: Connection
 
+    def has_history(self) -> bool:
+        return journal.has_history(self.db)
+
+    def commit_launch(self, count: int | None, joined: bool) -> None:
+        journal.launch(self.db, count, joined)
+
+    def input_pending(self) -> bool:
+        return journal.input_pending(self.db)
+
     def begin_input(self, frame: str, action: str) -> None:
         journal.begin_input(self.db, frame, action)
 
     def cancel_input(self, frame: str) -> None:
         journal.cancel_input(self.db, frame)
+
+    def begin_call(self, frame: str) -> None:
+        journal.begin_call(self.db, frame)
+
+    def end_call(self, frame: str, stats: dict, duration: float, screen: str) -> None:
+        journal.end_call(self.db, frame, stats, duration, screen)
 
     def restore(self, game):
         for view, action in journal.actions(self.db):

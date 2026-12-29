@@ -77,7 +77,7 @@ class ActivityLaunchTest(unittest.TestCase):
             (folder / "stop").touch()
             control = Controller(root)
             with patch(
-                "rogue_bot.application.session.journal.launch", side_effect=OSError("full")
+                "rogue_bot.adapters.storage.journal.launch", side_effect=OSError("full")
             ):
                 control._worker(folder, Options(mode="adventure", frames="all"), resume=True)
         play.assert_not_called()

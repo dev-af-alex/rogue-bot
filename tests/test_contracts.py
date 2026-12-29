@@ -72,6 +72,59 @@ class Contracts(unittest.TestCase):
             self.assertEqual(counts["omitted"], int(mode != "all"))
             self.assertEqual(counts["observations"], 1)
 
+    def test_interrupted_step_with_injected_history_clock_and_device(self):
+        from contextlib import closing
+        from unittest.mock import MagicMock
+
+        from rogue_bot.application.actions import InputOutcomeUnknown
+        from rogue_bot.application.session_journal import SessionJournal
+        from rogue_bot.bootstrap.config import Options
+        from tests.support import Clock
+
+        history = Mock(spec_set=SessionJournal)
+        factory = MagicMock()
+        factory.return_value.__enter__.return_value = history
+        options = Options(mode="adventure", runs=2)
+        clock = Clock(17)
+        phone = simulated_phone(serial="test", mode="adb")
+        phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
+
+        def disconnect(*args, **kwargs):
+            history.begin_input.assert_called_once_with(run.path.name, "camp")
+            raise TimeoutError("no response")
+
+        phone.tap.side_effect = disconnect
+        with (
+            patch("sqlite3.connect", side_effect=AssertionError("unexpected SQLite access")),
+            patch("rogue_bot.application.recognition.local", return_value={"screen": "camp"}),
+            closing(
+                Run(
+                    self.root,
+                    phone=phone,
+                    options=options,
+                    clock=clock,
+                    history_factory=factory,
+                    defer_launch=True,
+                    device_lock=object(),
+                )
+            ) as run,
+        ):
+            factory.assert_called_once_with(self.root, options)
+            history.restore.assert_called_once_with(run.game)
+            history.commit_launch.assert_not_called()
+            run.commit_launch()
+            run.commit_launch()
+            history.commit_launch.assert_called_once_with(2, False)
+            run.series.phase = "playing"
+            with self.assertRaises(InputOutcomeUnknown) as error:
+                run.play()
+            self.assertIsInstance(error.exception.__cause__, TimeoutError)
+            self.assertEqual(run.budget.last_action, clock())
+            phone.tap.assert_called_once()
+            history.cancel_input.assert_not_called()
+            history.record.assert_not_called()
+        factory.return_value.__exit__.assert_called_once()
+
     def test_interrupted_tap_cannot_be_retried_on_restart(self):
         from contextlib import closing
 

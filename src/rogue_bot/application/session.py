@@ -7,7 +7,6 @@ from contextlib import ExitStack, closing
 
 from rogue_bot.adapters.device.gestures import send_gesture
 from rogue_bot.adapters.device.lock import lock_phone
-from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import ocr
 from rogue_bot.adapters.vision.combat import combat_position, combat_watch
@@ -26,10 +25,10 @@ from rogue_bot.application.context import DeviceContext, GameContext
 from rogue_bot.application.planning import plan as plan
 from rogue_bot.application.repetition import PreviousStep, Repeat, repeat_policy
 from rogue_bot.application.run_budget import RunBudget
-from rogue_bot.application.session_journal import SessionJournal, StepTiming
+from rogue_bot.application.session_journal import StepTiming
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
-from rogue_bot.bootstrap.session import create_recognition
+from rogue_bot.bootstrap.session import create_recognition, open_history, series_limit
 from rogue_bot.domain.decisions import TAPS, Decision
 from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.layout import layout_of
@@ -70,6 +69,7 @@ class Run:
         release_rare=False,
         recorder=None,
         clock=None,
+        history_factory=open_history,
         device_lock=None,
         defer_launch=False,
         game=None,
@@ -96,7 +96,7 @@ class Run:
         ):
             raise TypeError("Do not mix options with individual launch parameters")
         mode, level, join = options.mode, options.level, options.join
-        count = None if mode == "fishing" else options.runs
+        count = series_limit(options)
         self.clock = time.monotonic if clock is None else clock
         self.pause_wait = None
         self.recover = None
@@ -117,19 +117,17 @@ class Run:
             if device_lock is None:
                 stack.enter_context(closing(lock_phone(data_dir() / "phone.lock")))
             folder.mkdir(parents=True, exist_ok=True)
-            self.db = stack.enter_context(closing(journal.open_journal(folder / "run.db")))
-            journal.bind_series(self.db, mode, level, count)
-            self.history = SessionJournal(self.db)
+            self.history = stack.enter_context(history_factory(folder, options))
             self.verifier = ActionVerifier(self.game)
             self.executor = ActionExecutor(self.folder, self.history, self._dispatch)
             self.timing = StepTiming()
             self.recognition = create_recognition(
-                self.game, self.recorder, self.db, allow_codex=not options.local_only
+                self.game, self.recorder, self.history, allow_codex=not options.local_only
             )
             self.restore()
             self.phone = phone
             if join:
-                if journal.has_history(self.db):
+                if self.history.has_history():
                     raise ValueError(Message("join_folder"))
                 if entry_screen(self.phone.frame(), level):
                     raise RuntimeError(Message("join_run"))
@@ -143,8 +141,13 @@ class Run:
     def commit_launch(self):
         """Publish the launch and optional join together after all startup checks."""
         if self._pending_launch is not None:
-            journal.launch(self.db, *self._pending_launch)
+            self.history.commit_launch(*self._pending_launch)
             self._pending_launch = None
+
+    @property
+    def db(self):
+        """Compatibility access for clients reading the SQLite journal directly."""
+        return self.history.db
 
     def _dispatch(self, command, cancelled):
         return send_gesture(self.phone, command, cancelled)
@@ -245,7 +248,7 @@ class Run:
         return frame
 
     def dismiss_recovery_notice(self, frame, notice):
-        if notice["screen"] != "notice" or journal.input_pending(self.db):
+        if notice["screen"] != "notice" or self.history.input_pending():
             raise RuntimeError(Message("input_unknown"))
         self.begin_observation(frame)
         self.recognition.reset()
