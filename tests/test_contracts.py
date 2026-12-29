@@ -284,10 +284,30 @@ class Contracts(unittest.TestCase):
                         (path, module),
                     )
 
-    def test_decision_protocol_signatures(self):
+    def test_avd_platform_hooks_match_the_shared_lifecycle(self):
+        from inspect import isabstract, signature
+
+        from rogue_bot.adapters.device.managed import BaseAVD, ManagedAVD
+
+        platforms = [ManagedAVD]
+        if sys.platform == "win32":
+            from rogue_bot.adapters.device.windows import WindowsAVD
+
+            platforms.append(WindowsAVD)
+        for platform in platforms:
+            self.assertFalse(isabstract(platform))
+            for name in BaseAVD.__abstractmethods__:
+                with self.subTest(platform=platform, hook=name):
+                    hook = getattr(platform, name)
+                    self.assertTrue(hook.__override__)
+                    self.assertEqual(signature(hook), signature(getattr(BaseAVD, name)))
+
+    def test_protocol_signatures(self):
         from inspect import signature
         from typing import get_protocol_members
 
+        from rogue_bot.application.actions import InputJournal
+        from rogue_bot.application.session_journal import SessionJournal
         from rogue_bot.domain.daily import DailyTask, Patrol
         from rogue_bot.domain.policies import (
             ActivityPolicy,
@@ -299,6 +319,7 @@ class Contracts(unittest.TestCase):
         for contract, implementations in (
             (ActivityPolicy, [CampaignPolicy, DailyPolicy, FishingPolicy]),
             (DailyTask, [Patrol]),
+            (InputJournal, [SessionJournal]),
         ):
             for impl in implementations:
                 for name in get_protocol_members(contract):
