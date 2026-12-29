@@ -71,6 +71,7 @@ class Run:
         recorder=None,
         clock=None,
         device_lock=None,
+        defer_launch=False,
         game=None,
     ):
         if options is None:
@@ -133,9 +134,17 @@ class Run:
                 if entry_screen(self.phone.frame(), level):
                     raise RuntimeError(Message("join_run"))
                 self.apply({"screen": "join"}, "join")
-            journal.launch(self.db, count, join)
+            self._pending_launch = (count, join)
+            if not defer_launch:
+                self.commit_launch()
             stack.callback(self.recorder.close)
             self.resources = stack.pop_all()
+
+    def commit_launch(self):
+        """Publish the launch and optional join together after all startup checks."""
+        if self._pending_launch is not None:
+            journal.launch(self.db, *self._pending_launch)
+            self._pending_launch = None
 
     def _dispatch(self, command, cancelled):
         return send_gesture(self.phone, command, cancelled)

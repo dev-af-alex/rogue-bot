@@ -2,13 +2,13 @@
 
 import argparse
 import time
-from contextlib import closing
 from pathlib import Path
 from typing import get_args
 
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.application.controller import check_components, create_run
+from rogue_bot.application.launch import activate_run, owned
 from rogue_bot.application.session import log_failure
 from rogue_bot.bootstrap.config import Capture, Options, defaults, series_root
 from rogue_bot.domain.modes import MODES
@@ -41,14 +41,13 @@ def main():
             for k in ("runs", "level", "capture", "frames", "context_seconds")
         }
     )
-    if args.mode == "daily":
-        config.runs = 1
     options = Options(
         mode=args.mode,
         join=args.join,
         release_rare=args.release_rare,
         local_only=not args.codex,
-        **config.model_dump(include={"level", "runs", "frames", "context_seconds"}),
+        runs=1 if args.mode == "daily" else config.runs,
+        **config.model_dump(include={"level", "frames", "context_seconds"}),
     )
     folder = (
         args.run
@@ -59,8 +58,8 @@ def main():
         check_components(options)
         resume = (folder / "run.db").is_file() and not options.join
         with (
-            closing(Phone(config.capture)) as phone,
-            closing(
+            owned(Phone(config.capture)) as phone,
+            owned(
                 create_run(
                     folder,
                     options,
@@ -70,9 +69,7 @@ def main():
                 )
             ) as run,
         ):
-            if resume:
-                for flag in ("pause", "stop"):
-                    (folder / flag).unlink(missing_ok=True)
+            activate_run(folder, options, resume=resume, commit=run.commit_launch)
             stage = "play"
             print("Series", folder)
             run.play()

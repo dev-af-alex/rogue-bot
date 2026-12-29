@@ -1,26 +1,21 @@
 import { $, bind, t } from './i18n.js';
 
-let modes, command, saved, configuredRun;
+let modes, command, saved, configuredRun, resumeWarning;
 let active = false, managed = false;
 let choice = 'elite';
 
-function localActivity(id) {
-  return id === 'fishing' || id === 'daily';
-}
-
 function selectMode(id) {
-  const local = localActivity(id);
-  if (local) {
-    $('join').checked = false;
-    $('localOnly').checked = true;
-  }
+  const mode = modes[id];
+  if (!mode.supports_join) $('join').checked = false;
+  if (!mode.supports_codex) $('localOnly').checked = true;
   $('join').closest('label').hidden = id === 'daily';
-  $('join').disabled = $('localOnly').disabled = active || local;
-  $('privacy').hidden = local;
+  $('join').disabled = active || !mode.supports_join;
+  $('localOnly').disabled = active || !mode.supports_codex;
+  $('privacy').hidden = !mode.supports_codex;
   $('releaseRareField').hidden = id !== 'fishing';
-  $('formHint').hidden = local || managed;
-  $('runFields').hidden = $('totalRow').hidden = local;
-  $('runs').disabled = active || local;
+  $('formHint').hidden = !mode.supports_runs || managed;
+  $('runFields').hidden = $('totalRow').hidden = !mode.supports_runs;
+  $('runs').disabled = active || !mode.supports_runs;
   choice = id;
   for (const node of $('choices').children)
     node.setAttribute('aria-pressed', String(node.dataset.mode === id));
@@ -33,7 +28,7 @@ function renderPrice() {
     price = modes[choice].energy;
   const daily = choice === 'daily',
     join = $('join').checked;
-  $('total').textContent = !localActivity(choice) && $('runs').validity.valid
+  $('total').textContent = modes[choice].supports_runs && $('runs').validity.valid
     ? t('form.energy', { value: price * (count - Number(join)) })
     : '—';
   bind('start', daily ? 'controls.start_daily' : join ? 'controls.join' : 'controls.start');
@@ -73,6 +68,11 @@ function showLaunchForm(newSeries) {
   bind('newSeries', newSeries ? 'form.back' : 'form.new_series');
   $('setup').hidden = active || resume;
   $('resumeOptions').hidden = $('resume').hidden = !resume;
+  $('resumeWarning').hidden = !resume || !resumeWarning;
+  if (resume && resumeWarning) {
+    bind('recordingIssue', resumeWarning);
+    $('exchangeDisabled').hidden = saved.mode !== 'fishing';
+  }
   const target = $(resume ? 'resumeOptions' : 'newOptions');
   if ($('preferences').parentElement !== target) {
     target.append($('preferences'));
@@ -85,7 +85,7 @@ function showLaunchForm(newSeries) {
     }
     storageSettings();
   }
-  const local = localActivity(resume ? saved.mode : choice);
+  const local = !modes[resume ? saved.mode : choice].supports_codex;
   $('localOnly').disabled = active || local;
   $('privacy').hidden = local;
 }
@@ -94,11 +94,15 @@ export function renderLaunch(s) {
   const wasActive = active;
   if (managed !== !!s.managed) {
     managed = !!s.managed;
-    $('formHint').hidden = managed || localActivity(choice);
+    $('formHint').hidden = managed || !modes[choice].supports_runs;
     renderPrice();
   }
   active = s.active;
   saved = active ? null : s.saved;
+  resumeWarning = {
+    missing_recording: 'storage.missing_recording',
+    invalid_recording: 'storage.invalid_recording',
+  }[s.resume_issue];
   showLaunchForm(!!saved && $('newSeries').getAttribute('aria-expanded') === 'true');
   $('workspace').classList.toggle('recovering', !!saved);
   if (wasActive && !active) {
@@ -113,7 +117,7 @@ export function renderLaunch(s) {
     $('contextSeconds').value = config.context_seconds;
   }
   storageSettings();
-  $('join').disabled = active || localActivity(choice);
+  $('join').disabled = active || !modes[choice].supports_join;
   $('releaseRare').disabled = active;
   if (active && s.options?.mode === 'fishing') $('releaseRare').checked = s.options.release_rare;
   if (active && s.options) $('localOnly').checked = !!s.options.local_only;
@@ -140,13 +144,13 @@ export function renderLaunch(s) {
   }
   if (active && s.options) {
     $('join').checked = !!s.options.join;
-    if (!localActivity(s.options.mode)) $('runs').value = s.options.runs;
+    if (modes[s.options.mode].supports_runs) $('runs').value = s.options.runs;
     $('level').value = s.options.level;
     selectMode(s.options.mode);
   }
   $('start').disabled = $('resume').disabled = !!s.manual || !!s.device_action;
   for (const item of document.querySelectorAll('.choice,#runs,#level')) item.disabled = active;
-  if (localActivity(choice)) $('runs').disabled = true;
+  if (!modes[choice].supports_runs) $('runs').disabled = true;
   if ($('levelField').hidden) $('level').disabled = true;
 }
 
@@ -166,7 +170,7 @@ $('setup').onsubmit = (e) => {
       frames: $('frames').value,
       context_seconds: contextSeconds(),
       local_only: $('localOnly').checked,
-      ...(localActivity(choice) ? {} : { runs: $('runs').valueAsNumber }),
+      ...(!modes[choice].supports_runs ? {} : { runs: $('runs').valueAsNumber }),
       level: $('levelField').hidden ? modes.elite.default_level : $('level').valueAsNumber,
       ...($('join').checked ? { join: true } : {}),
     });

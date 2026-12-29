@@ -12,6 +12,7 @@ from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.application.controller import Controller, SessionConflict
 from rogue_bot.application.manual import Gesture, View
+from rogue_bot.bootstrap.config import Options
 from tests.test_game_update import SHEET, SHEET_RECORD
 
 
@@ -76,7 +77,7 @@ class ManualTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             lock_phone(self.root / "phone.lock")
         with self.assertRaises(SessionConflict):
-            self.control.start(None)
+            self.control.start(Options(mode="adventure"))
         g = self.fresh()
         self.control.gesture(self.token, g)
         with self.assertRaises(RuntimeError):
@@ -95,6 +96,22 @@ class ManualTest(unittest.TestCase):
         self.assertFalse(self.control.snapshot()[0]["manual_ready"])
         with self.assertRaises(SessionConflict):
             self.control.gesture(self.token, self.fresh())
+        self.phone.gesture.assert_not_called()
+
+    def test_replacing_view_revokes_old_token_and_releases_idle_lock(self):
+        self.control.handover(self.token, True)
+        old_frame = self.fresh()
+        next_view = View()
+        self.control.attach(next_view)
+        self.addCleanup(self.control.detach, next_view)
+        self.control.detach(self.view)
+        with self.assertRaises(SessionConflict):
+            self.control.gesture(self.token, old_frame)
+        with self.assertRaises(SessionConflict):
+            self.control.gesture(next_view.token, old_frame)
+        self.assertFalse(self.view.manual)
+        self.assertFalse(next_view.manual)
+        lock_phone(self.root / "phone.lock").close()
         self.phone.gesture.assert_not_called()
 
     def test_external_stop_ends_a_confirmed_pause(self):

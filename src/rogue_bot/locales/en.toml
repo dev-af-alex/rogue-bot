@@ -88,6 +88,9 @@ elite = "Star Challenge → chapter {level} → READY. Only 3× rewards for {ene
 adventure = "The bot switches to normal mode and starts the current Adventure chapter."
 
 [storage]
+missing_recording = "Recording settings are missing. Check the defaults before resuming."
+invalid_recording = "Could not read the recording settings. Check the defaults before resuming."
+exchange_disabled = "Releasing Rare fish and trading tackle are disabled."
 context = "Decision frames and the last few seconds before an error or stall."
 decisions = "Decisions, uncertain frames and the failure frame. No prior context."
 all = "Every analyzed frame. May use several gigabytes."
@@ -293,6 +296,8 @@ moving = "Moving on the map"
 "notice opening" = "Opening event notice"
 
 [reason]
+"unverified event" = "Event choice not confirmed locally"
+"unverified minigame" = "Minigame target not confirmed locally"
 patrol_early = "Patrol time has not yet exceeded 2 hours"
 "Free heal" = "Free heal"
 "tap anywhere to claim" = "Tap anywhere to claim"
@@ -383,6 +388,7 @@ parameters = "Check the parameters and series status."
 active = "A series is already running."
 finish_setup = "Complete setup first."
 no_saved = "No unfinished run."
+resume_changed = "The saved series changed. Check its current settings and try again."
 no_active = "No active run."
 connection = "Check ADB, phone authorization and Codex sign-in."
 missing = "Missing component {file}. Check your installation."

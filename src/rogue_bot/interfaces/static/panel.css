@@ -667,7 +667,8 @@ a {
   margin-bottom: 10px;
   font-size: 14px;
 }
-#stall {
+#stall,
+#resumeWarning {
   color: #ffd786;
   border: 1px solid #795823;
   background: #302519;

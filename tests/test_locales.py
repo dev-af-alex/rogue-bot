@@ -81,6 +81,30 @@ class LocalesTest(unittest.TestCase):
             {"one", "few", "many", "other"} <= CATALOGS["ru"]["analytics"]["skipped"].keys()
         )
 
+    def test_dynamic_action_and_rejection_keys(self):
+        from rogue_bot.application.recognition import safe_model_view
+        from rogue_bot.domain.modes import SCROLL
+
+        actions = {
+            *SCROLL,
+            "cast",
+            "reel",
+            "quick_ad",
+            "quick_energy",
+            "patrol_reset",
+            "exchange_max",
+            "exchange_one",
+        }
+        reasons = {
+            safe_model_view({"screen": screen}, None)["reason"]
+            for screen in ("minigame", "event")
+        }
+        for code, catalog in CATALOGS.items():
+            with self.subTest(language=code):
+                self.assertFalse(actions - catalog["actions"].keys())
+                self.assertFalse(reasons - catalog["reason"].keys())
+                self.assertIn("stale_frame", catalog["errors"])
+
     def test_dashboard_uses_catalog_keys(self):
         page = Markup()
         page.feed((INTERFACES / "index.html").read_text(encoding="utf-8"))

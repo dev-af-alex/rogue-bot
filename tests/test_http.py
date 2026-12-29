@@ -252,6 +252,8 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         for url in (
             "/",
             "/static/panel.js",
+            "/static/analytics.js",
+            "/static/setup.js",
             "/static/events.js",
             "/static/launch.js",
             "/static/monitor.js",
@@ -286,6 +288,34 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             state["error"], {"key": "errors.chapter_unavailable", "params": {"level": 82}}
         )
+
+    async def test_only_local_dashboard_and_one_viewer(self):
+        from rogue_bot.interfaces.live import viewer
+
+        with patch("rogue_bot.interfaces.dashboard.live.response") as response:
+            foreign = await self.client.post("/live", headers={"origin": "https://example.com"})
+            self.assertEqual(foreign.status_code, 403)
+            async with viewer:
+                busy = await self.client.post(
+                    "/live", headers={"origin": "http://localhost:8765"}
+                )
+            self.assertEqual(busy.status_code, 409)
+            response.assert_not_called()
+
+    async def test_only_same_origin_can_launch_login(self):
+        from unittest.mock import Mock
+
+        wizard = self.controller.wizard = Mock()
+        wizard.snapshot.return_value = {"busy": True}
+        for origin in ("", "https://example.org"):
+            response = await self.client.post("/setup/login", headers={"origin": origin})
+            self.assertEqual(response.status_code, 403)
+        wizard.begin.assert_not_called()
+        result = await self.client.post(
+            "/setup/login", headers={"origin": "http://localhost:8765"}
+        )
+        self.assertEqual(result.status_code, 200)
+        wizard.begin.assert_called_once_with("login")
 
     async def test_origin_errors_and_conflicting_commands(self):
         headers = {"origin": "http://localhost:8765"}
@@ -332,9 +362,10 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(self.controller, "device") as device:
             device.snapshot.return_value = {"state": "game", "owned": True}
-            self.assertEqual(
-                (await self.client.get("/device?details=true")).json()["state"], "game"
-            )
+            identity = (await self.client.get("/device?details=true")).json()
+            self.assertEqual(identity["state"], "game")
+            self.assertEqual(identity["name"], "RogueLegend37")
+            self.assertEqual(identity["serial"], "emulator-5554")
             device.snapshot.assert_called_once_with(True)
             for op in ("start", "restart", "stop"):
                 self.assertEqual((await self.client.post("/device/" + op)).status_code, 403)

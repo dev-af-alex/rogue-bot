@@ -14,6 +14,100 @@ from rogue_bot.interfaces.dashboard import validate_origin
 
 
 class DashboardTest(unittest.TestCase):
+    def test_device_status_only_needs_a_snapshot(self):
+        from rogue_bot.interfaces.dashboard import read_device_status
+
+        class StatusOnly:
+            def snapshot(self, details: bool = False) -> dict[str, object]:
+                return {"state": "game", "owned": True, "details": details}
+
+        self.assertEqual(
+            read_device_status(StatusOnly(), False),
+            {"state": "game", "owned": True, "details": False},
+        )
+        self.assertTrue(read_device_status(StatusOnly(), True)["details"])
+
+    def test_thread_creation_failure_does_not_leave_controller_busy(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch("rogue_bot.application.controller.Thread") as thread,
+        ):
+            control = Controller(Path(d), device=Mock())
+            thread.return_value.start.side_effect = RuntimeError("thread unavailable")
+            with self.assertRaises(RuntimeError):
+                control.start(Options(mode="adventure"))
+            self.assertFalse(control.active)
+            with self.assertRaises(RuntimeError):
+                control.device_command("start")
+            self.assertIsNone(control.device_action)
+
+    def test_cleanup_error_after_cancelled_preparation_is_reported(self):
+        from rogue_bot.application.autonomy import PreparationCancelled
+
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch("rogue_bot.application.controller.check_components"),
+            patch("rogue_bot.application.controller.Phone") as phone,
+            patch(
+                "rogue_bot.application.controller.create_run", side_effect=PreparationCancelled
+            ),
+        ):
+            folder = Path(d)
+            control = Controller(folder)
+            phone.return_value.close.side_effect = OSError("phone failed to close")
+            control._worker(folder, Options(mode="adventure"))
+            self.assertEqual(control.status, "error")
+            self.assertIn("phone failed to close", (folder / "errors.log").read_text())
+
+    def test_worker_closes_all_resources_and_finishes_after_cleanup_failure(self):
+        for failing in ("run", "phone", "lock", "manual"):
+            with (
+                self.subTest(failing=failing),
+                tempfile.TemporaryDirectory() as d,
+                patch("rogue_bot.application.controller.lock_phone") as lock,
+                patch("rogue_bot.application.controller.check_components"),
+                patch("rogue_bot.application.controller.Phone") as phone,
+                patch("rogue_bot.application.controller.create_run") as factory,
+            ):
+                folder = Path(d)
+                control = Controller(folder, device=Mock())
+                control.status = "checking"
+                control.attach(view := Mock(manual=True))
+                view.disable.side_effect = lambda: setattr(view, "manual", False)
+                cleanup = {
+                    "run": factory.return_value.close,
+                    "phone": phone.return_value.close,
+                    "lock": lock.return_value.close,
+                    "manual": view.disable,
+                }
+                cleanup[failing].side_effect = OSError("cleanup failed")
+                control._worker(folder, Options(mode="adventure"))
+                for release in cleanup.values():
+                    release.assert_called_once()
+                self.assertEqual(control.status, "error")
+                self.assertFalse(control.active)
+                self.assertFalse(control.manual)
+                self.assertIsNone(control.recorder)
+                self.assertIn("cleanup failed", (folder / "errors.log").read_text())
+
+    def test_play_error_is_preserved_when_cleanup_also_fails(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch("rogue_bot.application.controller.check_components"),
+            patch("rogue_bot.application.controller.Phone") as phone,
+            patch("rogue_bot.application.controller.create_run") as factory,
+        ):
+            folder = Path(d)
+            control = Controller(folder)
+            factory.return_value.play.side_effect = RuntimeError(Message("foreground"))
+            factory.return_value.close.side_effect = OSError("journal close failed")
+            phone.return_value.close.side_effect = OSError("phone close failed")
+            control._worker(folder, Options(mode="adventure"))
+            self.assertEqual(control.error["key"], "errors.foreground")
+            log = (folder / "errors.log").read_text(encoding="utf-8")
+            self.assertIn("journal close failed", log)
+            self.assertIn("phone close failed", log)
+
     def test_emulator_rechecks_animated_notice_before_rejecting_entry(self):
         phone = Mock(mode="grpc")
         notice = {"screen": "notice"}
@@ -54,7 +148,7 @@ class DashboardTest(unittest.TestCase):
                     journal.begin_input(db, "pending.png", "camp")
                     self.assertIsNone(state(request)["saved"])
             with self.assertRaises(SessionConflict):
-                controller.start(None, resume_id="first")
+                controller.resume("first")
 
     def test_local_default_on_start_and_resume(self):
         for resume in (False, True):
@@ -74,7 +168,7 @@ class DashboardTest(unittest.TestCase):
                 controller = Controller(Path(d))
                 controller._worker(Path(d), Options(mode="elite"), resume=resume)
                 login.assert_not_called()
-                self.assertIs(run.call_args.args[1], False)
+                self.assertTrue(run.call_args.kwargs["options"].local_only)
                 run.return_value.play.assert_called_once()
 
     def test_failures_logged_before_journal_and_during_play(self):
@@ -167,13 +261,11 @@ class DashboardTest(unittest.TestCase):
             )
             run.assert_called_once_with(
                 Path(d),
-                True,
-                3,
-                mode="elite",
-                level=82,
+                options=Options(mode="elite", level=82, runs=3, local_only=False),
                 phone=phone.return_value,
-                join=False,
                 recorder=unittest.mock.ANY,
+                device_lock=None,
+                defer_launch=True,
             )
             run.return_value.play.assert_called_once()
             run.return_value.close.assert_called_once()

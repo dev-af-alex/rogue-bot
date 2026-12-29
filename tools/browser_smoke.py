@@ -178,6 +178,7 @@ def check_manual(browser, url):
         run="test",
         stats=dict(starts=1, limit=2, calls=0, wins=0, finished=0, mode="adventure"),
         saved=dict(mode="adventure", runs=2, frames="context", context_seconds=12),
+        resume_issue="missing_recording",
         active=False,
         history=[],
     )
@@ -199,6 +200,21 @@ def check_manual(browser, url):
     page.goto(url)
     expect(page.locator("#resume")).to_be_visible()
     expect(page.locator("#setup")).to_be_hidden()
+    warning = page.locator("#resumeWarning")
+    expect(warning).to_contain_text("Настройки записи не найдены")
+    expect(page.locator("#error")).to_contain_text("Экран не изменился")
+    page.locator("#language").select_option("en")
+    expect(warning).to_contain_text("Recording settings are missing")
+    state["resume_issue"] = "invalid_recording"
+    page.evaluate("document.dispatchEvent(new Event('controlchange'))")
+    expect(warning).to_contain_text("Could not read the recording settings")
+    expect(page.locator("#error")).to_contain_text("No transition")
+    page.locator("#language").select_option("ru")
+    expect(warning).to_contain_text("Не удалось прочитать настройки записи")
+    state["resume_issue"] = None
+    page.evaluate("document.dispatchEvent(new Event('controlchange'))")
+    expect(warning).to_be_hidden()
+    expect(page.locator("#error")).to_be_visible()
     page.locator("#watch").click()
     canvas = page.locator("#phone")
     expect(canvas).to_be_visible()
@@ -268,6 +284,8 @@ def check_managed(browser, url):
         device.update(
             state="game",
             owned=True,
+            name="Test AVD",
+            serial="emulator-1234",
             renderer="Simulated GPU",
             capture={
                 "fps": 22,
@@ -303,6 +321,7 @@ def check_managed(browser, url):
     state.update(device_action=None)
     expect(page.locator("#cancelOpen")).to_be_hidden()
     page.locator("#deviceDetails summary").click()
+    expect(page.locator("#deviceIdentity")).to_contain_text("Test AVD · emulator-1234")
     expect(page.locator("#renderer")).to_contain_text("Simulated GPU")
     expect(page.locator("#captureStats")).to_contain_text("22")
     expect(page.locator("#captureStats")).to_contain_text("grpc-rgb")

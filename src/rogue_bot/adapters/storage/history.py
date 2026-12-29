@@ -1,8 +1,12 @@
 import json
 import sqlite3
 import time
+from dataclasses import dataclass
+from enum import StrEnum, auto
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-from rogue_bot.adapters.storage.journal import can_extend, journal_key, reader
+from rogue_bot.adapters.storage.journal import can_extend, input_pending, journal_key, reader
 from rogue_bot.bootstrap.config import Options
 
 
@@ -23,44 +27,87 @@ def analytics_revision(folder, status):
     return folder, result, status in {"error", "stopped"}
 
 
-def saved_options(folder):
+class ResumeIssue(StrEnum):
+    NO_ACTIONS = auto()
+    FINISHED = auto()
+    INPUT_UNKNOWN = auto()
+    JOURNAL_ERROR = auto()
+    MISSING_RECORDING = auto()
+    INVALID_RECORDING = auto()
+
+
+@dataclass(frozen=True)
+class ResumeCheck:
+    options: Options | None
+    issue: ResumeIssue | None = None
+
+
+def save_recording(folder: Path, options: Options):
+    """Replace only the recording settings. Codex and power permissions are per launch."""
+    payload = options.model_dump_json(include={"frames", "context_seconds", "release_rare"})
+    replace_recording(folder, payload.encode("utf-8"))
+
+
+def replace_recording(folder: Path, payload: bytes):
+    file = NamedTemporaryFile("wb", dir=folder, delete=False)
+    pending = Path(file.name)
+    try:
+        with file:
+            file.write(payload)
+        pending.replace(folder / "recording.json")
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def _with_recording(folder, options):
+    try:
+        settings = json.loads((folder / "recording.json").read_text(encoding="utf-8"))
+        return ResumeCheck(
+            Options(
+                **{
+                    **options.model_dump(),
+                    "frames": settings["frames"],
+                    "release_rare": settings.get("release_rare", False),
+                    "context_seconds": settings["context_seconds"],
+                }
+            )
+        )
+    except FileNotFoundError:
+        return ResumeCheck(options, ResumeIssue.MISSING_RECORDING)
+    except KeyError, TypeError, OSError, ValueError:
+        return ResumeCheck(options, ResumeIssue.INVALID_RECORDING)
+
+
+def check_resume(folder: Path) -> ResumeCheck:
     try:
         with reader(folder) as db:
-            if db.execute("SELECT 1 FROM inputs WHERE completed IS NULL").fetchone():
-                return None
+            if input_pending(db):
+                return ResumeCheck(None, ResumeIssue.INPUT_UNKNOWN)
             row = db.execute("""
-                SELECT mode,level,requested,EXISTS(SELECT 1 FROM log WHERE action='join')
-                FROM settings CROSS JOIN launches
-                WHERE (mode='daily' AND EXISTS(SELECT 1 FROM log WHERE action IS NOT NULL)
-                    AND NOT EXISTS(SELECT 1 FROM log WHERE action='done'))
-                    OR (SELECT action FROM log WHERE action IN
-                    ('home','join','victory','defeat','interrupted','aim','cast','caught','escaped','done') ORDER BY rowid DESC LIMIT 1)
-                    IN ('join','home','victory','defeat','interrupted','aim','cast','caught','escaped')
-                ORDER BY launches.ts DESC LIMIT 1
+                SELECT mode,level,requested,EXISTS(SELECT 1 FROM log WHERE action='join'),
+                    (SELECT action FROM log WHERE action IS NOT NULL AND
+                        (mode='daily' OR action IN
+                        ('home','join','victory','defeat','interrupted','aim','cast','caught','escaped','done'))
+                        ORDER BY rowid DESC LIMIT 1)
+                FROM settings CROSS JOIN launches ORDER BY launches.rowid DESC LIMIT 1
             """).fetchone()
-            if row:
-                options = Options(
-                    mode=row[0],
-                    level=row[1],
-                    runs=1 if row[0] == "fishing" else row[2],
-                    join=bool(row[3]),
-                )
-                config = folder / "recording.json"
-                try:
-                    settings = json.loads(config.read_text(encoding="utf-8"))
-                    options = Options(
-                        **{
-                            **options.model_dump(),
-                            "frames": settings["frames"],
-                            "release_rare": settings.get("release_rare", False),
-                            "context_seconds": settings["context_seconds"],
-                        }
-                    )
-                except KeyError, TypeError, OSError, ValueError:
-                    pass
-                return options
-    except sqlite3.Error, ValueError:
-        return None
+            if not row or row[4] is None:
+                return ResumeCheck(None, ResumeIssue.NO_ACTIONS)
+            if row[4] == "done":
+                return ResumeCheck(None, ResumeIssue.FINISHED)
+            options = Options(
+                mode=row[0],
+                level=row[1],
+                runs=1 if row[0] == "fishing" else row[2],
+                join=bool(row[3]),
+            )
+    except sqlite3.Error, OSError, ValueError:
+        return ResumeCheck(None, ResumeIssue.JOURNAL_ERROR)
+    return _with_recording(folder, options)
+
+
+def saved_options(folder):
+    return check_resume(folder).options
 
 
 def recent(folder, *, cache=None):

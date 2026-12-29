@@ -3,7 +3,7 @@
 import secrets
 import time
 from collections import deque
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from threading import Lock
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,6 +14,10 @@ from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.device.play_store import verify_manual_focus
 from rogue_bot.bootstrap.config import data_dir
 from rogue_bot.bootstrap.messages import Message
+
+
+class SessionConflict(RuntimeError):
+    """The requested transition is unavailable in this state."""
 
 
 class Point(BaseModel):
@@ -56,8 +60,8 @@ class View:
     def disable(self):
         self.manual = False
         if self._device_lock:
-            self._device_lock.close()
-            self._device_lock = None
+            lock, self._device_lock = self._device_lock, None
+            lock.close()
 
     def send(self, gesture, *, device=None):
         with self._lock:
@@ -80,3 +84,59 @@ class View:
             phone.gesture(gesture.start, gesture.end, gesture.duration)
         finally:
             self._after = time.monotonic()
+
+
+@dataclass
+class ManualControl:
+    """Access is serialized by the controller lock, including the actual gesture."""
+
+    view: View | None = None
+    parked: bool = False
+
+    @property
+    def enabled(self):
+        return bool(self.view and self.view.manual)
+
+    def ready(self, active):
+        return self.enabled and (not active or self.parked)
+
+    def attach(self, view):
+        if self.view is not view:
+            if self.view:
+                self.detach(self.view)
+            self.view = view
+
+    def detach(self, view):
+        if self.view is view:
+            self.view = None
+            view.disable()
+
+    def require_view(self, token):
+        if not self.view or self.view.token != token:
+            raise SessionConflict(Message("no_stream"))
+        return self.view
+
+    def revoke(self):
+        if self.enabled:
+            try:
+                self.view.disable()
+            except Exception:
+                self.view = None
+                raise
+
+    def wait_for_resume(self, folder, status):
+        # Only the worker calls this, after its last gesture has finished.
+        self.parked = (
+            status == "running"
+            and not (folder / "stop").exists()
+            and ((folder / "pause").exists() or self.enabled)
+        )
+        return self.parked
+
+    def send(self, token, gesture, *, active, device):
+        view = self.require_view(token)
+        if not self.enabled:
+            raise SessionConflict(Message("no_stream"))
+        if not self.ready(active):
+            raise SessionConflict(Message("manual_wait"))
+        view.send(gesture, device=None if active else device)

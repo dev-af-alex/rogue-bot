@@ -59,6 +59,7 @@ class Defaults(SeriesDefaults):
 
 
 class Options(SeriesDefaults):
+    model_config = ConfigDict(frozen=True)
     mode: str
     join: bool = False
     release_rare: bool = False

@@ -17,7 +17,7 @@ function draw() {
   const message = shuttingDown ? 'stopping' : preparing ? power : actions[power] || state;
   bind('deviceState', 'device.' + message);
   $('deviceState').dataset.state = message;
-  $('deviceIdentity').textContent = ['RogueLegend37', 'emulator-5554', device?.size]
+  $('deviceIdentity').textContent = [device?.name, device?.serial, device?.size]
     .filter(Boolean).join(' · ');
   const renderer = device?.renderer || '';
   const gpu = renderer.match(/NVIDIA [^(,]+|SwiftShader|llvmpipe/i);

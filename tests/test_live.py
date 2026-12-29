@@ -2,10 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from fastapi import HTTPException, Request
-
 from rogue_bot.adapters.device import scrcpy
-from rogue_bot.interfaces.dashboard import video
 
 
 def packet(flags, data):
@@ -50,27 +47,6 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await anext(scrcpy.timed_packets(reader))
 
-    async def test_only_local_dashboard_and_one_viewer(self):
-        def request(origin):
-            return Request(
-                dict(
-                    type="http",
-                    scheme="http",
-                    path="/live",
-                    headers=[(b"host", b"localhost:8765"), (b"origin", origin)],
-                )
-            )
-
-        with self.assertRaises(HTTPException) as error:
-            await video(request(b"https://example.com"))
-        self.assertEqual(error.exception.status_code, 403)
-        from rogue_bot.interfaces.live import viewer
-
-        async with viewer:
-            with self.assertRaises(HTTPException) as error:
-                await video(request(b"http://localhost:8765"))
-            self.assertEqual(error.exception.status_code, 409)
-
     async def test_disconnect_releases_only_own_forward(self):
         process = Mock(returncode=None, wait=AsyncMock(return_value=0))
         writer = Mock()
@@ -96,7 +72,7 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         import av
         import numpy as np
 
-        from rogue_bot.interfaces.live import emulator_packets
+        from rogue_bot.adapters.device.video import emulator_packets
 
         frames = Mock()
         frames.read.return_value = Mock(image=np.zeros((2772, 1272, 3), np.uint8), timestamp=2)
@@ -116,9 +92,9 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         import av
         import numpy as np
 
+        from rogue_bot.adapters.device import video
         from rogue_bot.adapters.device.capture import VideoFrame
         from rogue_bot.application.manual import View
-        from rogue_bot.interfaces import live
 
         image = np.zeros((16, 16, 3), np.uint8)
         codec = Mock()
@@ -131,7 +107,7 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         codec.encode.side_effect = encode
         with (
             patch.object(sys, "platform", "win32"),
-            patch.object(live, "encoder", return_value=codec),
+            patch.object(video, "encoder", return_value=codec),
         ):
             for fps, expected in ((11, 11), (25, 25), (30, 30), (60, 30)):
                 with self.subTest(fps=fps):
@@ -139,7 +115,7 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
                     frames.read.side_effect = [
                         VideoFrame(image, i + 1, 100 + i / fps, 0) for i in range(fps)
                     ] + [EOFError()]
-                    stream = live.emulator_packets(frames, View())
+                    stream = video.emulator_packets(frames, View())
                     sent = []
                     with self.assertRaises(EOFError):
                         for packet_data in stream:
@@ -153,21 +129,21 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         import av
         import numpy as np
 
+        from rogue_bot.adapters.device import video
         from rogue_bot.adapters.device.capture import VideoFrame
         from rogue_bot.application.manual import View
-        from rogue_bot.interfaces import live
 
         frame = VideoFrame(np.zeros((2772, 1272, 3), np.uint8), 47, 2, 0)
         frames = Mock()
         frames.read.return_value = frame
         view = View()
-        software = live.encoder("libx264")
+        software = video.encoder("libx264")
         with (
             patch.dict(os.environ, ROGUE_NVENC="1"),
-            patch.object(live, "encoder", side_effect=[OSError(), software]) as select,
-            self.assertLogs(live.log),
+            patch.object(video, "encoder", side_effect=[OSError(), software]) as select,
+            self.assertLogs(video.log),
         ):
-            key = next(live.emulator_packets(frames, view))
+            key = next(video.emulator_packets(frames, view))
         self.assertEqual(
             [call.args[0] for call in select.call_args_list], ["h264_nvenc", "libx264"]
         )
@@ -183,9 +159,9 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         import av
         import numpy as np
 
+        from rogue_bot.adapters.device import video
         from rogue_bot.adapters.device.capture import VideoFrame
         from rogue_bot.application.manual import View
-        from rogue_bot.interfaces import live
 
         frames = Mock()
         image = np.zeros((2772, 1272, 3), np.uint8)
@@ -196,9 +172,9 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         codec.encode.side_effect = [[], [packet]]
         with (
             patch.dict(os.environ, ROGUE_NVENC="0"),
-            patch.object(live, "encoder", return_value=codec),
+            patch.object(video, "encoder", return_value=codec),
         ):
-            output = next(live.emulator_packets(frames, View()))
+            output = next(video.emulator_packets(frames, View()))
         self.assertEqual(int.from_bytes(output[4:8], "big"), 42)
 
     async def test_emulator_viewer_releases_only_its_reader(self):
@@ -224,3 +200,25 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(source.running)
             capture.release(source)
             self.assertFalse(source.running)
+
+    async def test_detach_failure_still_releases_source(self):
+        from rogue_bot.adapters.device import capture
+        from rogue_bot.application.manual import View
+        from rogue_bot.interfaces import live
+
+        control = Mock()
+        control.detach.side_effect = RuntimeError("detach")
+        view = View()
+        with (
+            patch.object(capture, "_source", None),
+            patch.object(capture, "Thread"),
+            patch.object(live, "defaults", return_value=Mock(capture="grpc")),
+            patch.object(live, "adb", return_value="emulator-5554"),
+            patch.object(live, "emulator_packets", return_value=iter([b"packet"])),
+        ):
+            stream = live.stream(control, view)
+            self.assertEqual(await anext(stream), b"packet")
+            with self.assertRaisesRegex(RuntimeError, "detach"):
+                await stream.aclose()
+            control.detach.assert_called_once_with(view)
+            self.assertIsNone(capture._source)

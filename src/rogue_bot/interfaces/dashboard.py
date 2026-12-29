@@ -5,9 +5,9 @@ import subprocess
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -15,9 +15,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from rogue_bot.adapters.device import managed
 from rogue_bot.adapters.storage.history import (
     analytics_revision,
+    check_resume,
     latest_folder,
     recent,
-    saved_options,
 )
 from rogue_bot.application.controller import Controller, SessionConflict
 from rogue_bot.application.manual import Gesture
@@ -31,9 +31,12 @@ from rogue_bot.interfaces.events import StateFeed
 router = APIRouter()
 
 
-def validate_origin(request):
+def validate_origin(request: Request):
     if request.headers.get("origin") != str(request.base_url).rstrip("/"):
         raise HTTPException(403)
+
+
+commands = APIRouter(dependencies=[Depends(validate_origin)])
 
 
 @router.get("/")
@@ -81,7 +84,9 @@ def panel_state(control, cache=None):
     def load():
         result = recent(folder, cache=cache)
         if not data["active"]:
-            result["saved"] = saved_options(folder)
+            saved = check_resume(folder)
+            result["saved"] = saved.options
+            result["resume_issue"] = saved.issue
         return result
 
     try:
@@ -104,35 +109,43 @@ async def events(request: Request):
     )
 
 
+class DeviceStatus(Protocol):
+    def snapshot(self, details: bool = False) -> dict[str, object]: ...
+
+
 @router.get("/device")
 def device_status(request: Request, details: bool = False):
     device = request.app.state.control.device
     if not device:
         raise HTTPException(404)
+    return read_device_status(device, details)
+
+
+def read_device_status(device: DeviceStatus, details: bool) -> dict[str, object]:
     try:
-        return device.snapshot(details)
+        status = device.snapshot(details)
     except OSError, subprocess.SubprocessError, RuntimeError, ValueError:
-        return {"state": "unavailable", "owned": False}
+        status = {"state": "unavailable", "owned": False}
+    if details:
+        status = {**status, "name": managed.AVD, "serial": managed.SERIAL}
+    return status
 
 
-@router.post("/device/{action}")
+@commands.post("/device/{action}")
 def device_command(action: Literal["start", "stop", "restart"], request: Request):
-    validate_origin(request)
     request.app.state.control.device_command(action)
     return {"ok": True}
 
 
-@router.post("/live")
+@commands.post("/live")
 async def video(request: Request):
-    validate_origin(request)
     if live.viewer.locked():
         raise HTTPException(409, Message("stream_busy").payload())
     return live.response(request.app.state.control)
 
 
-@router.post("/manual/{enabled}")
+@commands.post("/manual/{enabled}")
 def manual(enabled: bool, request: Request, x_rogue_view: str = Header()):
-    validate_origin(request)
     control = request.app.state.control
     try:
         control.handover(x_rogue_view, enabled)
@@ -141,9 +154,8 @@ def manual(enabled: bool, request: Request, x_rogue_view: str = Header()):
     return {"ok": True}
 
 
-@router.post("/gesture")
+@commands.post("/gesture")
 def gesture(action: Gesture, request: Request, x_rogue_view: str = Header()):
-    validate_origin(request)
     try:
         request.app.state.control.gesture(x_rogue_view, action)
     except RuntimeError as exc:
@@ -153,14 +165,13 @@ def gesture(action: Gesture, request: Request, x_rogue_view: str = Header()):
     return {"ok": True}
 
 
-@router.post("/start")
+@commands.post("/start")
 def start(options: Options, request: Request, shutdown: bool = False):
-    validate_origin(request)
     request.app.state.control.start(options, shutdown=shutdown)
     return {"ok": True}
 
 
-@router.post("/resume/{run_id}")
+@commands.post("/resume/{run_id}")
 def resume(
     run_id: str,
     request: Request,
@@ -169,10 +180,8 @@ def resume(
     frames: Retention | None = None,
     context_seconds: int | None = Query(None, ge=1, le=60),
 ):
-    validate_origin(request)
-    request.app.state.control.start(
-        None,
-        resume_id=run_id,
+    request.app.state.control.resume(
+        run_id,
         shutdown=shutdown,
         local_only=local_only,
         frames=frames,
@@ -181,16 +190,14 @@ def resume(
     return {"ok": True}
 
 
-@router.post("/pause/{paused}")
+@commands.post("/pause/{paused}")
 def pause(paused: bool, request: Request):
-    validate_origin(request)
     request.app.state.control.pause(paused)
     return {"paused": paused}
 
 
-@router.post("/stop")
+@commands.post("/stop")
 def stop(request: Request):
-    validate_origin(request)
     request.app.state.control.stop()
     return {"ok": True}
 
@@ -201,9 +208,8 @@ def setup_state(request: Request):
     return control.wizard.snapshot() if control.wizard else {"enabled": False}
 
 
-@router.post("/setup/{action}")
+@commands.post("/setup/{action}")
 def setup_action(action: str, request: Request):
-    validate_origin(request)
     control = request.app.state.control
     with control.lock:
         if not control.wizard or action not in {
@@ -260,6 +266,7 @@ def create_app(controller=None):
         return JSONResponse(status_code=409, content={"detail": panel_error(exc)})
 
     app.include_router(router)
+    app.include_router(commands)
     app.mount(
         "/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static"
     )
