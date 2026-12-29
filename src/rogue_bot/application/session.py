@@ -5,11 +5,12 @@ import time
 import traceback
 from contextlib import ExitStack, closing
 
+from rogue_bot.adapters.device.gestures import send_gesture
 from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import ocr
-from rogue_bot.adapters.vision.combat import combat_watch
+from rogue_bot.adapters.vision.combat import combat_position, combat_watch
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.minigames import claim_visible
 from rogue_bot.adapters.vision.shops import shop_watch
@@ -17,21 +18,22 @@ from rogue_bot.adapters.vision.verification import preview
 from rogue_bot.application.actions import (
     ActionExecutor,
     ActionVerifier,
-    InputResult,
-    Transition,
-    same_screen,
+    InputOutcomeUnknown,
+    Rejected,
 )
+from rogue_bot.application.commands import NotSent, RecordOnly, Uncertain, Wait, command_for
 from rogue_bot.application.context import DeviceContext, GameContext
 from rogue_bot.application.planning import plan as plan
-from rogue_bot.application.recognition import RecognitionService
+from rogue_bot.application.repetition import PreviousStep, Repeat, repeat_policy
 from rogue_bot.application.run_budget import RunBudget
 from rogue_bot.application.session_journal import SessionJournal, StepTiming
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
-from rogue_bot.domain.decisions import TAPS
+from rogue_bot.bootstrap.session import create_recognition
+from rogue_bot.domain.decisions import TAPS, Decision
 from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.layout import layout_of
-from rogue_bot.domain.modes import DEFAULT_LEVEL, SCROLL
+from rogue_bot.domain.modes import DEFAULT_LEVEL
 from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.series import FINISH, create_activity
 
@@ -57,10 +59,11 @@ class Run:
     def __init__(
         self,
         folder,
-        allow_codex,
+        allow_codex: bool | None = None,
         count=1,
         *,
         phone,
+        options: Options | None = None,
         mode="adventure",
         level=DEFAULT_LEVEL,
         join=False,
@@ -70,21 +73,43 @@ class Run:
         device_lock=None,
         game=None,
     ):
-        Options(mode=mode, level=level, runs=count, join=join, local_only=not allow_codex)
+        if options is None:
+            # Direct callers may still supply the original scalar arguments.
+            if type(allow_codex) is not bool:
+                raise TypeError("Pass options or an explicit allow_codex flag")
+            options = Options(
+                mode=mode,
+                level=level,
+                runs=count,
+                join=join,
+                release_rare=release_rare,
+                local_only=not allow_codex,
+            )
+        elif (
+            allow_codex is not None
+            or count != 1
+            or mode != "adventure"
+            or level != DEFAULT_LEVEL
+            or join
+            or release_rare
+        ):
+            raise TypeError("Do not mix options with individual launch parameters")
+        mode, level, join = options.mode, options.level, options.join
+        count = None if mode == "fishing" else options.runs
         self.clock = time.monotonic if clock is None else clock
         self.pause_wait = None
         self.recover = None
-        self.recorder = recorder or Recorder()
+        self.recorder = recorder or Recorder(options.frames, options.context_seconds)
         self.folder = folder
-        if mode == "fishing":
-            count = None
         self.game = game or GameContext()
         device = DeviceContext(phone.serial, phone.mode)
         if self.game.device.identity != device.identity:
             self.game.connect(device)
         self.ready_attempts = 0
         self.previous = None
-        self.series = create_activity(count, mode=mode, level=level, release_rare=release_rare)
+        self.series = create_activity(
+            count, mode=mode, level=level, release_rare=options.release_rare
+        )
         self.snap = self.path = None
         self.budget = RunBudget()
         with ExitStack() as stack:
@@ -95,10 +120,10 @@ class Run:
             journal.bind_series(self.db, mode, level, count)
             self.history = SessionJournal(self.db)
             self.verifier = ActionVerifier(self.game)
-            self.executor = ActionExecutor(self.folder, self.db)
+            self.executor = ActionExecutor(self.folder, self.history, self._dispatch)
             self.timing = StepTiming()
-            self.recognition = RecognitionService(
-                self.game, self.recorder, self.db, allow_codex=allow_codex
+            self.recognition = create_recognition(
+                self.game, self.recorder, self.db, allow_codex=not options.local_only
             )
             self.restore()
             self.phone = phone
@@ -111,6 +136,17 @@ class Run:
             journal.launch(self.db, count, join)
             stack.callback(self.recorder.close)
             self.resources = stack.pop_all()
+
+    def _dispatch(self, command, cancelled):
+        return send_gesture(self.phone, command, cancelled)
+
+    @property
+    def previous(self) -> PreviousStep | None:
+        return self._previous
+
+    @previous.setter
+    def previous(self, step):
+        self._previous = PreviousStep(*step) if type(step) is tuple else step
 
     @property
     def series(self):
@@ -154,7 +190,7 @@ class Run:
             snapshot=self.snap,
             timing=self.timing,
             clock=self.clock,
-            previous_action=self.previous[0] if self.previous else None,
+            previous_action=self.previous.action if self.previous else None,
             last_action=self.budget.last_action,
         )
 
@@ -173,11 +209,16 @@ class Run:
                 self.recognition.daily.confirm(view, action)
 
     def stale(self, view, point):
-        stale = self.verifier.stale(
-            self.phone, self.snap, view, point, metrics=self.timing.details
-        )
+        return isinstance(self._verify(view, point), Rejected)
+
+    def _verify(self, view, point):
+        start = time.monotonic()
+        result = self.verifier.verify(self.phone, self.snap, view, point)
+        self.timing.verification += time.monotonic() - start
         self.timing.capture_metrics(self.phone, "verification")
-        return stale
+        if isinstance(result, Rejected) and view["screen"] == "shop":
+            self.timing.details["shop_rejection"] = result.reason
+        return result
 
     def begin_observation(self, frame=None):
         self.wait_point = None
@@ -214,54 +255,67 @@ class Run:
         self.watch = shop_watch(layout_of(view), self.clock)
         self.watch_timeout = 1.0 if bought_skill else 0.9
 
+    def _next_step(self, frame, view) -> Wait | Uncertain | Decision:
+        if view["screen"] == "wait":
+            return Wait(view.get("reason"))
+        decision = self.game.plan(view, frame)
+        if not decision.action:
+            return Uncertain(view.get("reason") or view.get("error") or view["screen"])
+        return decision
+
     def process_observation(self, frame, view):
-        screen = view["screen"]
         self.game.observe(view)
-        if screen == "wait":
+        step = self._next_step(frame, view)
+        if isinstance(step, Uncertain):
+            self._record_uncertain(view, step.reason)
+            return
+        self.game.navigation.uncertain_since = None
+        if isinstance(step, Wait):
             if (
-                not view.get("reason")
+                not step.reason
                 and self.series.phase == "playing"
                 and self.series.mode != "fishing"
             ):
-                self.budget.observe_combat(frame, self.clock())
-                if self.phone.mode in ("scrcpy", "grpc", "grpc-rgb"):
-                    self.watch = combat_watch(frame)
-                    self.watch_timeout = 0.6
-            self.game.navigation.uncertain_since = None
+                self._watch_combat(frame)
             self.record(view)
             return
-        action, point = plan(view, self.series, self.series.owned_skills, frame)
-        if screen in FINISH and point:
-            view = {**view, "verified_continue": list(point)}
-        if not action:
-            self.record(view)
+        if view["screen"] in FINISH and step.point:
+            view = {**view, "verified_continue": list(step.point)}
+        if not self.animation_pending(frame, view):
+            self.verify_and_execute(view, step.action, step.point)
+
+    def _watch_combat(self, frame):
+        now = self.clock()
+        if self.budget.combat_sample_due(now):
+            self.budget.observe_combat(combat_position(frame), now)
+        if self.phone.mode in ("scrcpy", "grpc", "grpc-rgb"):
+            self.watch = combat_watch(frame)
+            self.watch_timeout = 0.6
+
+    def _record_uncertain(self, view, reason):
+        self.record(view)
+        screen = view["screen"]
+        if screen == "lake":
             if (
-                screen == "lake"
-                and view.get("cost") == 1
+                view.get("cost") == 1
                 and isinstance(self.series, FishingActivity)
                 and self.series.context.exchange
             ):
                 raise RuntimeError(Message("exchange_balance"))
-            if screen == "lake":
-                raise RuntimeError(Message("fishing_cost"))
-            now = self.clock()
-            if self.game.navigation.uncertain_since is None:
-                self.game.navigation.uncertain_since = now
-            elif now - self.game.navigation.uncertain_since >= UNKNOWN_SECONDS:
-                if (
-                    screen == "elite"
-                    and self.series.phase != "playing"
-                    and self.series.selected
-                    and "cost" not in view
-                ):
-                    raise RuntimeError(Message("elite_cost"))
-                reason = view.get("reason") or view.get("error") or screen
-                raise RuntimeError(Message("uncertain", seconds=UNKNOWN_SECONDS, reason=reason))
-            return
-        self.game.navigation.uncertain_since = None
-        if self.animation_pending(frame, view):
-            return
-        self.verify_and_execute(view, action, point)
+            raise RuntimeError(Message("fishing_cost"))
+        now = self.clock()
+        nav = self.game.navigation
+        if nav.uncertain_since is None:
+            nav.uncertain_since = now
+        elif now - nav.uncertain_since >= UNKNOWN_SECONDS:
+            if (
+                screen == "elite"
+                and self.series.phase != "playing"
+                and self.series.selected
+                and "cost" not in view
+            ):
+                raise RuntimeError(Message("elite_cost"))
+            raise RuntimeError(Message("uncertain", seconds=UNKNOWN_SECONDS, reason=reason))
 
     def animation_pending(self, frame, view):
         if view["screen"] == "challenge":
@@ -273,7 +327,7 @@ class Run:
             if now - nav.challenge_seen[1] < CHALLENGE_STABLE_SECONDS:
                 self.record({"screen": "wait", "reason": "transition"})
                 return True
-        reason = self.verifier.animation_wait(
+        wait = self.verifier.animation_wait(
             frame,
             view,
             capture=self.phone.mode,
@@ -281,8 +335,8 @@ class Run:
             clock=self.clock,
             last_action=self.budget.last_action,
         )
-        if reason:
-            self.record({"screen": "wait", "reason": reason})
+        if wait:
+            self.record({"screen": "wait", "reason": wait.reason})
             return True
         if view["screen"] == "home" and self.wait_for_home():
             self.record(view)
@@ -300,86 +354,73 @@ class Run:
         return now - nav.home_seen < delay
 
     def verify_and_execute(self, view, action, point):
-        # Resolve earlier encoding failures before verifying a fresh frame and
-        # issuing a gesture. An error after the tap would leave an open receipt.
+        # Resolve earlier encoding failures before opening an input receipt.
         self.recorder.drain()
-        start = time.monotonic()
-        stale = self.stale(view, point)
-        self.timing.verification = time.monotonic() - start
-        if stale:
-            self.game.navigation.challenge_seen = None
-            self.game.navigation.home_seen = None
-            if action == "cast":
-                self.record({"screen": "wait", "reason": "aim"})
-                return
-            if self.timing.details.get("shop_rejection") == "balance":
-                self.watch_balance(view)
-            self.record({"stale": view})
+        checked = self._verify(view, point)
+        if isinstance(checked, Rejected):
+            self._record_rejection(view, action, checked.reason)
             return
         if self.executor.cancelled():
             return
-        transition = self.verifier.transition(
-            self.previous,
-            self.snap,
-            view,
-            action,
-            point,
-            self.clock() - self.budget.last_action if self.previous and action != "reel" else 0,
-        )
-        if transition is Transition.WAIT:
+        repeat = self._repeat_policy(view, action, point)
+        if repeat is Repeat.WAIT:
             self.record({"screen": "wait", "reason": "transition"})
             return
         self.recorder.keep()
-        if action in SCROLL:
-            if self.series.scrolls >= 40 or (
-                self.previous and same_screen(self.previous[2], view)
-            ):
-                raise RuntimeError(Message("chapter_unavailable", level=self.series.level))
-        elif action in {"done", "patrol_reset"}:
-            self.record(view, action)
+        if repeat is Repeat.CHAPTER_UNAVAILABLE:
+            raise RuntimeError(Message("chapter_unavailable", level=self.series.level))
+        if repeat is Repeat.STOP:
+            self.record(view)
+            raise RuntimeError(Message("no_transition", action=action))
+        if repeat is Repeat.EXIT_SHOP:
+            # Leave instead of spending again. The new target needs a fresh guard.
+            action, point = "exit", TAPS["exit"]
+            checked = self._verify(view, point)
+            if isinstance(checked, Rejected):
+                self.record({"stale": view})
+                return
+        command = command_for(Decision(action, point), self.series, checked.cast_at)
+        if isinstance(command, RecordOnly):
+            self.record(view, command.action)
             return
-        elif action == "ready" and self.ready_attempts:
-            # READY overlaps START. Only retry an unchanged button and listing once.
-            if (
-                self.ready_attempts != 1
-                or not self.series.selected
-                or transition is not Transition.UNCHANGED
-                or self.previous[2] != view
-            ):
-                self.record(view)
-                raise RuntimeError(Message("no_transition", action=action))
-        elif transition is Transition.UNCHANGED:
-            if action in {"stat", "refresh"}:
-                # Leave the shop rather than spend again without an inventory change.
-                action, point = "exit", TAPS["exit"]
-                if self.stale(view, point):
-                    self.record({"stale": view})
-                    return
-            elif action not in {"dismiss", "minigame"}:
-                self.record(view)
-                raise RuntimeError(Message("no_transition", action=action))
-        result = self.executor.send(
-            self.phone,
-            self.series,
-            self.path.name,
-            view,
-            action,
-            point,
-            cast_at=self.verifier.cast_at,
-        )
-        if result is InputResult.CANCELLED:
+        result = self.executor.send(self.path.name, command)
+        if result is NotSent.CANCELLED:
             return
-        if result is InputResult.MISSED_CAST:
+        if result is NotSent.MISSED_CAST:
             self.record({"screen": "wait", "reason": "aim"})
             return
+        self._record_input(result.observation(view), command)
+
+    def _repeat_policy(self, view, action, point):
+        age = (
+            self.clock() - self.budget.last_action if self.previous and action != "reel" else 0
+        )
+        transition = self.verifier.transition(
+            self.previous, self.snap, view, action, point, age
+        )
+        return repeat_policy(
+            action, transition, self.previous, view, self.series, self.ready_attempts
+        )
+
+    def _record_rejection(self, view, action, reason):
         self.game.navigation.challenge_seen = None
-        self.ready_attempts = self.ready_attempts + 1 if action == "ready" else 0
-        self.previous = action, self.snap, view
-        self.wait_point = point
-        self.spinning = action == "spin"
-        if view["screen"] == "shop" and action != "exit":
-            self.watch_balance(view, bought_skill=action not in {"stat", "refresh"})
-        self.record(view, action)
+        self.game.navigation.home_seen = None
+        if action == "cast":
+            self.record({"screen": "wait", "reason": "aim"})
+            return
+        if reason == "balance":
+            self.watch_balance(view)
+        self.record({"stale": view})
+
+    def _record_input(self, view, command):
+        self.game.navigation.challenge_seen = None
+        self.ready_attempts = self.ready_attempts + 1 if command.action == "ready" else 0
+        self.previous = PreviousStep(command.action, self.snap, view)
+        self.wait_point = command.point
+        self.spinning = command.action == "spin"
+        if view["screen"] == "shop" and command.action != "exit":
+            self.watch_balance(view, bought_skill=command.action not in {"stat", "refresh"})
+        self.record(view, command.action)
 
     def reward_visible(self, frame):
         self.recorder.animation(self.folder, frame)
@@ -393,6 +434,8 @@ class Run:
                     self._play()
                     self.recorder.drain()
                     return
+                except InputOutcomeUnknown:
+                    raise
                 except (RuntimeError, subprocess.SubprocessError) as exc:
                     if not self.recover or self.series.phase == "done":
                         raise

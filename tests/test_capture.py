@@ -1,7 +1,7 @@
 import asyncio
 import time
 import unittest
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from unittest.mock import AsyncMock, Mock, patch
 
 from rogue_bot.adapters.device import capture
@@ -12,6 +12,76 @@ from rogue_bot.adapters.device.phone import Phone
 class BufferTest(unittest.TestCase):
     def setUp(self):
         self.frames = FrameBuffer()
+
+    def test_failed_producer_start_releases_shared_slot(self):
+        with patch.object(capture, "_source", None), patch.object(capture, "Thread") as thread:
+            thread.return_value.ident = None
+            thread.return_value.start.side_effect = RuntimeError("thread unavailable")
+            with self.assertRaisesRegex(RuntimeError, "thread unavailable"):
+                capture.acquire("a")
+            self.assertIsNone(capture._source)
+
+    def test_subscription_on_retired_source_cannot_stop_next_producer(self):
+        with (
+            patch.object(capture, "_source", None),
+            patch.object(capture, "Thread"),
+            ExitStack() as stack,
+        ):
+            with capture.subscription("a", mode="grpc") as first:
+                capture.retire(first)
+                replacement = stack.enter_context(capture.subscription("a", mode="grpc"))
+            self.assertIs(capture._source, replacement)
+            self.assertTrue(replacement.running)
+            self.assertEqual(replacement.readers, 1)
+
+    def test_failed_channel_close_still_joins_thread_and_releases_slot(self):
+        for retire in (True, False):
+            with (
+                self.subTest(retire=retire),
+                patch.object(capture, "_source", None),
+                patch.object(capture, "Thread"),
+            ):
+                with self.assertRaisesRegex(OSError, "channel unavailable"):
+                    with capture.subscription("a", mode="grpc") as source:
+                        source.channel = Mock()
+                        source.channel.close.side_effect = OSError("channel unavailable")
+                        if retire:
+                            capture.retire(source)
+                self.assertIsNone(capture._source)
+                source.thread.join.assert_called_once()
+
+    def test_second_viewer_cannot_replace_or_release_first(self):
+        with patch.object(capture, "_source", None), patch.object(capture, "Thread"):
+            first, second = Viewer(), Viewer()
+            with capture.subscription("a", first) as source:
+                with self.assertRaises(RuntimeError):
+                    capture.acquire("a", second)
+                capture.release(source, second)
+                self.assertIs(source.viewer, first)
+            self.assertIsNone(capture._source)
+
+    def test_stream_read_failure_can_be_closed_twice_then_reopened(self):
+        with (
+            patch("rogue_bot.adapters.device.phone.adb_executable", return_value="adb"),
+            patch("rogue_bot.adapters.device.phone.subprocess.check_output", return_value="a"),
+            patch.object(capture, "_source", None),
+            patch.object(capture, "Thread"),
+            patch.object(
+                FrameBuffer,
+                "read",
+                side_effect=[RuntimeError("disconnected"), Mock(image="frame")],
+            ),
+        ):
+            phone = Phone("grpc")
+            phone.verify = Mock()
+            with self.assertRaises(RuntimeError):
+                phone.frame()
+            phone.close()
+            phone.close()
+            self.assertIsNone(capture._source)
+            self.assertEqual(phone.frame(), "frame")
+            phone.close()
+            self.assertIsNone(capture._source)
 
     def test_latest_only_and_strictly_newer_than_request(self):
         now = time.monotonic()

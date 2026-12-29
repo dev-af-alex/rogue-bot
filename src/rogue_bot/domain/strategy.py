@@ -3,6 +3,7 @@ from difflib import get_close_matches
 
 # Budget for one legendary skill or two common skills.
 SHOP_PATH_TOKENS = 190
+MIN_OPTIONAL_SKILL_SCORE = 70
 BONUS = {
     "Opportunist": "wound",
     "Corrosion": "poison",
@@ -35,15 +36,9 @@ def normalize(name):
     return re.sub("[^a-z]", "", base)
 
 
-class SkillPolicy:
-    def __init__(self, catalog):
-        self.skills = catalog["skills"]
-        self.names = {normalize(name): name for name in self.skills}
-        # Conditional conversions cannot establish the first source on their own.
-        self.sources = {
-            effect: set(names) - {"Elemental Stars", "Envenom", "Burning Rage"}
-            for effect, names in catalog["sources"].items()
-        }
+class SkillNames:
+    def __init__(self, names):
+        self.names = {normalize(name): name for name in names}
 
     def canonical(self, text):
         key = normalize(text)
@@ -51,6 +46,24 @@ class SkillPolicy:
             return self.names[key]
         matches = get_close_matches(key, self.names, n=1, cutoff=0.83)
         return self.names[matches[0]] if matches else None
+
+
+class SkillPolicy:
+    def __init__(self, catalog):
+        self.skills = catalog["skills"]
+        self.vocabulary = SkillNames(self.skills)
+        # Conditional conversions cannot establish the first source on their own.
+        self.sources = {
+            effect: set(names) - {"Elemental Stars", "Envenom", "Burning Rage"}
+            for effect, names in catalog["sources"].items()
+        }
+
+    @property
+    def names(self):
+        return self.vocabulary.names
+
+    def canonical(self, text):
+        return self.vocabulary.canonical(text)
 
     def score(self, name, owned):
         category = self.skills[name]["category"]
@@ -92,12 +105,22 @@ class SkillPolicy:
             return 35
         return {"Mythic": 25, "Legendary": 20}.get(self.skills[name]["rarity"], 10)
 
+    def update_owned(self, owned, view, action):
+        if action in self.skills:
+            owned.add(action)
+        if view.get("gained") in self.skills:
+            owned.add(view["gained"])
+        owned.discard(view.get("lost"))
+
+    def worth_taking(self, name, owned):
+        return self.score(name, owned) >= MIN_OPTIONAL_SKILL_SCORE
+
     def choose(self, options, owned):
         return max(options, key=lambda name: self.score(name, owned), default=None)
 
     def shop_action(self, available, owned, stat, can_refresh):
         best = self.choose(available, owned)
-        if best and self.score(best, owned) >= 70:
+        if best and self.worth_taking(best, owned):
             return best
         if stat in ("HP", "ATK"):
             return "stat"

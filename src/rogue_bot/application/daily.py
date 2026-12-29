@@ -1,19 +1,16 @@
 """Select due work at home and persist only verified observations."""
 
-import time
-
-from rogue_bot.adapters.storage.daily import PatrolClock
 from rogue_bot.adapters.vision import daily
 from rogue_bot.application.scheduler import Scheduler, Task
-from rogue_bot.bootstrap.config import data_dir
 from rogue_bot.domain.daily import PATROL_INTERVAL, Patrol
 
 
 class DailyRoutine:
-    def __init__(self, game):
+    def __init__(self, game, patrol_clock, now):
         self.activity = game.activity
-        self.clock = PatrolClock(data_dir() / "daily.db", game.device.serial)
-        start = self.clock.start_time(time.time())
+        self.clock = patrol_clock
+        self.now = now
+        start = self.clock.start_time(self.now())
         # Patrol time shows whole seconds. The first eligible reading is 02:00:01.
         tasks = [Task("patrol") if start is None else Task.patrol(start + 1)]
         self.schedule = Scheduler(game, tasks)
@@ -22,7 +19,7 @@ class DailyRoutine:
         activity = self.activity
         view = daily.detect(frame, activity)
         if view and view["screen"] == "home":
-            task = self.schedule.next_due(time.time(), finished=activity.finished)
+            task = self.schedule.next_due(self.now(), finished=activity.finished)
             view["task"] = task.name if task else None
             if not task and not activity.finished:
                 view["reason"] = "patrol_early"
@@ -31,10 +28,14 @@ class DailyRoutine:
         patrol = activity.tasks.get(activity.phase)
         if (
             isinstance(patrol, Patrol)
-            and patrol.pending == "ads"
+            and patrol.pending is not None
+            and patrol.pending.counter == "ads"
             and (
                 not view
-                or (view["screen"] == "quick_patrol" and view.get("ads") == patrol.remaining)
+                or (
+                    view["screen"] == "quick_patrol"
+                    and view.get("ads") == patrol.pending.before
+                )
             )
         ):
             return {"screen": "wait", "reason": "patrol_ad"}
@@ -42,6 +43,6 @@ class DailyRoutine:
 
     def confirm(self, view, action):
         if action in {"collect_patrol", "patrol_reset"}:
-            self.clock.save(time.time(), view.get("seconds", 0), claimed=True)
+            self.clock.record_claim(self.now(), view.get("seconds", 0))
         elif action == "close_patrol" and view["seconds"] <= PATROL_INTERVAL:
-            self.clock.save(time.time(), view["seconds"], claimed=False)
+            self.clock.record_timer(self.now(), view["seconds"])

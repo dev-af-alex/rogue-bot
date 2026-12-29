@@ -54,7 +54,7 @@ def remaining(frame, x):
 
 def video_icon(frame):
     b, g, r = map(int, frame[396 * 4, 75 * 4])
-    return b - g > 40 and r - g > 40 and frame[399 * 4, 71 * 4].min() > 165
+    return b - g > 40 and r - g > 40 and bool(frame[399 * 4, 71 * 4].min() > 165)
 
 
 def energy_icon(frame):
@@ -91,21 +91,27 @@ def quick_patrol(frame):
 def detect(frame, activity):
     state = activity.tasks.get(activity.phase)
     if isinstance(state, Patrol):
-        if state.claiming or state.pending:
-            for title, prompt in (
-                ((110, 222, 210, 252), (60, 614, 260, 641)),
-                ((111, 291, 210, 319), (72, 642, 251, 666)),
-            ):
-                if (
-                    read(frame, title) == "Rewards"
-                    and read(frame, prompt) == "Tap anywhere to claim"
-                ):
-                    return {"screen": "patrol_reward"}
-        return quick_patrol(frame) if state.quick_open else patrol(frame)
+        return patrol_screen(frame, state)
+    if state is not None:
+        return None
     view = entry_screen(frame, activity.level, include_energy=False)
     if view and view["screen"] == "home":
         view["bag"] = read(frame, (168, 510, 206, 530)) == "Patrol"
     return view
+
+
+def patrol_screen(frame, state):
+    if state.claiming or state.pending:
+        for title, prompt in (
+            ((110, 222, 210, 252), (60, 614, 260, 641)),
+            ((111, 291, 210, 319), (72, 642, 251, 666)),
+        ):
+            if (
+                read(frame, title) == "Rewards"
+                and read(frame, prompt) == "Tap anywhere to claim"
+            ):
+                return {"screen": "patrol_reward"}
+    return quick_patrol(frame) if state.quick_open else patrol(frame)
 
 
 def stale(frame, view, activity):

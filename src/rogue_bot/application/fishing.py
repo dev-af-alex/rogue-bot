@@ -1,7 +1,5 @@
 """Interpret fishing frames with the current cast and exchange state."""
 
-from dataclasses import asdict
-
 from rogue_bot.adapters.vision import fishing
 from rogue_bot.domain.fishing import RESULTS, FishingActivity, pull_ms
 
@@ -45,28 +43,9 @@ def recognize_fishing(activity: FishingActivity, frame, *, age, previous_action,
         and view["screen"]
         in {"lake", "fishing_event", "exchange_shop", "exchange_bait", "bait_reward"}
     ):
-        view["exchange"] = asdict(state.exchange)
+        view = dict(view, exchange=state.exchange.record())
     if view and view["screen"] == "tension":
-        floor = state.line.observe(view["tension"])
-        view.update(
-            floor=floor,
-            rarity=state.line.rarity(state.bait_cost),
-            rates=state.line.rates,
-        )
-        if state.let_go is None and floor is not None:
-            state.let_go = bool(
-                state.exchange and state.exchange.remaining and view["rarity"] == "Rare"
-            )
-        if state.let_go:
-            return dict(
-                view,
-                screen="wait",
-                reason="release_rare",
-                remaining=state.exchange.remaining,
-            )
-        view["hold_ms"] = pull_ms(view)
-        if not view["hold_ms"]:
-            return dict(view, screen="wait", reason="release")
+        return observe_tension(state, view)
     if not view and activity.phase == "playing" and age < 9:
         if previous_action == "cast" and not state.cast_grade:
             state.cast_grade = fishing.grade(frame)
@@ -75,3 +54,28 @@ def recognize_fishing(activity: FishingActivity, frame, *, age, previous_action,
                 return {"screen": "wait", "reason": "bite", "grade": state.cast_grade}
         return {"screen": "wait", "reason": "bite"}
     return view or {"screen": "unknown"}
+
+
+def observe_tension(state, view):
+    floor = state.line.observe(view["tension"])
+    view = dict(
+        view,
+        floor=floor,
+        rarity=state.line.rarity(state.bait_cost),
+        rates=state.line.rates,
+    )
+    if state.let_go is None and floor is not None:
+        state.let_go = bool(
+            state.exchange and state.exchange.remaining and view["rarity"] == "Rare"
+        )
+    if state.let_go:
+        return dict(
+            view,
+            screen="wait",
+            reason="release_rare",
+            remaining=state.exchange.remaining,
+        )
+    view["hold_ms"] = pull_ms(view)
+    if not view["hold_ms"]:
+        return dict(view, screen="wait", reason="release")
+    return view

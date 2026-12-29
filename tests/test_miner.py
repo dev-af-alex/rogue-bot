@@ -65,6 +65,22 @@ class MinerTest(unittest.TestCase):
             with patch("rogue_bot.adapters.vision.miner.scan", return_value=(board, 8)):
                 self.assertNotIn("cell", treasure_miner(None))
 
+    def test_expired_board_never_asks_the_planner_for_a_tile(self):
+        from unittest.mock import Mock, patch
+
+        from rogue_bot.adapters.vision.minigames import treasure_miner
+
+        choose = Mock(return_value=(2, 1))
+        board = Board({})
+        with (
+            patch("rogue_bot.adapters.vision.ocr.read", return_value="Tap tiles"),
+            patch("rogue_bot.adapters.vision.miner.scan", side_effect=[(board, 8), (board, 9)]),
+        ):
+            self.assertNotIn("cell", treasure_miner(None, choose=choose))
+            choose.assert_not_called()
+            self.assertEqual(treasure_miner(None, choose=choose)["cell"], [2, 1])
+            choose.assert_called_once_with(board, 9)
+
     def test_sizes_and_orientations(self):
         for color, count, size in [
             ("red", 49, 1),

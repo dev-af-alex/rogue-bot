@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 
-from rogue_bot.adapters.vision.combat import combat_position
 from rogue_bot.bootstrap.messages import Message
 
 SECONDS_PER_ATTEMPT = 20 * 60
@@ -43,11 +42,13 @@ class RunBudget:
         self.pending_round = None
         self.next_combat_sample = now + COMBAT_SAMPLE_SECONDS
 
-    def observe_combat(self, frame, now):
-        if now < self.next_combat_sample:
+    def combat_sample_due(self, now: float) -> bool:
+        return now >= self.next_combat_sample
+
+    def observe_combat(self, position: tuple[int, int | None] | None, now: float) -> None:
+        if not self.combat_sample_due(now):
             return
         self.next_combat_sample = now + COMBAT_SAMPLE_SECONDS
-        position = combat_position(frame)
         pending, self.pending_round = self.pending_round, None
         if position is None:
             return

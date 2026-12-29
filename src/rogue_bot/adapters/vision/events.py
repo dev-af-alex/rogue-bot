@@ -4,9 +4,9 @@ import re
 
 import numpy as np
 
+from rogue_bot.adapters.catalog import canonical
 from rogue_bot.adapters.vision import combat, ocr, pixels, shops
-from rogue_bot.application.skills import canonical
-from rogue_bot.domain.events import CARD_EVENTS, card_choice
+from rogue_bot.domain.events import CARD_EVENTS, Card, book, card_choice, kidnapped_choice
 from rogue_bot.domain.layout import STANDARD
 
 HP_TRADE_EVENTS = {
@@ -26,21 +26,17 @@ def card_event(frame, title):
         if title == "generous fairy's new blessing"
         else words(right_box)
     )
-    a = words((40, 601, 162, 686))
-    b = words((164, 601, 292, 686))
+    left_effect = words((40, 601, 162, 686))
+    right_effect = words((164, 601, 292, 686))
     learned = None
-    if (
-        title == "the magical book"
-        and (left, right) == ("read", "work out instead")
-        and a.startswith("learn ")
-        and b == "+5% atk / def / max hp"
-    ):
-        learned = canonical(words((40, 620, 162, 686)))
     if title == "the mysterious herb" and not right:
         right = ocr.read(frame, right_box, 150).lower()
     if title == "generous fairy's new blessing" and not right:
         right = " ".join(ocr.read(frame, right_box, 120, multiline=True).lower().split())
-    return card_choice(title, left, right, a, b, learned)
+    left_card, right_card = Card(left, left_effect), Card(right, right_effect)
+    if title == "the magical book" and book(left_card, right_card):
+        learned = canonical(words((40, 620, 162, 686)))
+    return card_choice(title, left_card, right_card, learned)
 
 
 def choice_event(frame, title):
@@ -61,19 +57,7 @@ def choice_event(frame, title):
         loss = ocr.read(frame, (50, 601, 153, 666), 0, multiline=True)
         cost = ocr.read(frame, (163, 601, 287, 679), 0, multiline=True)
         balance = ocr.read(frame, shops.token_layout(frame).header(25, 70, 72, 93))
-        if (
-            loss.split() == ["-25%", "Max", "HP"]
-            and cost.split() == ["Lose", "100", "Shop", "Tokens"]
-            and balance.isdecimal()
-            and int(balance) >= 100
-        ):
-            return {
-                "screen": "event",
-                "side": "right",
-                "reason": "Pay Them",
-                "tokens": int(balance),
-            }
-        return None
+        return kidnapped_choice(labels, loss, cost, balance)
     if title in HP_TRADE_EVENTS:
         if labels != HP_TRADE_EVENTS[title]:
             return None

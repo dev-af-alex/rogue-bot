@@ -240,6 +240,20 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.inputs, [("927", "1213")])
         self.launch.assert_called_once()
 
+    def test_only_play_can_transition_to_the_details_sheet(self):
+        from rogue_bot.adapters.device import play_store
+
+        sheet = f"Window{{123 u0 {SHEET}}}"
+        self.assertTrue(play_store.opens_details_sheet(play_store.PLAY, sheet))
+        for activity, window in (
+            (play_store.GRANT, sheet),
+            (SHEET, sheet),
+            (SHEET, self.window),
+            (play_store.PLAY, sheet.replace("Private", "Other")),
+        ):
+            with self.subTest(activity=activity, window=window):
+                self.assertFalse(play_store.opens_details_sheet(activity, window))
+
     def test_sheet_opening_during_confirmation_needs_two_new_readings(self):
         readings = []
 

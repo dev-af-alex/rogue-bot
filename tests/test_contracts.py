@@ -11,6 +11,7 @@ import numpy as np
 from rogue_bot.application.replay import replay
 from rogue_bot.application.session import Run
 from rogue_bot.bootstrap.wizard import Wizard
+from tests.support import simulated_phone
 
 
 class Contracts(unittest.TestCase):
@@ -60,7 +61,7 @@ class Contracts(unittest.TestCase):
 
         from rogue_bot.adapters.storage.recording import Recorder
 
-        phone = Mock()
+        phone = simulated_phone()
         phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
         for mode in ("context", "decisions", "all"):
             folder = self.root / mode
@@ -75,21 +76,27 @@ class Contracts(unittest.TestCase):
         from contextlib import closing
 
         from rogue_bot.adapters.storage.history import saved_options
+        from rogue_bot.application.actions import InputOutcomeUnknown
 
-        phone = Mock()
+        phone = simulated_phone()
         phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
         phone.tap.side_effect = TimeoutError("no response")
         with (
             patch("rogue_bot.application.session.entry_screen", return_value=None),
             closing(Run(self.root, False, join=True, phone=phone)) as run,
         ):
+            run.recover = Mock(
+                side_effect=AssertionError("An uncertain input cannot be retried")
+            )
             with (
                 patch(
                     "rogue_bot.application.recognition.local", return_value={"screen": "camp"}
                 ),
-                self.assertRaises(TimeoutError),
+                self.assertRaises(InputOutcomeUnknown) as outcome,
             ):
-                run.step()
+                run.play()
+            run.recover.assert_not_called()
+            self.assertIs(outcome.exception.__cause__, phone.tap.side_effect)
         self.assertIsNone(saved_options(self.root))
         with self.assertRaisesRegex(RuntimeError, "outcome of the last command is unknown"):
             Run(self.root, False, phone=phone)
@@ -101,7 +108,7 @@ class Contracts(unittest.TestCase):
 
         from rogue_bot.adapters.storage import journal
 
-        phone = Mock()
+        phone = simulated_phone()
         phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
         begin = journal.begin_input
 
@@ -125,7 +132,7 @@ class Contracts(unittest.TestCase):
         from contextlib import closing
 
         from rogue_bot.adapters.device.phone import Phone
-        from rogue_bot.application.actions import InputResult
+        from rogue_bot.application.commands import NotSent, Reel, ScrollChapters, Tap
 
         phone = Phone.__new__(Phone)
         phone.mode = "grpc"
@@ -133,7 +140,8 @@ class Contracts(unittest.TestCase):
         phone.source = Mock()
         phone.last = Mock(generation=1)
         phone.adb = Mock()
-        for action in ("home", "later", "reel"):
+        for command in (Tap("home", (1, 2)), ScrollChapters("later"), Reel((1, 2), {})):
+            action = command.action
             folder = self.root / action
             phone.adb.reset_mock()
             phone.verify = Mock(side_effect=lambda: (folder / "pause").touch())
@@ -142,12 +150,10 @@ class Contracts(unittest.TestCase):
                 self.subTest(action=action),
                 closing(Run(folder, False, phone=phone, mode=mode)) as run,
             ):
-                result = run.executor.send(
-                    phone, run.series, "first.png", {}, action, (1, 2), cast_at=None
-                )
+                result = run.executor.send("first.png", command)
                 phone.verify.assert_called_once()
                 phone.adb.assert_not_called()
-                self.assertIs(result, InputResult.CANCELLED)
+                self.assertIs(result, NotSent.CANCELLED)
                 self.assertEqual(run.db.execute("SELECT COUNT(*) FROM inputs").fetchone()[0], 0)
 
     def test_config_precedence_and_no_persistent_opt_in(self):
@@ -179,7 +185,7 @@ class Contracts(unittest.TestCase):
     def test_damaged_and_lost_images_preserve_decision_replay(self):
         from contextlib import closing
 
-        phone = Mock()
+        phone = simulated_phone()
         phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
         with (
             patch("rogue_bot.application.session.entry_screen", return_value=None),
@@ -199,20 +205,58 @@ class Contracts(unittest.TestCase):
 
     def test_domain_imports_use_only_standard_library(self):
         import ast
+        from importlib.util import resolve_name
 
         import rogue_bot.domain
 
         root = Path(rogue_bot.domain.__file__).parent
-        for path in root.glob("*.py"):
+        application = root.parent / "application"
+        for path in (
+            *root.rglob("*.py"),
+            application / "commands.py",
+            application / "repetition.py",
+        ):
+            package = ".".join(("rogue_bot", *path.parent.relative_to(root.parent).parts))
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 imports = []
                 if isinstance(node, ast.ImportFrom):
-                    imports = [node.module]
+                    imports = [resolve_name("." * node.level + (node.module or ""), package)]
                 if isinstance(node, ast.Import):
                     imports = [item.name for item in node.names]
                 for module in imports:
                     self.assertTrue(
                         module.split(".")[0] in sys.stdlib_module_names
-                        or module.startswith("rogue_bot.domain"),
+                        or module == "rogue_bot.domain"
+                        or module.startswith("rogue_bot.domain."),
                         (path, module),
                     )
+
+    def test_decision_protocol_signatures(self):
+        from inspect import signature
+        from typing import get_protocol_members
+
+        from rogue_bot.domain.daily import DailyTask, Patrol
+        from rogue_bot.domain.policies import (
+            ActivityPolicy,
+            CampaignPolicy,
+            DailyPolicy,
+            FishingPolicy,
+        )
+
+        for contract, implementations in (
+            (ActivityPolicy, [CampaignPolicy, DailyPolicy, FishingPolicy]),
+            (DailyTask, [Patrol]),
+        ):
+            for impl in implementations:
+                for name in get_protocol_members(contract):
+                    with self.subTest(implementation=impl, member=name):
+                        if isinstance(getattr(contract, name, None), property):
+                            self.assertIn(name, impl.__dataclass_fields__)
+                            continue
+                        method = getattr(impl, name)
+                        if callable(getattr(contract, name, None)):
+                            self.assertEqual(
+                                signature(method), signature(getattr(contract, name))
+                            )
+                        else:
+                            self.assertIsInstance(method, str)

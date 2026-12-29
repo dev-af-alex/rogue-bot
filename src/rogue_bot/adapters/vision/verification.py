@@ -59,29 +59,109 @@ def verified_cast_delay(latest, view, elapsed):
 
 
 def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile(), metrics=None):
+    """Boolean compatibility API for callers that only need cancellation."""
+    reason = rejection(latest, view, point, series, snapshot, profile=profile)
+    if reason and metrics is not None and view["screen"] == "shop":
+        metrics["shop_rejection"] = reason
+    return reason is not None
+
+
+def rejection(
+    latest, view, point, series, snapshot, *, profile=RecognitionProfile()
+) -> str | None:
+    """Return the first failed guard. A matching dialog can still need a pixel check."""
     screen = view["screen"]
     if series.mode == "daily":
-        return daily.stale(latest, view, series)
+        return "daily" if daily.stale(latest, view, series) else None
     if series.mode == "fishing":
-        current = fishing.detect(latest, series.phase)
-        if not current or current["screen"] != screen:
-            return True
-        if screen == "aim":
-            return True  # Only verified_cast_delay can authorize a timed cast.
-        if screen == "tension":
-            return current["color"] != view["color"] or pull_ms({**view, **current}) < pull_ms(
-                view
-            )
-        return current != {key: value for key, value in view.items() if key != "exchange"}
+        return fishing_rejection(latest, view, series.phase)
     if screen in ENTRY_SCREENS:
-        retry = screen == "challenge" and series.selected and view.get("ready_y") is not None
-        current = entry_screen(latest, series.level, include_energy=retry)
-        if retry and current != view:
-            return True
-        if screen == "notice":
-            return current != view
-        expected = CampaignObservation.from_view(view)
-        return not expected or not current or CampaignObservation.from_view(current) != expected
+        return entry_rejection(latest, view, series)
+    mismatch = dialog_mismatch(latest, view, point)
+    if mismatch is not None:
+        return "dialog" if mismatch else None
+    if screen == "shop":
+        return shop_rejection(latest, view, point, snapshot, profile)
+    if screen == "skills":
+        return skill_rejection(latest, view, point, snapshot, series, profile)
+    if screen == "miner":
+        return miner_rejection(latest, view)
+    if screen == "path" and "shop_side" in view and "side" not in view:
+        # Dice and arrows can still move while both route cards stay put.
+        current = shops.shop_path(latest, prefer_shop=series.prefer_shop)
+        return "path" if current != view else None
+    return pixel_rejection(latest, snapshot, screen, point)
+
+
+def shop_rejection(latest, view, point, snapshot, profile):
+    shop = ShopObservation.from_view(view)
+    reason = shop.mismatch(local(latest, layout=shop.layout, profile=profile))
+    if reason or view.get("shifted"):
+        return reason
+    return pixel_rejection(latest, snapshot, "shop", point)
+
+
+def skill_rejection(latest, view, point, snapshot, series, profile):
+    if "power_step" in view:
+        return "power_step" if local(latest) != view else None
+    offer = SkillObservation.from_view(view)
+    if offer.settled:
+        # A third card can arrive after two matching animation frames.
+        current = local(latest, layout=offer.layout, profile=profile)
+        return None if offer.confirmed_by(current) else "cards"
+    current = skill_cards.skill_dialog(latest, series.attempt.skills, offer.layout)
+    if not offer.confirmed_by(current):
+        return "cards"
+    if view.get("shifted"):
+        return None
+    return pixel_rejection(latest, snapshot, "skills", point)
+
+
+def fishing_rejection(latest, view, phase):
+    screen = view["screen"]
+    current = fishing.detect(latest, phase)
+    if not current or current["screen"] != screen:
+        return "screen"
+    if screen == "aim":
+        return "aim"  # Only verified_cast_delay can authorize a timed cast.
+    if screen == "tension":
+        if current["color"] != view["color"] or pull_ms({**view, **current}) < pull_ms(view):
+            return "tension"
+        return None
+    expected = {key: value for key, value in view.items() if key != "exchange"}
+    return "fishing" if current != expected else None
+
+
+def entry_rejection(latest, view, series):
+    screen = view["screen"]
+    retry = screen == "challenge" and series.selected and view.get("ready_y") is not None
+    current = entry_screen(latest, series.level, include_energy=retry)
+    if retry and current != view:
+        return "ready"
+    if screen == "notice":
+        return "notice" if current != view else None
+    expected = CampaignObservation.from_view(view)
+    if not expected or not current or CampaignObservation.from_view(current) != expected:
+        return "entry"
+    return None
+
+
+def miner_rejection(latest, view):
+    current = (
+        minigames.miner_dialog(latest, HIGHER)
+        if view.get("shifted")
+        else minigames.treasure_miner(latest)
+    )
+    if not current or current.get("screen") != "miner":
+        return "screen"
+    if MinerObservation.from_view(current) != MinerObservation.from_view(view):
+        return "miner"
+    return None
+
+
+def dialog_mismatch(latest, view, point) -> bool | None:
+    """An unhandled dialog (None) must fall through to the calibrated pixel guards."""
+    screen = view["screen"]
     if screen == "speed":
         return combat.speed_control(latest) != view
     if screen in {"victory", "defeat"} and view.get("shifted"):
@@ -115,46 +195,8 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
         return not screens.level_modifiers(latest)
     if screen == "power_next":
         return not skill_cards.power_next(latest)
-    if screen == "skills" and "power_step" in view:
-        return local(latest) != view
     if screen == "anvil" and view.get("shifted"):
         return not screens.higher_anvil(latest)
-    if screen == "shop":
-        shop = ShopObservation.from_view(view)
-        reason = shop.mismatch(local(latest, layout=shop.layout, profile=profile))
-        if reason:
-            if metrics is not None:
-                metrics["shop_rejection"] = reason
-            return True
-        if view.get("shifted"):
-            return False
-    if screen == "skills":
-        offer = SkillObservation.from_view(view)
-        if offer.settled:
-            # A third card can arrive after two matching animation frames.
-            return not offer.confirmed_by(local(latest, layout=offer.layout, profile=profile))
-        if not offer.confirmed_by(
-            skill_cards.skill_dialog(latest, series.attempt.skills, offer.layout)
-        ):
-            return True
-        # The standard layout also has a calibrated pixel-change guard below.
-        if view.get("shifted"):
-            return False
-    if screen == "path" and "shop_side" in view and "side" not in view:
-        # Dice and arrows can still move while both route cards stay put.
-        return shops.shop_path(latest, prefer_shop=series.prefer_shop) != view
-    if screen == "miner":
-        board = MinerObservation.from_view(view)
-        current = (
-            minigames.miner_dialog(latest, HIGHER)
-            if view.get("shifted")
-            else minigames.treasure_miner(latest)
-        )
-        return (
-            not current
-            or current.get("screen") != "miner"
-            or MinerObservation.from_view(current) != board
-        )
     if screen == "minigame" and view.get("game") == "treasure":
         return minigames.treasure_cards(latest) != view
     if screen in {"dice", "claim", "dice_leave"}:
@@ -162,6 +204,10 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
             return minigames.dice_dialog(latest, HIGHER) != view
         now = minigames.dice_battle(latest)
         return not now or now["screen"] != screen or now.get("points") != view.get("points")
+    return None
+
+
+def pixel_rejection(latest, snapshot, screen, point):
     current = preview(latest)
     if screen in {
         "popup",
@@ -176,12 +222,7 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
         "minigame",
     }:
         if button_changed(snapshot, current, point):
-            if screen == "shop" and metrics is not None:
-                metrics["shop_rejection"] = "button"
-            return True
+            return "button"
         if screen in {"event", "camp", "path"}:
-            return changed(snapshot[740:], current[740:])
-    different = changed(snapshot, current)
-    if different and screen == "shop" and metrics is not None:
-        metrics["shop_rejection"] = "image"
-    return different
+            return "image" if changed(snapshot[740:], current[740:]) else None
+    return "image" if changed(snapshot, current) else None

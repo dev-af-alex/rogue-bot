@@ -3,26 +3,24 @@
 import subprocess
 import time
 
-from rogue_bot.adapters.codex import Settings, inspect_game
+from rogue_bot.adapters.codex import inspect_game
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.minigames import treasure_miner
 from rogue_bot.adapters.vision.screens import local
 from rogue_bot.adapters.vision.verification import changed
-from rogue_bot.application.daily import DailyRoutine
 from rogue_bot.application.fishing import recognize_fishing
 
 MAX_CODEX_PER_SCREEN = 2
 
 
 class RecognitionService:
-    def __init__(self, game, recorder, db, *, allow_codex):
+    def __init__(self, game, recorder, db, *, daily=None, codex_settings=None):
         self.game = game
         self.recorder = recorder
         self.db = db
-        self.daily = DailyRoutine(game) if game.activity.mode == "daily" else None
-        self.allow_codex = allow_codex
-        self.codex_settings = Settings.load() if allow_codex else None
+        self.daily = daily
+        self.codex_settings = codex_settings
         self.reset()
 
     def reset(self):
@@ -52,6 +50,14 @@ class RecognitionService:
             if changed(self.codex_snap, snapshot):
                 self.codex_snap = None
             timing.details["fallback_diff"] = time.monotonic() - start
+        view = self._campaign_view(frame, clock, timing)
+        timing.local = time.monotonic() - start
+        if view or self.codex_settings is None:
+            return view or {"screen": "unknown"}
+        return self._fallback(frame, path, snapshot, timing)
+
+    def _campaign_view(self, frame, clock, timing):
+        activity = self.game.activity
         encounter = activity.attempt.encounter
         view = None
         if activity.phase != "playing":
@@ -72,10 +78,7 @@ class RecognitionService:
         before = time.monotonic()
         view = encounter.recheck(view, clock)
         timing.details["recheck"] = time.monotonic() - before
-        timing.local = time.monotonic() - start
-        if view or not self.allow_codex:
-            return view or {"screen": "unknown"}
-        return self._fallback(frame, path, snapshot, timing)
+        return view
 
     def _fallback(self, frame, path, snapshot, timing):
         activity = self.game.activity
@@ -104,6 +107,17 @@ class RecognitionService:
             view = {"screen": "unknown", "error": type(exc).__name__}
         timing.codex = time.monotonic() - start
         journal.end_call(self.db, path.name, stats, timing.codex, view["screen"])
-        if view["screen"] == "miner":
-            return treasure_miner(frame)
-        return view
+        return safe_model_view(view, frame)
+
+
+def safe_model_view(view, frame):
+    """Model coordinates and side labels cannot establish that an offer is free."""
+    screen = view["screen"]
+    if screen in {"minigame", "event"}:
+        return {"screen": "unknown", "reason": f"unverified {screen}"}
+    if screen in {"victory", "defeat"}:
+        # Planning must locate Continue locally, away from the adjacent x2 offer.
+        return {"screen": screen}
+    if screen == "miner":
+        return treasure_miner(frame)
+    return view

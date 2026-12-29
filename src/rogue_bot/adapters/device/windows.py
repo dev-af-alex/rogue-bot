@@ -6,6 +6,7 @@ import subprocess
 import time
 from ctypes import wintypes
 from pathlib import Path
+from typing import override
 
 import psutil
 
@@ -103,11 +104,13 @@ class WindowsAVD(BaseAVD):
         if AVD.encode() not in names.splitlines():
             raise RuntimeError(Message("avd_missing", name=AVD))
 
+    @override
     def disconnected(self, listed):
         if self.running():
             return "booting"
         return "unavailable" if listed or listeners() else "off"
 
+    @override
     def owned(self):
         # emulator.exe stays alive while its QEMU child owns all three ports.
         # Do not adopt a process on a subsequent panel launch.
@@ -140,6 +143,7 @@ class WindowsAVD(BaseAVD):
         except psutil.Error, OSError, IndexError:
             return False
 
+    @override
     def stopped(self):
         return (
             not self.running()
@@ -147,6 +151,7 @@ class WindowsAVD(BaseAVD):
             and not listeners()
         )
 
+    @override
     def boot(self, cancelled):
         if cancelled():
             return

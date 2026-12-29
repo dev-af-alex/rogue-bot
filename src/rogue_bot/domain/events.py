@@ -1,128 +1,166 @@
+"""Recognize complete pairs of offers before authorizing a choice."""
+
 import re
+from dataclasses import dataclass
 
 
-def card_choice(title, left, right, a, b, learned=None):
-    side = None
-    if title == "a moment to rest":
-        if (
-            (left, right) == ("rest", "eat")
-            and a == "restore 100% hp"
-            and b == "improve 2 existing skills"
-        ):
-            side = "right"
-    elif title == "the magical book":
-        if (
-            (left, right) == ("read", "work out instead")
-            and a.startswith("learn ")
-            and b == "+5% atk / def / max hp"
-        ):
-            skill = learned
-            if skill:
-                return {
-                    "screen": "event",
-                    "side": "right",
-                    "learn_side": "left",
-                    "learn": skill,
-                    "reason": title,
-                }
-    elif title == "the boiling springs":
-        if (
-            (left, right) == ("enter hot spring", "leave")
-            and a == "gain +5% max hp take -8% hp damage"
-            and b == "walk away"
-        ):
-            side = "right"
-    elif title == "another deal with the devil":
-        if (
-            (left, right) == ("sign", "leave")
-            and a == "learn 1 legendary skill forget 2 common skills"
-            and b == "walk away"
-        ):
-            side = "right"
-    elif title == "potion maker's new brew":
-        if (
-            (left, right) == ("green potion", "blue potion")
-            and a == "upgrade a random skill"
-            and b.replace(" ", "") == "learnacommonskill"
-        ):
-            side = "left"
-    elif title == "the mysterious herb":
-        if (
-            (left, right) == ("make tea", "eat it")
-            and a.replace(" ", "") == "upgradearandomskill"
-            and b == "replace a random skill with another skill of a higher rarity"
-        ):
-            side = "left"
-    elif title == "a disorienting vista":
-        if (
-            (left, right) == ("resist", "gaze")
-            and a == "-30% max hp"
-            and b.replace(" ", "") == "forgetarandomskill"
-        ):
-            side = "right"
-    elif title == "generous fairy's new blessing":
-        if (
-            (left, right) == ("special blessing", "regular blessing")
-            and a.startswith("replace ")
-            and a.replace(" ", "").endswith("witharandomskillofthesamerarity")
-            and b.replace(" ", "") == "upgradeaskill"
-        ):
-            side = "right"
-    elif title == "the fairy prince":
-        if (
-            left == "refuse"
-            and right in {"embarass yourself", "embarrass yourself"}
-            and a == "get sent to jail"
-            and b.replace(" ", "") == "forgetarandomskill"
-        ):
-            side = "left"
-    elif title == "the slime culinarian":
-        if (
-            (left, right) == ("indulge", "refuse")
-            and a == "pay 75 shop tokens receive a random reward"
-            and b == "walk away"
-        ):
-            side = "right"
-    elif title == "another abandoned cart":
-        if (left, right) == ("grab some coins", "grab many coins") and (
-            a == "gain +50 shop tokens" and b == "gain +150 shop tokens lose -25% atk"
-        ):
-            side = "left"
-    elif title == "haunting spirits":
-        if (
-            (left, right) == ("embrace darkness", "ignore")
-            and b == "walk away"
-            and a.startswith("lose -40% max hp ")
-        ):
-            side = "right"
-    elif title == "a deal you can refuse":
-        if left == "accept" and a.startswith("lose all shop tokens ") and b == "walk away":
-            side = "right"
-    elif (
-        title == "a deal you cannot refuse"
-        and (left, right) == ("refuse", "accept")
-        and a == "lose all your shop tokens"
-        and re.fullmatch(r"all buff tiles become debuff tiles \(\d+ tiles affected\)", b)
-    ):
-        # Keep buff tiles at the cost of all shop tokens.
-        side = "left"
-    if side:
-        return {"screen": "event", "side": side, "reason": title}
+@dataclass(frozen=True)
+class Card:
+    label: str
+    effect: str
+
+    @property
+    def compact(self):
+        return self.effect.replace(" ", "")
+
+
+def rest(left, right):
+    return left == Card("rest", "restore 100% hp") and right == Card(
+        "eat", "improve 2 existing skills"
+    )
+
+
+def book(left, right):
+    return (
+        left.label == "read"
+        and left.effect.startswith("learn ")
+        and right == Card("work out instead", "+5% atk / def / max hp")
+    )
+
+
+def springs(left, right):
+    return left == Card(
+        "enter hot spring", "gain +5% max hp take -8% hp damage"
+    ) and right == Card("leave", "walk away")
+
+
+def devil(left, right):
+    return left == Card(
+        "sign", "learn 1 legendary skill forget 2 common skills"
+    ) and right == Card("leave", "walk away")
+
+
+def potion(left, right):
+    return (
+        left == Card("green potion", "upgrade a random skill")
+        and right.label == "blue potion"
+        and right.compact == "learnacommonskill"
+    )
+
+
+def herb(left, right):
+    return (
+        left.label == "make tea"
+        and left.compact == "upgradearandomskill"
+        and right
+        == Card("eat it", "replace a random skill with another skill of a higher rarity")
+    )
+
+
+def vista(left, right):
+    return (
+        left == Card("resist", "-30% max hp")
+        and right.label == "gaze"
+        and right.compact == "forgetarandomskill"
+    )
+
+
+def blessing(left, right):
+    return (
+        left.label == "special blessing"
+        and left.effect.startswith("replace ")
+        and left.compact.endswith("witharandomskillofthesamerarity")
+        and right.label == "regular blessing"
+        and right.compact == "upgradeaskill"
+    )
+
+
+def prince(left, right):
+    return (
+        left == Card("refuse", "get sent to jail")
+        and right.label in {"embarass yourself", "embarrass yourself"}
+        and right.compact == "forgetarandomskill"
+    )
+
+
+def slime(left, right):
+    return left == Card(
+        "indulge", "pay 75 shop tokens receive a random reward"
+    ) and right == Card("refuse", "walk away")
+
+
+def cart(left, right):
+    return left == Card("grab some coins", "gain +50 shop tokens") and right == Card(
+        "grab many coins", "gain +150 shop tokens lose -25% atk"
+    )
+
+
+def spirits(left, right):
+    return (
+        left.label == "embrace darkness"
+        and left.effect.startswith("lose -40% max hp ")
+        and right == Card("ignore", "walk away")
+    )
+
+
+def optional_deal(left, right):
+    return (
+        left.label == "accept"
+        and left.effect.startswith("lose all shop tokens ")
+        and right.effect == "walk away"
+    )
+
+
+def forced_deal(left, right):
+    return (
+        left == Card("refuse", "lose all your shop tokens")
+        and right.label == "accept"
+        and re.fullmatch(
+            r"all buff tiles become debuff tiles \(\d+ tiles affected\)", right.effect
+        )
+    )
 
 
 CARD_EVENTS = {
-    "a moment to rest",
-    "the magical book",
-    "the boiling springs",
-    "another deal with the devil",
-    "potion maker's new brew",
-    "the mysterious herb",
-    "a disorienting vista",
-    "generous fairy's new blessing",
-    "the fairy prince",
-    "the slime culinarian",
-    "another abandoned cart",
-    "haunting spirits",
-    "a deal you can refuse",
-    "a deal you cannot refuse",
+    "a moment to rest": (rest, "right"),
+    "the magical book": (book, "right"),
+    "the boiling springs": (springs, "right"),
+    "another deal with the devil": (devil, "right"),
+    "potion maker's new brew": (potion, "left"),
+    "the mysterious herb": (herb, "left"),
+    "a disorienting vista": (vista, "right"),
+    "generous fairy's new blessing": (blessing, "right"),
+    "the fairy prince": (prince, "left"),
+    "the slime culinarian": (slime, "right"),
+    "another abandoned cart": (cart, "left"),
+    "haunting spirits": (spirits, "right"),
+    "a deal you can refuse": (optional_deal, "right"),
+    # Preserve the buff tiles at the cost of all shop tokens.
+    "a deal you cannot refuse": (forced_deal, "left"),
 }
+
+
+def card_choice(title, left: Card, right: Card, learned=None):
+    if title not in CARD_EVENTS:
+        return None
+    matches, side = CARD_EVENTS[title]
+    if not matches(left, right):
+        return None
+    view = {"screen": "event", "side": side, "reason": title}
+    if title == "the magical book":
+        if not learned:
+            return None
+        view.update(learn_side="left", learn=learned)
+    return view
+
+
+def kidnapped_choice(labels, loss, cost, balance):
+    if (
+        labels == ("Escape", "Pay Them")
+        and loss.split() == ["-25%", "Max", "HP"]
+        and cost.split() == ["Lose", "100", "Shop", "Tokens"]
+        and balance.isdecimal()
+        and int(balance) >= 100
+    ):
+        return dict(screen="event", side="right", reason="Pay Them", tokens=int(balance))
+    return None

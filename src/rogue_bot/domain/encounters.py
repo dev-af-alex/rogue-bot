@@ -47,13 +47,13 @@ class SkillSelectionContext:
 class TreasureMinerContext:
     picks: int
     last_cell: Cell | None = None
-    board: Board | None = None
 
-    def reveal_pending(self, picks, age, scan):
-        if self.last_cell and age < 3 and picks < self.picks:
-            self.board = scan()
-            if treasure_complete(self.board, self.last_cell):
-                return True
+    def needs_scan(self, picks: int, age: float) -> bool:
+        return self.last_cell is not None and age < 3 and picks < self.picks
+
+    def reveal_pending(self, age: float, board: Board | None) -> bool:
+        if board is not None and self.last_cell is not None:
+            return treasure_complete(board, self.last_cell) or age < 0.85
         return age < 0.85
 
 

@@ -18,6 +18,7 @@ from rogue_bot.adapters.vision import (
 )
 from rogue_bot.application.session import UNKNOWN_SECONDS, Run
 from rogue_bot.domain.layout import HIGHER, STANDARD
+from tests.support import simulated_phone
 
 
 class OCRTest(unittest.TestCase):
@@ -25,6 +26,60 @@ class OCRTest(unittest.TestCase):
         self.frame = np.zeros((2772, 1272, 3), np.uint8)
         self.enterContext(patch.object(ocr._worker, "cache", {}, create=True))
         ocr.reset_ocr_stats()
+
+    def test_backend_is_bound_once_per_thread(self):
+        import threading
+
+        for backend in ("native", "cli", "auto"):
+            with (
+                self.subTest(backend=backend),
+                patch.object(ocr, "_worker", threading.local()),
+                patch.object(ocr, "defaults", return_value=Mock(ocr=backend)) as config,
+                patch.object(ocr, "Engine") as engine,
+                patch.object(ocr.subprocess, "run", return_value=Mock(stdout=b"cli")) as cli,
+            ):
+                if backend == "auto":
+                    engine.side_effect = OSError("no library")
+                engine.return_value.read.return_value = "native"
+                for multiline in (True, False):
+                    result = ocr.recognize_mask(self.frame[:8, :8, 0], multiline)
+                    self.assertEqual(result, "native" if backend == "native" else "cli")
+                config.assert_called_once()
+                self.assertEqual(engine.call_count, int(backend != "cli"))
+                self.assertEqual(cli.call_count, 0 if backend == "native" else 2)
+                if backend == "native":
+                    self.assertEqual(
+                        [call.args[1] for call in engine.return_value.read.call_args_list],
+                        [6, 7],
+                    )
+
+    def test_forced_native_does_not_fall_back_to_cli(self):
+        import threading
+
+        with (
+            patch.object(ocr, "_worker", threading.local()),
+            patch.object(ocr, "defaults", return_value=Mock(ocr="native")),
+            patch.object(ocr, "Engine", side_effect=OSError("no library")),
+            patch.object(ocr.subprocess, "run") as cli,
+            self.assertRaises(OSError),
+        ):
+            ocr.recognize_mask(self.frame, False)
+        cli.assert_not_called()
+
+    def test_unreadable_silver_shop_stops_local_search(self):
+        with (
+            patch.object(screens.combat, "revive_offer", return_value=None),
+            patch.object(minigames, "claim_visible", return_value=False),
+            patch.object(screens.combat, "speed_control", return_value=None),
+            patch.object(screens.combat, "automatic_play", return_value=False),
+            patch.object(screens.combat, "victory_crown", return_value=False),
+            patch.object(shops, "silver_shop_layout", return_value=True),
+            patch.object(shops, "shop", return_value=None) as shop,
+            patch.object(screens, "quick_dialog") as background,
+        ):
+            self.assertIsNone(screens.local(self.frame))
+            self.assertEqual(shop.call_count, 2)
+            background.assert_not_called()
 
     def test_masks_match_reference_on_strided_input_at_every_threshold(self):
         import cv2
@@ -193,7 +248,7 @@ class EventLoopTest(unittest.TestCase):
         self.image = np.zeros((2772, 1272, 3), np.uint8)
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch("rogue_bot.application.session.lock_phone"))
-        self.phone = Mock()
+        self.phone = simulated_phone()
         self.phone.frame.return_value = self.image
         self.run = self.enterContext(closing(Run(self.path, False, phone=self.phone)))
         self.run.series.phase = "playing"
@@ -319,7 +374,7 @@ class EventLoopTest(unittest.TestCase):
         p.before_input = p.last = None
         p.after_input = 0
         p.verify = Mock()
-        p.tap = Mock()
+        p.tap = Mock(return_value=True)
         self.run.phone = p
         self.run.clock = clock
         badge = ocr.crop(self.image, (15, 646, 68, 672))

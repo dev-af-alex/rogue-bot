@@ -4,11 +4,12 @@ import re
 
 import cv2
 
+from rogue_bot.adapters.catalog import canonical
 from rogue_bot.adapters.vision import miner, ocr, pixels
 from rogue_bot.adapters.vision.ocr import crop
 from rogue_bot.application.miner import choose_tile
-from rogue_bot.application.skills import canonical
 from rogue_bot.domain.layout import HIGHER, STANDARD
+from rogue_bot.domain.miner import MineReading
 
 
 def dice_dialog(frame, layout=STANDARD):
@@ -62,20 +63,14 @@ def miner_dialog(frame, layout):
     return None
 
 
-def treasure_miner(frame, layout=STANDARD):
+def read_mine(frame, layout):
     board, picks = miner.scan(frame, layout)
-    view = layout.mark({"screen": "miner", "picks": picks})
     footer = ocr.read(frame, layout.dialog(42, 630, 278, 660)).lower()
-    if picks == 0 and footer == "leave":
-        return {**view, "leave": True}
-    # Do not dig during reveals, reward overlays or counter animations.
-    # A revisit grants nine more picks on the same board.
-    if "tap tiles" not in footer or (picks + len(board.revealed)) % 9:
-        return view
-    cell = choose_tile(board, picks)
-    if cell:
-        view["cell"] = list(cell)
-    return view
+    return MineReading(board, picks, footer, layout)
+
+
+def treasure_miner(frame, layout=STANDARD, *, choose=choose_tile):
+    return read_mine(frame, layout).plan(choose)
 
 
 def gold_ribbon(frame, y):

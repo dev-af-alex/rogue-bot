@@ -1,7 +1,6 @@
 """Synthetic scales and a simulated phone. No game images or device required."""
 
 import unittest
-from dataclasses import asdict
 from unittest.mock import patch
 
 import numpy as np
@@ -56,7 +55,7 @@ class FishingRewardsTest(unittest.TestCase):
         self.assertEqual(choose(forward=False), "aim")
         self.assertEqual(choose(cost=5), None)
         self.assertEqual(choose(bait=0), "leave_lake")
-        self.assertEqual(choose(exchange=asdict(Exchange())), "leave_lake")
+        self.assertEqual(choose(exchange=Exchange().record()), "leave_lake")
         self.assertEqual(choose(), "next_lake")
         series.apply("next_lake", "Peaceful Lake")
         self.assertEqual(choose(), "aim")
@@ -118,7 +117,7 @@ class FishingRewardsTest(unittest.TestCase):
             def step(action, screen, **values):
                 view = dict(screen=screen, **values)
                 if exchange:
-                    view["exchange"] = asdict(exchange)
+                    view["exchange"] = exchange.record()
                 self.assertEqual(plan(view, series, set(), None)[0], action)
                 series.apply(action)
                 if exchange:
@@ -185,7 +184,7 @@ class FishingRewardsTest(unittest.TestCase):
         ]:
             view = dict(screen=screen, **values)
             if screen != "fishing_tasks":
-                view["exchange"] = asdict(exchange)
+                view["exchange"] = exchange.record()
             self.assertEqual(plan(view, series, set(), None)[0], action)
             series.apply(action)
             exchange.apply(view, action)

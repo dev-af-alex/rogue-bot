@@ -4,27 +4,76 @@ import tempfile
 import time
 import unittest
 from contextlib import closing
-from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import ANY, Mock, patch
 
 import numpy as np
 
-from rogue_bot.adapters.device.capture import VideoFrame
+from rogue_bot.adapters.device.capture import StaleFrame, VideoFrame
 from rogue_bot.adapters.device.phone import Phone
+from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.history import recent, saved_options
 from rogue_bot.adapters.vision import fishing, verification
+from rogue_bot.application.actions import InputOutcomeUnknown
 from rogue_bot.application.analytics import summarize
+from rogue_bot.application.commands import NotSent, Reel
 from rogue_bot.application.controller import Controller, create_run
+from rogue_bot.application.device_errors import TransportInterrupted
 from rogue_bot.application.replay import replay
 from rogue_bot.application.session import Run, plan
 from rogue_bot.bootstrap.config import Options
 from rogue_bot.domain.fishing import REEL, Exchange, Line, cast_delay, pull_ms, release_line
+from rogue_bot.domain.modes import DEFAULT_LEVEL
 from rogue_bot.domain.series import Series
-from tests.support import fishing_scale
+from tests.support import fishing_scale, simulated_phone
 
 
 class FishingTest(unittest.TestCase):
+    def reel_session(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        phone = Phone.__new__(Phone)
+        phone.executable = "adb"
+        phone.serial = "test"
+        phone.mode = "grpc"
+        phone.verify = Mock()
+        phone.source = Mock()
+        phone.last = Mock(generation=1)
+        self.enterContext(patch("rogue_bot.application.session.data_dir", return_value=root))
+        return self.enterContext(closing(Run(root, False, phone=phone, mode="fishing")))
+
+    def send_reel(self, run):
+        return run.executor.send("reel.png", Reel(REEL, {}))
+
+    def test_expired_frame_before_reel_cancels_the_intent_without_touching(self):
+        run = self.reel_session()
+        run.phone.source.frames.guard.side_effect = StaleFrame("expired")
+        with patch("subprocess.Popen") as start:
+            self.assertIs(self.send_reel(run), NotSent.CANCELLED)
+        start.assert_not_called()
+        self.assertFalse(journal.input_pending(run.db))
+        self.assertFalse(journal.has_history(run.db))
+
+    def test_stream_lost_after_reel_down_releases_touch_and_blocks_retry(self):
+        run = self.reel_session()
+        run.phone.source.frames.wait_update.side_effect = TransportInterrupted("stream lost")
+        with (
+            patch("subprocess.Popen") as start,
+            self.assertRaises(InputOutcomeUnknown) as error,
+        ):
+            self.send_reel(run)
+        self.assertIs(
+            error.exception.__cause__, run.phone.source.frames.wait_update.side_effect
+        )
+        start.return_value.communicate.assert_called_once_with(input=b"up\n", timeout=6)
+        self.assertTrue(journal.input_pending(run.db))
+        with self.assertRaisesRegex(RuntimeError, "outcome of the last command is unknown"):
+            journal.bind_series(
+                run.db,
+                "fishing",
+                DEFAULT_LEVEL,
+                None,
+            )
+
     def test_perfect_center_and_timing_in_both_directions(self):
         first = fishing.casting_scale(fishing_scale(88))
         latest = fishing.casting_scale(fishing_scale(121))
@@ -68,7 +117,7 @@ class FishingTest(unittest.TestCase):
         series = Series(None, mode="fishing", phase="returning")
         self.assertEqual(plan(view, series, set(), None), ("leave_lake", (33, 662)))
         self.assertEqual(
-            plan(dict(view, exchange=asdict(Exchange())), series, set(), None)[0], "leave_lake"
+            plan(dict(view, exchange=Exchange().record()), series, set(), None)[0], "leave_lake"
         )
 
     def test_pond_cost_and_recheck(self):
@@ -203,7 +252,7 @@ class FishingTest(unittest.TestCase):
             run.db.commit()
         controller = Controller(root)
         with patch("rogue_bot.application.controller.Thread"):
-            controller.start(None, resume_id="sample", local_only=False)
+            controller.resume("sample", local_only=False)
         self.assertTrue(controller.options.local_only)
 
     def test_only_local_streaming_capture(self):
@@ -223,7 +272,7 @@ class FishingTest(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         folder = root / "sample"
         self.enterContext(patch("rogue_bot.application.session.data_dir", return_value=root))
-        phone = Mock(mode="scrcpy")
+        phone = simulated_phone(mode="scrcpy")
         blank = np.zeros((2772, 1272, 3), np.uint8)
 
         def frame():

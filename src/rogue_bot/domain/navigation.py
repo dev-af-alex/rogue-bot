@@ -61,42 +61,49 @@ class Navigator:
         if not WORLDS.supports(actual):
             return None, None
         if screen == "home":
-            if observed.mode not in ("adventure", "elite"):
-                return None, None
-            if observed.mode != series.mode:
-                return "toggle", CampaignPanel.TOGGLE
-            if observed.mode == "elite":
-                return "challenge", NavigationBar().challenge
-            # The live detector requires X5. Legacy journal views omit the price.
-            if not target.matches(observed) or observed.cost not in (
-                None,
-                MODES["adventure"].energy,
-            ):
-                return None, None
-            return "home", CampaignPanel.START
+            return self.home(observed)
         if screen == "challenge":
-            if finished or series.mode != "elite":
-                return "back", (32, 662)
-            if observed.move in SCROLL:
-                return observed.move, None
-            if target.matches(observed) and observed.ready_y:
-                return "ready", (159, observed.ready_y)
-            return None, None
+            return self.challenge(observed, finished)
         if screen == "elite":
-            if (
-                not series.selected
-                or finished
-                or series.mode != "elite"
-                or observed.mode != series.mode
-                or (
-                    series.world_id
-                    and observed.world_id
-                    and observed.world_id != series.world_id
-                )
-            ):
-                return "cancel", (159, 549)
-            if observed.cost in (5, 10):
-                return "increase", (224, 474)
-            if observed.cost == MODES["elite"].energy:
-                return "home", (159, 424)
+            return self.elite_price(observed, finished)
+        return None, None
+
+    def home(self, observed):
+        if observed.mode not in ("adventure", "elite"):
+            return None, None
+        if observed.mode != self.series.mode:
+            return "toggle", CampaignPanel.TOGGLE
+        if observed.mode == "elite":
+            return "challenge", NavigationBar().challenge
+        # The live detector requires X5. Legacy journal views omit the price.
+        if not self.series.target.matches(observed) or observed.cost not in (
+            None,
+            MODES["adventure"].energy,
+        ):
+            return None, None
+        return "home", CampaignPanel.START
+
+    def challenge(self, observed, finished):
+        if finished or self.series.mode != "elite":
+            return "back", (32, 662)
+        if observed.move in SCROLL:
+            return observed.move, None
+        if self.series.target.matches(observed) and observed.ready_y:
+            return "ready", (159, observed.ready_y)
+        return None, None
+
+    def elite_price(self, observed, finished):
+        series = self.series
+        if (
+            not series.selected
+            or finished
+            or series.mode != "elite"
+            or observed.mode != series.mode
+            or (series.world_id and observed.world_id and observed.world_id != series.world_id)
+        ):
+            return "cancel", (159, 549)
+        if observed.cost in (5, 10):
+            return "increase", (224, 474)
+        if observed.cost == MODES["elite"].energy:
+            return "home", (159, 424)
         return None, None

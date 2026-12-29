@@ -1,6 +1,7 @@
 """One attempt spends one bait, even when the fish escapes."""
 
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from statistics import median
 
 REEL = (159, 572)
@@ -155,63 +156,7 @@ class FishingRewards:
 def plan(view, series):
     screen = view["screen"]
     if series.phase in {"initial", "returning"}:
-        if screen == "fishing_progress":
-            return "claim_progress", (159, 490)
-        if screen == "fishing_tasks":
-            if view["ready"]:
-                return "claim_task", (253, 292)
-            return "close_tasks", (159, 622)
-        if screen == "fishing_pass":
-            if series.context.rewards.pressed == "claim_pass":
-                return "close_pass", (32, 662)
-            return "claim_pass", (267, 663)
-        if screen == "fishing_packs":
-            if view["available"] and series.context.rewards.pressed != "claim_ad_pack":
-                return "claim_ad_pack", (246, 286)
-            return "close_packs", (159, 613)
-        if screen == "bait_reward":
-            if series.context.rewards.pressed == "claim_task":
-                return "claim_task_reward", (159, 490)
-            if series.context.rewards.pressed in {"claim_pass", "claim_ad_pack"}:
-                return "claim_event_reward", (159, 490)
-        if "exchange" in view:
-            exchange = Exchange(**view["exchange"])
-            if (
-                screen not in {"lake", "fishing_event"}
-                or exchange.remaining is None
-                or exchange.confirming
-                or exchange.used is not None
-                or (screen == "fishing_event" and exchange.pending and view.get("bait") == 0)
-            ):
-                return exchange.plan(view)
-            if (
-                exchange.expected_bait is not None
-                and view.get("bait") != exchange.expected_bait
-            ):
-                return None, None
-        if screen == "fishing_event":
-            if view.get("bait") is None:
-                return None, None
-            if view["bait"] == 0 or series.context.rewards.checked:
-                return series.context.rewards.next_menu(view)
-            if view.get("bait"):
-                return "open_lake", (159, 542)
-        if series.phase == "initial" and screen == "fishing_icon":
-            return "open_fishing", (293, view["y"])
-    if series.phase in {"initial", "returning"} and screen == "lake":
-        if view.get("bait") == 0:
-            return "leave_lake", (33, 662)
-        if view.get("bait", 0) > 0 and view.get("cost") == 1:
-            # Peaceful Lake shows an enabled arrow even below the 60 kg gate.
-            # Later gates may be higher. Probe each lake once per milestone.
-            if (
-                view.get("forward")
-                and view.get("total_kg", 0) >= 60
-                and view.get("map_name")
-                and view["map_name"] not in series.context.checked_lakes
-            ):
-                return "next_lake", (275, 663)
-            return "aim", REEL
+        return menu_action(view, series)
     if series.phase == "aiming" and screen == "aim":
         return "cast", REEL
     if series.phase == "playing":
@@ -224,6 +169,90 @@ def plan(view, series):
     return None, None
 
 
+def menu_action(view, series):
+    screen = view["screen"]
+    if screen == "fishing_progress":
+        return "claim_progress", (159, 490)
+    if screen == "fishing_tasks":
+        if view["ready"]:
+            return "claim_task", (253, 292)
+        return "close_tasks", (159, 622)
+    if screen == "fishing_pass":
+        if series.context.rewards.pressed == "claim_pass":
+            return "close_pass", (32, 662)
+        return "claim_pass", (267, 663)
+    if screen == "fishing_packs":
+        if view["available"] and series.context.rewards.pressed != "claim_ad_pack":
+            return "claim_ad_pack", (246, 286)
+        return "close_packs", (159, 613)
+    if screen == "bait_reward":
+        if series.context.rewards.pressed == "claim_task":
+            return "claim_task_reward", (159, 490)
+        if series.context.rewards.pressed in {"claim_pass", "claim_ad_pack"}:
+            return "claim_event_reward", (159, 490)
+    if "exchange" in view:
+        exchange = Exchange.from_record(view["exchange"])
+        if (
+            screen not in {"lake", "fishing_event"}
+            or exchange.remaining is None
+            or exchange.used is not None
+            or (screen == "fishing_event" and exchange.pending and view.get("bait") == 0)
+        ):
+            return exchange.plan(view)
+        if exchange.expected_bait is not None and view.get("bait") != exchange.expected_bait:
+            return None, None
+    if screen == "fishing_event":
+        if view.get("bait") is None:
+            return None, None
+        if view["bait"] == 0 or series.context.rewards.checked:
+            return series.context.rewards.next_menu(view)
+        if view.get("bait"):
+            return "open_lake", (159, 542)
+    if series.phase == "initial" and screen == "fishing_icon":
+        return "open_fishing", (293, view["y"])
+    if screen == "lake":
+        return lake_action(view, series.context.checked_lakes)
+    return None, None
+
+
+def lake_action(view, checked_lakes):
+    if view.get("bait") == 0:
+        return "leave_lake", (33, 662)
+    if view.get("bait", 0) > 0 and view.get("cost") == 1:
+        # Peaceful Lake shows an enabled arrow even below the 60 kg gate.
+        # Later gates may be higher. Probe each lake once per milestone.
+        if (
+            view.get("forward")
+            and view.get("total_kg", 0) >= 60
+            and view.get("map_name")
+            and view["map_name"] not in checked_lakes
+        ):
+            return "next_lake", (275, 663)
+        return "aim", REEL
+    return None, None
+
+
+class ExchangeStage(Enum):
+    BROWSING = auto()
+    SELECTING = auto()
+    CONFIRMING = auto()
+    WAITING_FOR_REWARD = auto()
+
+
+@dataclass(frozen=True)
+class BaitOffer:
+    stock: int
+    quantity: int | None
+
+    def matches_maximum(self, stock, used):
+        return (
+            stock is not None
+            and used is not None
+            and self.stock == stock
+            and self.quantity == min(stock, 20 - used)
+        )
+
+
 @dataclass
 class Exchange:
     """Reserve one exchange per broken tackle until the lake runs out of bait."""
@@ -232,21 +261,46 @@ class Exchange:
     used: int | None = None
     stock: int | None = None
     expected_bait: int | None = None
-    confirming: bool = False
+    stage: ExchangeStage = ExchangeStage.BROWSING
     pending: int = 0
-    max_selected: bool = False
     purchased: int = 0
+
+    @classmethod
+    def from_record(cls, record):
+        # Version-one journals represent the stage using two flags.
+        fields = dict(record)
+        confirming = fields.pop("confirming", False)
+        maximum = fields.pop("max_selected", False)
+        if confirming:
+            fields["stage"] = ExchangeStage.CONFIRMING if maximum else ExchangeStage.SELECTING
+        elif fields.get("used") is not None:
+            fields["stage"] = ExchangeStage.WAITING_FOR_REWARD
+        return cls(**fields)
+
+    def record(self):
+        return dict(
+            remaining=self.remaining,
+            used=self.used,
+            stock=self.stock,
+            expected_bait=self.expected_bait,
+            pending=self.pending,
+            confirming=self.stage in {ExchangeStage.SELECTING, ExchangeStage.CONFIRMING},
+            max_selected=self.stage is ExchangeStage.CONFIRMING,
+            purchased=self.purchased,
+        )
 
     def plan(self, view):
         screen = view["screen"]
-        if self.confirming:
-            if screen == "exchange_bait" and view["stock"] == self.stock:
-                if not self.max_selected:
-                    return "select_max", (241, 359)
-                if view["quantity"] == min(self.stock, 20 - self.used):
-                    return "exchange_max", (159, 419)
+        if self.stage in {ExchangeStage.SELECTING, ExchangeStage.CONFIRMING}:
+            if screen != "exchange_bait" or view.get("stock") != self.stock:
+                return None, None
+            if self.stage is ExchangeStage.SELECTING:
+                return "select_max", (241, 359)
+            offer = BaitOffer(view["stock"], view.get("quantity"))
+            if offer.matches_maximum(self.stock, self.used):
+                return "exchange_max", (159, 419)
             return None, None
-        if screen == "bait_reward" and self.used is not None:
+        if screen == "bait_reward" and self.stage is ExchangeStage.WAITING_FOR_REWARD:
             if view.get("quantity", 1) == self.purchased:
                 return "claim_bait", (159, 490)
             return None, None
@@ -283,15 +337,14 @@ class Exchange:
         if action == "visit_exchange":
             self.expected_bait = view["bait"]
         elif action == "select_bait":
-            self.confirming = True
+            self.stage = ExchangeStage.SELECTING
             self.used, self.stock = view["used"], view["stock"]
         elif action == "select_max":
-            self.max_selected = True
+            self.stage = ExchangeStage.CONFIRMING
         elif action in {"exchange_max", "exchange_one"}:
             # Older journals record individual exchanges.
             self.purchased = view.get("quantity", 1)
-            self.max_selected = False
-            self.confirming = False
+            self.stage = ExchangeStage.WAITING_FOR_REWARD
             self.used += self.purchased
             self.stock -= self.purchased
             if self.expected_bait is not None:
@@ -301,6 +354,7 @@ class Exchange:
             self.pending = min(available, view["stock"])
             self.remaining = available - self.pending
             self.used = self.stock = None
+            self.stage = ExchangeStage.BROWSING
         elif action in {"aim", "open_tasks"}:
             self.expected_bait = None
         elif action == "escaped" and self.remaining:
@@ -327,7 +381,6 @@ class FishingActivity:
 
     mode = "fishing"
     limit = None
-    owned_skills = frozenset()
 
     @property
     def attempts_used(self):
@@ -345,7 +398,7 @@ class FishingActivity:
             state.checked_lakes.add(map_name)
         state.rewards.apply(action)
         if state.exchange and "exchange" in view:
-            state.exchange = Exchange(**view["exchange"])
+            state.exchange = Exchange.from_record(view["exchange"])
             state.exchange.apply(view, action)
         elif state.exchange and action == "escaped":
             state.exchange.apply(view, action)

@@ -4,12 +4,14 @@ import gzip
 import subprocess
 import time
 import zlib
+from contextlib import ExitStack
 from typing import get_args
 
 import cv2
 import numpy as np
 
 from rogue_bot.adapters.device.capture import StaleFrame
+from rogue_bot.application.device_errors import InputNotStarted, TransportInterrupted
 from rogue_bot.bootstrap.config import Capture, defaults
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
@@ -38,6 +40,7 @@ class Phone:
         if self.mode not in get_args(Capture):
             raise ValueError("Invalid ROGUE_CAPTURE")
         self.source = self.last = None
+        self._subscriptions = ExitStack()
         self.before_input = None
         self.after_input = 0
         self.compress = True
@@ -54,7 +57,7 @@ class Phone:
     def verify(self):
         focus = self.adb("shell", "dumpsys window | grep mCurrentFocus").decode()
         if GAME not in focus:
-            raise RuntimeError(Message("foreground"))
+            raise TransportInterrupted(Message("foreground"))
 
     def frame(self):
         requested = time.monotonic()
@@ -65,7 +68,9 @@ class Phone:
             from rogue_bot.adapters.device import capture
 
             if self.source is None:
-                self.source = capture.acquire(self.serial, mode=self.mode)
+                self.source = self._subscriptions.enter_context(
+                    capture.subscription(self.serial, mode=self.mode)
+                )
             self.last = self.source.frames.read(max(self.after_input, requested))
             received = time.monotonic()
             metrics["frame_wait"] = received - verified
@@ -123,11 +128,8 @@ class Phone:
             candidate = latest.image
 
     def close(self):
-        if self.source:
-            from rogue_bot.adapters.device import capture
-
-            capture.release(self.source)
-            self.source = self.last = self.before_input = None
+        self.source = self.last = self.before_input = None
+        self._subscriptions.close()
 
     def screenshot(self):
         raw = self.raw_capture()
@@ -158,18 +160,30 @@ class Phone:
             self.verify()
         return self.adb("exec-out", "screencap")
 
+    def _verify_input_focus(self):
+        # Only this read-only operation can prove a transport error preceded input.
+        try:
+            self.verify()
+        except TransportInterrupted as exc:
+            raise InputNotStarted(*exc.args) from exc
+        except subprocess.SubprocessError as exc:
+            raise InputNotStarted(Message("connection")) from exc
+
+    def _guard_input_frame(self):
+        if self.source is None:
+            raise InputNotStarted(Message("no_stream"))
+        self.source.frames.guard(self.last)
+
     def send_input(self, *args, at=None, cancelled=None):
         if at is not None:
             # Leave time for the foreground check, then absorb its variable latency.
             time.sleep(max(0, at - time.monotonic() - 0.105))
-        self.verify()
+        self._verify_input_focus()
         if at is not None:
             time.sleep(max(0, at - time.monotonic()))
         if self.mode != "adb":
-            if not self.source:
-                raise RuntimeError(Message("no_stream"))
             try:
-                self.source.frames.guard(self.last)
+                self._guard_input_frame()
             except StaleFrame:
                 if cancelled is None:
                     raise
@@ -205,14 +219,22 @@ class Phone:
             )
 
     def tap(self, point, hold, *, cancelled=None):
+        if hold:  # Existing callers may request the legacy long roll.
+            return self.hold(point, 1250, cancelled=cancelled)
         x, y = [str(n * 4) for n in point]
-        args = ["swipe", x, y, x, y, "1250"] if hold else ["tap", x, y]
-        return self.send_input(*args, cancelled=cancelled)
+        return self.send_input("tap", x, y, cancelled=cancelled)
+
+    def hold(self, point, duration_ms, *, cancelled):
+        x, y = [str(n * 4) for n in point]
+        return self.send_input("swipe", x, y, x, y, str(duration_ms), cancelled=cancelled)
 
     def reel(self, point, rates, sample, cancelled):
         """Keep a single touch down while fresh video confirms safe tension."""
-        self.verify()
-        self.source.frames.guard(self.last)
+        self._verify_input_focus()
+        try:
+            self._guard_input_frame()
+        except StaleFrame:
+            return None
         if cancelled():
             # None means no touch was sent. An empty list means no samples after DOWN.
             return None
@@ -225,24 +247,10 @@ class Phone:
             f"{{ read -t 16 reply; input motionevent UP {x} {y}; }}"
         )
         args = [self.executable, "-s", self.serial, "shell", "-T", command]
-        samples = []
         start = time.monotonic()
-        after = start
         process = subprocess.Popen(args, stdin=subprocess.PIPE)
         try:
-            while time.monotonic() - start < 15 and not cancelled():
-                frame = self.source.frames.wait_update(after, 0.16)
-                if (
-                    frame is None
-                    or frame.generation != generation
-                    or time.monotonic() - frame.timestamp > 0.15
-                ):
-                    break
-                after = frame.timestamp
-                color, tension = sample(frame.image)
-                samples.append((after, color, tension))
-                if release_line(color, tension, rates, latency=0.13 + time.monotonic() - after):
-                    break
+            samples = self._watch_line(generation, start, rates, sample, cancelled)
         finally:
             try:
                 process.communicate(input=b"up\n", timeout=6)
@@ -255,6 +263,24 @@ class Phone:
             self.last = None
         if process.returncode:
             raise subprocess.CalledProcessError(process.returncode, args)
+        return samples
+
+    def _watch_line(self, generation, start, rates, sample, cancelled):
+        samples = []
+        after = start
+        while time.monotonic() - start < 15 and not cancelled():
+            frame = self.source.frames.wait_update(after, 0.16)
+            if (
+                frame is None
+                or frame.generation != generation
+                or time.monotonic() - frame.timestamp > 0.15
+            ):
+                break
+            after = frame.timestamp
+            color, tension = sample(frame.image)
+            samples.append((after, color, tension))
+            if release_line(color, tension, rates, latency=0.13 + time.monotonic() - after):
+                break
         return samples
 
     def scroll_chapters(self, direction, *, cancelled=None):

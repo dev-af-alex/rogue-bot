@@ -6,7 +6,6 @@ from sqlite3 import Connection
 
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.vision import ocr
-from rogue_bot.application.context import apply_action
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.fishing import Exchange, FishingActivity
 
@@ -39,9 +38,15 @@ class StepTiming:
 class SessionJournal:
     db: Connection
 
+    def begin_input(self, frame: str, action: str) -> None:
+        journal.begin_input(self.db, frame, action)
+
+    def cancel_input(self, frame: str) -> None:
+        journal.cancel_input(self.db, frame)
+
     def restore(self, game):
         for view, action in journal.actions(self.db):
-            apply_action(game.activity, view, action)
+            game.policy.confirm(view, action)
         game.reset_observation()
         if isinstance(game.activity, FishingActivity):
             state = game.activity.context

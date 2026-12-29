@@ -65,7 +65,11 @@ def choose_tile(board, picks):
         chance = probabilities(Board(board.revealed))
     if not chance:
         return None
-    scores = np.zeros(49)
+    return best_tile(board, picks, chance)
+
+
+def best_tile(board, picks, chance):
+    scores = np.zeros(len(GRID))
     for color, value in VALUES.items():
         if color not in chance:
             continue

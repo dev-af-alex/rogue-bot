@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from queue import Full, Queue
 from threading import Condition, Lock, Thread
@@ -13,6 +14,7 @@ import cv2
 import numpy as np
 
 from rogue_bot.adapters.device import scrcpy
+from rogue_bot.application.device_errors import TransportInterrupted
 from rogue_bot.bootstrap.messages import Message, error_message
 
 log = logging.getLogger(__name__)
@@ -53,6 +55,7 @@ class FrameBuffer:
         self.sequence = 0
         self.generation = 0
         self.error = None
+        self.error_type = RuntimeError
 
     def record_overwrite(self):
         with self.changed:
@@ -64,12 +67,13 @@ class FrameBuffer:
                 self.fallbacks += 1
             self.transport = transport
 
-    def reset(self, error=None):
+    def reset(self, error=None, *, error_type=RuntimeError):
         with self.changed:
             self.latest = None
             self.samples.clear()
             self.generation += 1
             self.error = error
+            self.error_type = error_type
             self.changed.notify_all()
 
     def publish(self, image, timestamp):
@@ -105,9 +109,9 @@ class FrameBuffer:
                 )
 
             if not self.changed.wait_for(ready, timeout):
-                raise RuntimeError(Message("no_frame"))
+                raise TransportInterrupted(Message("no_frame"))
             if self.error:
-                raise RuntimeError(self.error)
+                raise self.error_type(self.error)
             return self.latest
 
     def wait_update(self, after, timeout):
@@ -119,7 +123,7 @@ class FrameBuffer:
             ):
                 return None
             if self.error:
-                raise RuntimeError(self.error)
+                raise self.error_type(self.error)
             return self.latest
 
     def guard(self, decision):
@@ -185,16 +189,18 @@ class Source:
 
     def stop(self):
         self.running = False
-        if self.channel is not None:
-            self.channel.close()
-        connection = self.connection
-        if connection:
-            loop, writer = connection
-            try:
-                loop.call_soon_threadsafe(writer.close)
-            except RuntimeError:
-                pass  # The worker already closed its loop.
-        self.thread.join(timeout=4)
+        try:
+            if self.channel is not None:
+                self.channel.close()
+            connection = self.connection
+            if connection:
+                loop, writer = connection
+                try:
+                    loop.call_soon_threadsafe(writer.close)
+                except RuntimeError:
+                    pass  # The worker already closed its loop.
+        finally:
+            self.thread.join(timeout=4)
 
     def run(self):
         try:
@@ -208,7 +214,12 @@ class Source:
             if self.running:
                 log.exception("%s unavailable", self.mode)
                 key = "scrcpy_error" if self.mode == "scrcpy" else "grpc_error"
-                self.frames.reset(Message(key, error=error_message(exc)))
+                # Keep the diagnostic localizable and the transport category separate.
+                interrupted = self.mode != "scrcpy" and isinstance(exc, TransportInterrupted)
+                self.frames.reset(
+                    Message(key, error=error_message(exc)),
+                    error_type=TransportInterrupted if interrupted else RuntimeError,
+                )
         finally:
             self.running = False
 
@@ -239,7 +250,7 @@ class Source:
                     return
                 failures += 1
                 if failures >= 3:
-                    raise RuntimeError(Message("stream_lost")) from exc
+                    raise TransportInterrupted(Message("stream_lost")) from exc
                 log.warning("Reconnecting scrcpy: %s", exc)
                 await asyncio.sleep(0.5)
 
@@ -258,38 +269,53 @@ def diagnostics(serial):
 def acquire(serial, viewer=None, *, mode="scrcpy"):
     global _source
     with _lock:
-        if _source is None:
-            _source = Source(serial, mode)
-        source = _source
+        source = _source or Source(serial, mode)
         if source.serial != serial or source.mode != mode:
             raise RuntimeError(Message("stream_device"))
         if viewer:
+            if source.viewer is not None:
+                raise RuntimeError(Message("stream_busy"))
             source.viewer = viewer
         else:
             source.readers += 1
-        if source.thread.ident is None:
+        if _source is None:
             source.thread.start()
+            _source = source
         return source
+
+
+@contextmanager
+def subscription(serial, viewer=None, *, mode="scrcpy"):
+    """Release the exact source borrowed even after a concurrent retirement."""
+    source = acquire(serial, viewer, mode=mode)
+    try:
+        yield source
+    finally:
+        release(source, viewer)
 
 
 def retire(source):
     global _source
     with _lock:
         if source is _source:
-            source.stop()
-            source.frames.reset(Message("stream_lost"))
             _source = None
+            try:
+                source.stop()
+            finally:
+                source.frames.reset(Message("stream_lost"), error_type=TransportInterrupted)
 
 
 def release(source, viewer=None):
     global _source
     with _lock:
         if viewer:
+            if source.viewer is not viewer:
+                return
             source.viewer = None
         else:
             source.readers -= 1
             if not source.readers:
                 source.frames.reset()
         if not source.readers and not source.viewer and source is _source:
-            source.stop()
             _source = None
+            source.stop()

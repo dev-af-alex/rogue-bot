@@ -1,75 +1,73 @@
 """Check the latest frame and serialize cancellable gestures with input receipts."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum, auto
 from pathlib import Path
-from sqlite3 import Connection
+from typing import Protocol
 
-from rogue_bot.adapters.storage import journal
-from rogue_bot.adapters.vision import fishing, miner, verification
+from rogue_bot.adapters.vision import miner, verification
+from rogue_bot.application.commands import Gesture, NotSent, Sent, Wait
 from rogue_bot.application.context import GameContext
+from rogue_bot.application.device_errors import InputNotStarted
+from rogue_bot.application.repetition import PreviousStep, Transition, same_screen
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.layout import layout_of
-from rogue_bot.domain.modes import SCROLL
-from rogue_bot.domain.observations import CampaignObservation, ShopObservation
 
 
-class Transition(Enum):
-    READY = auto()
-    WAIT = auto()
-    UNCHANGED = auto()
+@dataclass(frozen=True)
+class Verified:
+    cast_at: float | None = None
 
 
-def same_screen(before, after):
-    if before.get("screen") in {"home", "challenge"}:
-        # A flickering optional counter does not prove that the tap took effect.
-        return CampaignObservation.from_view(before) == CampaignObservation.from_view(after)
-    if before.get("screen") == after.get("screen") == "shop":
-        old = ShopObservation.from_view(before)
-        new = ShopObservation.from_view(after)
-        if old.balance_label is None or new.balance_label is None:
-            return old.same_offer(new)
-    return before == after
+@dataclass(frozen=True)
+class Rejected:
+    reason: str
 
 
 @dataclass
 class ActionVerifier:
     game: GameContext
-    cast_at: float | None = None
     dialog_seen: tuple[str, float] | None = None
 
-    def stale(self, phone, snapshot, view, point, *, metrics=None):
-        self.cast_at = None
-        if self.game.activity.mode == "fishing" and view["screen"] == "aim":
-            first = phone.last
-            latest = phone.frame()
-            current = phone.last
-            if first.generation != current.generation:
-                return True
-            delay = verification.verified_cast_delay(
-                latest, view, current.timestamp - first.timestamp
-            )
-            if delay is None:
-                return True
-            self.cast_at = current.timestamp + delay
-            return False
-        return verification.stale(
-            phone.frame(),
+    def verify(self, phone, snapshot, view, point) -> Verified | Rejected:
+        streaming = phone.mode != "adb"
+        first = phone.last if streaming else None
+        latest = phone.frame()
+        current = phone.last if streaming else None
+        cast = self.game.activity.mode == "fishing" and view["screen"] == "aim"
+        if streaming or cast:
+            if first is None or current is None or first.generation != current.generation:
+                return Rejected("generation")
+            if cast:
+                return self._verify_cast(latest, view, first, current)
+        reason = verification.rejection(
+            latest,
             view,
             point,
             self.game.activity,
             snapshot,
             profile=self.game.device.profile,
-            metrics=metrics,
         )
+        return Rejected(reason) if reason else Verified()
 
-    def animation_wait(self, frame, view, *, capture, previous, clock, last_action):
+    @staticmethod
+    def _verify_cast(latest, view, first, current):
+        delay = verification.verified_cast_delay(
+            latest, view, current.timestamp - first.timestamp
+        )
+        if delay is None:
+            return Rejected("aim")
+        return Verified(cast_at=current.timestamp + delay)
+
+    def animation_wait(
+        self, frame, view, *, capture, previous, clock, last_action
+    ) -> Wait | None:
         screen = view["screen"]
-        if screen == "speed" and previous and previous[0] == "speed":
+        if screen == "speed" and previous and previous.action == "speed":
             # The battle keeps moving even if the speed control did not respond.
             if clock() - last_action < 0.6:
-                return "transition"
-            if view["multiplier"] <= previous[2]["multiplier"]:
+                return Wait("transition")
+            if view["multiplier"] <= previous.view["multiplier"]:
                 raise RuntimeError(Message("no_transition", action="speed"))
         # NEXT and Continue appear before the dialog accepts taps.
         if screen in {"power_next", "modifiers"} and capture in ("grpc", "grpc-rgb"):
@@ -77,40 +75,45 @@ class ActionVerifier:
             if self.dialog_seen is None or self.dialog_seen[0] != screen:
                 self.dialog_seen = screen, now
             if now - self.dialog_seen[1] < 0.6:
-                return "transition"
+                return Wait("transition")
         self.dialog_seen = None
         # On the emulator the names become legible before cards accept taps.
         if screen == "skills" and capture in ("grpc", "grpc-rgb"):
             if not self.game.activity.attempt.encounter.selection.accepting_input(
                 view, clock()
             ):
-                return "dealing"
-        # Treasure Miner accepts no input while the reveal/reward animation
-        # runs, even though its footer and the next tile are already visible.
+                return Wait("dealing")
         if screen == "miner" and previous:
-            event = self.game.activity.attempt.encounter
-            last = previous[0]
-            age = clock() - last_action
-            # A pause can clear the visual state while the last confirmed dig
-            # still needs its reveal delay. Recover only the input, never a board.
-            if last == "dig" and not event.miner:
-                event.confirmed(previous[2], last)
-            state = event.miner
-            if (last == "dismiss" and age < 1.4) or (
-                last == "dig"
-                and state
-                and state.reveal_pending(
-                    view["picks"], age, lambda: miner.scan(frame, layout_of(view))[0]
-                )
-            ):
-                return "miner animation"
-        if screen == "revive" and previous and previous[2] == view:
-            return "revive animation"
+            if self._miner_animation(frame, view, previous, clock() - last_action):
+                return Wait("miner animation")
+        if screen == "revive" and previous and previous.view == view:
+            return Wait("revive animation")
         if screen == "dice" and previous:
-            last, _, prior = previous
-            if last in {"throw", "stand"} and prior.get("points") == view["points"]:
-                return "dice animation"
+            if (
+                previous.action in {"throw", "stand"}
+                and previous.view.get("points") == view["points"]
+            ):
+                return Wait("dice animation")
         return None
+
+    def _miner_animation(self, frame, view, previous: PreviousStep, age):
+        if previous.action == "dismiss":
+            return age < 1.4
+        if previous.action != "dig":
+            return False
+        event = self.game.activity.attempt.encounter
+        if not event.miner:
+            # Restore only the last confirmed dig, never a board from before a pause.
+            event.confirmed(previous.view, previous.action)
+        state = event.miner
+        if not state:
+            return False
+        board = (
+            miner.scan(frame, layout_of(view))[0]
+            if state.needs_scan(view["picks"], age)
+            else None
+        )
+        return state.reveal_pending(age, board)
 
     @staticmethod
     def transition(previous, snapshot, view, action, point, age):
@@ -132,46 +135,39 @@ class ActionVerifier:
         return Transition.READY
 
 
-class InputResult(Enum):
-    SENT = auto()
-    CANCELLED = auto()
-    MISSED_CAST = auto()
+class InputJournal(Protocol):
+    def begin_input(self, frame: str, action: str) -> None: ...
+    def cancel_input(self, frame: str) -> None: ...
+
+
+class InputOutcomeUnknown(RuntimeError):
+    """The device may have received this command. Never retry it automatically."""
 
 
 @dataclass(frozen=True)
 class ActionExecutor:
     folder: Path
-    db: Connection
+    journal: InputJournal
+    dispatch: Callable[[Gesture, Callable[[], bool]], Sent | NotSent]
 
     def cancelled(self):
         return any((self.folder / flag).exists() for flag in ("pause", "stop"))
 
-    def send(self, phone, activity, frame_name, view, action, point, *, cast_at):
-        # Only a known cancellation can clear an intent without a receipt.
-        journal.begin_input(self.db, frame_name, action)
+    def send(self, frame_name: str, command: Gesture) -> Sent | NotSent:
+        self.journal.begin_input(frame_name, command.action)
         if self.cancelled():
-            journal.cancel_input(self.db, frame_name)
-            return InputResult.CANCELLED
-        if action in SCROLL:
-            sent = phone.scroll_chapters(action, cancelled=self.cancelled)
-        elif action == "cast":
-            sent = phone.cast(point, cast_at, self.cancelled)
-        elif action == "reel":
-            samples = phone.reel(
-                point, activity.context.line.rates, fishing.line_sample, self.cancelled
-            )
-            sent = samples is not None
-            if samples:
-                origin = samples[0][0]
-                view["hold_ms"] = round((samples[-1][0] - origin) * 1000)
-                view["samples"] = [
-                    (round(ts - origin, 3), color, level) for ts, color, level in samples
-                ]
+            result = NotSent.CANCELLED
         else:
-            sent = phone.tap(point, action == "roll", cancelled=self.cancelled)
-        if not sent:
-            journal.cancel_input(self.db, frame_name)
-            if action == "cast" and not self.cancelled():
-                return InputResult.MISSED_CAST
-            return InputResult.CANCELLED
-        return InputResult.SENT
+            try:
+                result = self.dispatch(command, self.cancelled)
+            except InputNotStarted:
+                self.journal.cancel_input(frame_name)
+                raise
+            except Exception as exc:
+                raise InputOutcomeUnknown(Message("input_unknown")) from exc
+        # The receipt stays open until the step transaction, even for an empty reel.
+        if isinstance(result, NotSent):
+            self.journal.cancel_input(frame_name)
+        elif not isinstance(result, Sent):
+            raise InputOutcomeUnknown(Message("input_unknown"))
+        return result

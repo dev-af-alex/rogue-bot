@@ -77,6 +77,7 @@ def ocr_engine():
                 if backend == "native":
                     raise
         _worker.engine = engine
+        _worker.read_mask = engine.read if engine is not None else cli_read
     return _worker.engine
 
 
@@ -132,12 +133,15 @@ CACHEABLE = {
 
 
 def recognize_mask(mask, multiline):
-    engine = ocr_engine()
-    if engine:
-        return engine.read(mask, 6 if multiline else 7)
+    if not hasattr(_worker, "read_mask"):
+        ocr_engine()
+    return _worker.read_mask(mask, 6 if multiline else 7)
+
+
+def cli_read(mask, psm):
     png = cv2.imencode(".png", mask)[1]
     result = subprocess.run(
-        [OCR, "stdin", "stdout", "--psm", "6" if multiline else "7"],
+        [OCR, "stdin", "stdout", "--psm", str(psm)],
         input=png.tobytes(),
         capture_output=True,
         env=ENV,

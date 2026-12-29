@@ -24,10 +24,20 @@ class Clock:
         self.now += seconds
 
 
+def simulated_phone(**kwargs):
+    phone = Mock(**kwargs)
+    phone.tap.return_value = True
+    phone.hold.return_value = True
+    phone.scroll_chapters.return_value = True
+    phone.cast.return_value = True
+    phone.reel.return_value = []
+    return phone
+
+
 def make_session(case, *, clock=None):
     folder = Path(case.enterContext(TemporaryDirectory()))
     with patch("rogue_bot.application.session.lock_phone"):
-        run = Run(folder, False, phone=Mock(), clock=clock)
+        run = Run(folder, False, phone=simulated_phone(), clock=clock)
     case.addCleanup(run.close)
     return run
 

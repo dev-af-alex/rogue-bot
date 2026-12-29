@@ -23,6 +23,7 @@ from rogue_bot.application.scheduler import Scheduler, Task
 from rogue_bot.application.session import Run
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.domain.daily import DailyActivity
+from tests.support import simulated_phone
 
 HOME = dict(screen="home", mode="adventure", bag=True)
 REWARD = dict(screen="patrol_reward")
@@ -79,6 +80,17 @@ class DailyTest(unittest.TestCase):
         self.check(home(), "done")
         self.assertEqual(self.series.finished, {"patrol", "second"})
         second.start.assert_called_once()
+
+    def test_pending_cost_needs_its_own_counter_after_restore(self):
+        from rogue_bot.application.context import apply_action
+
+        self.series.phase = "patrol"
+        apply_action(self.series, PATROL, "open_quick")
+        apply_action(self.series, QUICK, "quick_ad")
+        self.series.reset_observation()
+        self.check(dict(QUICK, energy_uses=1), None)
+        self.check(dict(QUICK, ads=0), None)
+        self.check(dict(QUICK, ads=1), "quick_ad")
 
     def test_strict_timer_and_no_repeat(self):
         for seconds, expected in [
@@ -205,7 +217,7 @@ class DailySessionTest(unittest.TestCase):
         self.enterContext(
             patch.dict(os.environ, XDG_DATA_HOME=str(self.root), LOCALAPPDATA=str(self.root))
         )
-        self.phone = Mock(serial="mock", mode="adb")
+        self.phone = simulated_phone(serial="mock", mode="adb")
         self.phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
         self.clock = PatrolClock(data_dir() / "daily.db", "mock")
 
@@ -255,7 +267,7 @@ class DailySessionTest(unittest.TestCase):
 
     def test_time_observation_delays_check_without_inventing_a_claim(self):
         noon = datetime(2026, 12, 30, 12).timestamp()
-        self.clock.save(noon, 4600, claimed=False)
+        self.clock.record_timer(noon, 4600)
         self.assertIsNone(self.clock.start_time(noon - 1))
         self.assertIsNone(PatrolClock(self.clock.path, "other").start_time(noon))
         game = GameContext(activity=DailyActivity())
@@ -267,25 +279,27 @@ class DailySessionTest(unittest.TestCase):
             (noon + 30000, "patrol"),
         ]:
             with (
-                patch("rogue_bot.application.daily.time.time", return_value=now),
                 patch.object(daily, "detect", return_value=HOME.copy()),
             ):
-                self.assertEqual(DailyRoutine(game).recognize(None)["task"], expected)
+                self.assertEqual(
+                    DailyRoutine(game, self.clock, lambda: now).recognize(None)["task"],
+                    expected,
+                )
         with closing(sqlite3.connect(self.clock.path)) as db:
             self.assertIsNone(db.execute("SELECT last_claim FROM patrol").fetchone()[0])
 
     def test_rollback_followed_by_fresh_observation_discards_future_claim(self):
         now = datetime(2026, 12, 30, 12).timestamp()
-        self.clock.save(now + 3600, 0, claimed=True)
+        self.clock.record_claim(now + 3600, 0)
         self.assertIsNone(self.clock.start_time(now))
-        self.clock.save(now, 300, claimed=False)
+        self.clock.record_timer(now, 300)
         self.assertEqual(self.clock.start_time(now + 60), now - 300)
 
     def test_first_pass_of_new_local_day_checks_for_quick_patrol(self):
         midnight = datetime(2026, 12, 30).timestamp()
-        self.clock.save(midnight - 60, 0, claimed=True)
+        self.clock.record_claim(midnight - 60, 0)
         self.assertIsNone(self.clock.start_time(midnight + 60))
-        self.clock.save(midnight + 60, 120, claimed=False)
+        self.clock.record_timer(midnight + 60, 120)
         self.assertEqual(self.clock.start_time(midnight + 120), midnight - 60)
 
     def test_ad_wait_does_not_issue_input_on_unknown_screens(self):
@@ -301,6 +315,33 @@ class DailySessionTest(unittest.TestCase):
             self.assertEqual(run.recorder.state, "patrol_ad")
             self.step(run, dict(QUICK, ads=1))
             self.assertEqual(self.phone.tap.call_count, 4)
+
+    def test_quick_energy_receipt_survives_partial_video_icon(self):
+        import json
+
+        frame = self.phone.frame.return_value
+        frame[396 * 4, 75 * 4] = [255, 0, 255]
+        with (
+            patch.object(daily, "footer_cross", return_value=489),
+            patch.object(
+                daily,
+                "read",
+                side_effect=["Quick Patrol", "Remaining: 0", "Remaining: 2", "x10"],
+            ),
+            patch.object(daily, "energy_balance", return_value=20),
+            patch.object(daily, "energy_icon", return_value=True),
+        ):
+            view = daily.quick_patrol(frame)
+        with self.run_in("partial") as run:
+            self.step(run, HOME)
+            self.step(run, HOME)
+            self.step(run, dict(PATROL, seconds=100))
+            self.step(run, view)
+            raw, completed = run.db.execute(
+                "SELECT view, completed FROM log JOIN inputs USING(frame) WHERE log.action='quick_energy'"
+            ).fetchone()
+            self.assertIs(json.loads(raw)["free"], False)
+            self.assertIsNotNone(completed)
 
     def test_pause_cancels_paid_input(self):
         with self.run_in("paid") as run:

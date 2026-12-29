@@ -74,6 +74,22 @@ class OfferVerificationTest(unittest.TestCase):
         self.assertFalse(self.stale(local, local))
         self.assertTrue(self.stale(local, dict(local, balance_label="100")))
 
+    def test_first_rejection_wins_and_shifted_layout_skips_standard_pixels(self):
+        self.pixels.return_value = True
+        for shifted in (False, True):
+            shop = dict(self.shop, balance_label="123", shifted=shifted)
+            changed = dict(shop, balance_label="99", stat="HP")
+            with patch.object(verification, "local", return_value=changed) as read:
+                self.assertEqual(
+                    verification.rejection(None, shop, self.point, self.series, None),
+                    "stock",
+                )
+                read.assert_called_once()
+            self.pixels.assert_not_called()
+            self.assertEqual(self.stale(shop, shop), not shifted)
+            self.assertEqual(self.pixels.call_count, int(not shifted))
+            self.pixels.reset_mock()
+
     def test_identical_cards_in_different_power_steps_need_new_confirmation(self):
         from rogue_bot.domain.encounters import SkillSelectionContext
         from rogue_bot.domain.observations import SkillObservation

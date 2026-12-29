@@ -157,8 +157,9 @@ class LocalRecognitionTest(unittest.TestCase):
     def fallback_run(self):
         run = make_session(self)
         run.series = Series(1, phase="playing")
-        run.recognition.allow_codex = True
-        run.recognition.codex_settings = None
+        from rogue_bot.adapters.codex import Settings
+
+        run.recognition.codex_settings = Settings()
         run.path = run.folder / "test.png"
         run.snap = np.zeros((100, 100, 3), dtype=np.uint8)
         return run
@@ -183,6 +184,30 @@ class LocalRecognitionTest(unittest.TestCase):
             run.snap = np.full_like(run.snap, 255)
             self.assertEqual(run.recognize(None), dice)
             self.assertEqual(model.call_count, 3)
+
+    def test_only_local_reading_authorizes_minigame_or_event(self):
+        for suggested in (
+            dict(screen="minigame", x=75, y=450),
+            dict(screen="event", side="left"),
+        ):
+            with self.subTest(suggested=suggested):
+                run = self.fallback_run()
+                run.clock = Mock(side_effect=range(20))
+                with (
+                    patch(
+                        "rogue_bot.application.recognition.local",
+                        side_effect=[None, None, suggested],
+                    ),
+                    patch(
+                        "rogue_bot.application.recognition.inspect_game", return_value=suggested
+                    ) as model,
+                ):
+                    self.assertEqual(run.recognize(None)["screen"], "wait")
+                    self.assertEqual(run.recognize(None)["screen"], "unknown")
+                    self.assertEqual(run.recognize(None), suggested)
+                    model.assert_called_once()
+                    run.phone.tap.assert_not_called()
+                run.close()
 
     def test_one_retry_before_fallback_and_reset_after_local_recognition(self):
         run = self.fallback_run()

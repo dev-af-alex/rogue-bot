@@ -3,40 +3,16 @@
 import time
 from dataclasses import dataclass, field, replace
 
-from rogue_bot.application.skills import update_skills
-from rogue_bot.domain.daily import DailyActivity
-from rogue_bot.domain.fishing import FishingActivity
+from rogue_bot.application.planning import observed_view, policy_for
 from rogue_bot.domain.layout import RecognitionProfile, layout_of
 from rogue_bot.domain.observations import CampaignObservation
 from rogue_bot.domain.player import PlayerContext
-from rogue_bot.domain.series import CampaignActivity
+from rogue_bot.domain.policies import Activity, ActivityPolicy
 
 
 def apply_action(series, view, action):
     """Apply the same confirmed transition in live play, restore and offline tools."""
-    if isinstance(series, DailyActivity):
-        series.apply(action, view)
-        return
-    if isinstance(series, FishingActivity):
-        series.apply(action, view.get("map_name"), view=view)
-        return
-    series.apply(action, view.get("map_name"))
-    if action in {"ready", "home"}:
-        entry = CampaignObservation.from_view(view)
-        if entry and entry.chapter is not None:
-            series.attempt.chapter = entry.chapter
-            series.attempt.world_id = entry.world_id
-    if view.get("screen") == "speed":
-        series.attempt.speed = view.get("multiplier")
-    if view.get("screen") == "path" or "tokens" in view:
-        series.attempt.tokens = view.get("tokens")
-    elif view.get("screen") == "shop":
-        balance = view.get("balance_label", "")
-        series.attempt.tokens = (
-            int(balance) if isinstance(balance, str) and balance.isdecimal() else None
-        )
-    update_skills(series.attempt.skills, view, action)
-    series.attempt.encounter.confirmed(view, action)
+    policy_for(series).confirm(view, action)
 
 
 @dataclass
@@ -73,18 +49,31 @@ class NavigationContext:
 class GameContext:
     """Hints from observations, never authorization for the next input."""
 
-    activity: CampaignActivity | FishingActivity | DailyActivity | None = None
+    activity: Activity | None = None
     device: DeviceContext = field(default_factory=DeviceContext)
     player: PlayerContext = field(default_factory=PlayerContext)
     navigation: NavigationContext = field(default_factory=NavigationContext)
+
+    _policy: ActivityPolicy | None = field(default=None, init=False, repr=False, compare=False)
+
+    @property
+    def policy(self) -> ActivityPolicy:
+        if self.activity is None:
+            raise ValueError("An activity is required for planning")
+        if self._policy is None or self._policy.activity is not self.activity:
+            self._policy = policy_for(self.activity)
+        return self._policy
 
     def connect(self, device):
         if self.device.identity != device.identity:
             self.device = device
         self.reset_observation()
 
+    def plan(self, view, frame):
+        return self.policy.plan(observed_view(view, frame))
+
     def confirm(self, view, action):
-        apply_action(self.activity, view, action)
+        self.policy.confirm(view, action)
         if action == "home":
             self.player.energy = None
 

@@ -1,8 +1,8 @@
 """Skill cards and one- or two-step Power Up dialogs."""
 
+from rogue_bot.adapters.catalog import canonical
 from rogue_bot.adapters.vision import ocr, pixels
 from rogue_bot.adapters.vision.ocr import crop
-from rogue_bot.application.skills import canonical
 from rogue_bot.domain.layout import STANDARD
 
 SKILL_ROWS = STANDARD.skill_rows()

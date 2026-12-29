@@ -3,9 +3,9 @@
 import cv2
 import numpy as np
 
+from rogue_bot.adapters.catalog import canonical
 from rogue_bot.adapters.vision import ocr, pixels
 from rogue_bot.adapters.vision.ocr import crop, white_text
-from rogue_bot.application.skills import canonical
 from rogue_bot.domain.layout import HIGHER, STANDARD, RecognitionProfile
 
 

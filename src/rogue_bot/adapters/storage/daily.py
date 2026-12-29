@@ -29,7 +29,13 @@ class PatrolClock:
         estimate = observed_at - seconds
         return estimate if last_claim is None else max(last_claim, estimate)
 
-    def save(self, now, seconds, *, claimed):
+    def record_claim(self, now, seconds):
+        self._record(now, seconds, now - seconds)
+
+    def record_timer(self, now, seconds):
+        self._record(now, seconds, None)
+
+    def _record(self, now, seconds, last_claim):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("""
@@ -46,5 +52,5 @@ class PatrolClock:
                         ELSE coalesce(excluded.last_claim, patrol.last_claim) END,
                     observed_at=excluded.observed_at, seconds=excluded.seconds
             """,
-                (self.serial, now - seconds if claimed else None, now, seconds),
+                (self.serial, last_claim, now, seconds),
             )

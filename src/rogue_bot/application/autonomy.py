@@ -9,7 +9,8 @@ from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.vision import daily
 from rogue_bot.adapters.vision.entry import entry_screen, new_update
 from rogue_bot.adapters.vision.screens import local
-from rogue_bot.bootstrap.messages import Message, error_message
+from rogue_bot.application.device_errors import TransportInterrupted
+from rogue_bot.bootstrap.messages import Message
 
 
 class PreparationCancelled(RuntimeError):
@@ -17,17 +18,7 @@ class PreparationCancelled(RuntimeError):
 
 
 def transient(exc):
-    if isinstance(exc, subprocess.SubprocessError):
-        return True
-    message = error_message(exc)
-    if not isinstance(message, Message):
-        return False
-    if message.key == "grpc_error":
-        cause = message.values["error"]
-        if isinstance(cause, Message):
-            return cause.key == "stream_lost"
-        return cause in {"UNAVAILABLE", "CANCELLED", "DEADLINE_EXCEEDED"}
-    return message.key in {"no_frame", "foreground", "stream_lost", "no_stream"}
+    return isinstance(exc, (TransportInterrupted, subprocess.SubprocessError))
 
 
 class Autonomy:

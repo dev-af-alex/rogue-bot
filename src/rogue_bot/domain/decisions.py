@@ -1,6 +1,6 @@
 from typing import NamedTuple
 
-from rogue_bot.domain import fishing, miner
+from rogue_bot.domain import miner
 from rogue_bot.domain.encounters import settled_offer as settled_offer
 from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS
@@ -73,12 +73,17 @@ def decide(view, owned, skills, *, prefer_shop=False):
             return shop_or_camp(view["shop_side"], view["tokens"])
     if screen == "event" and view.get("learn_side") in ("left", "right"):
         skill = skills.canonical(view.get("learn", ""))
-        if skill and skills.score(skill, owned) >= 70:
+        if skill and skills.worth_taking(skill, owned):
             return view["learn_side"]
     if screen in ("path", "event"):
         return view["side"] if view.get("side") in ("left", "right") else None
-    if screen not in ("skills", "shop"):
-        return None
+    if screen in ("skills", "shop"):
+        return choose_offer(view, owned, skills)
+    return None
+
+
+def choose_offer(view, owned, skills):
+    screen = view["screen"]
     offer = (
         ShopObservation.from_view(view)
         if screen == "shop"
@@ -108,7 +113,7 @@ def decide(view, owned, skills, *, prefer_shop=False):
     if not all(names):
         return None
     best = skills.choose(names, owned)
-    if skills.score(best, owned) < 70 and offer.reroll:
+    if not skills.worth_taking(best, owned) and offer.reroll:
         return "reroll"
     # A fully recognized level-up offer requires a choice even if every score is negative.
     return best
@@ -155,17 +160,7 @@ class Decision(NamedTuple):
     point: tuple[int, int] | None
 
 
-def plan(view, series, owned, skills, continue_button=None) -> Decision:
-    return Decision(*select_action(view, series, owned, skills, continue_button))
-
-
-def select_action(view, series, owned, skills, continue_button):
-    if series.mode == "daily":
-        if view["screen"] == "notice" and series.phase in {"initial", "returning"}:
-            return OverlayHandler.close_notice(view)
-        return series.plan(view)
-    if series.mode == "fishing":
-        return fishing.plan(view, series)
+def campaign_action(view, series, owned, skills):
     screen = view["screen"]
     if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
         return "dismiss", (159, 540)  # Empty space below the reward.
@@ -175,9 +170,9 @@ def select_action(view, series, owned, skills, continue_button):
         return Navigator(series).next_step(view)
     if screen in FINISH:
         # Prefer the locally verified free button over the adjacent x2 offer.
-        point = continue_button
+        point = view.get("verified_continue")
         if point:
-            return screen, point
+            return screen, tuple(point)
         if view.get("button") == "Continue" and OverlayHandler.popup_point(view):
             return screen, OverlayHandler.popup_point(view)
         return None, None

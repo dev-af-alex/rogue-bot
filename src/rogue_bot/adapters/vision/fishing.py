@@ -7,6 +7,7 @@ import numpy as np
 
 from rogue_bot.adapters.vision.entry import button_color, entry_screen
 from rogue_bot.adapters.vision.ocr import read
+from rogue_bot.adapters.vision.pixels import resample
 from rogue_bot.domain.home import Card, PanelPage
 
 
@@ -210,52 +211,17 @@ def task_panel(frame):
     return dict(screen="fishing_tasks", ready=bool(ready), bait=int(bait))
 
 
+# None means a visible menu blocked recognition of the underlying lake.
+NO_MENU = object()
+
+
 def detect(frame, phase):
     if read(frame, (2, 45, 113, 70)) != "Fishing Event":
-        if phase == "playing":
-            return reward(frame)
-        if phase in {"initial", "returning"} and fishing_fund(frame):
-            return {"screen": "fishing_pass"}
-        if phase in {"initial", "returning"} and broken_bait(frame, 143, 419):
-            # Downsample and restore to suppress video ringing around the
-            # small multiplier and label. Recheck the entire dialog.
-            dialog = exchange_dialog(frame)
-            if dialog:
-                return dialog
-            half = cv2.resize(frame, (636, 1386), interpolation=cv2.INTER_AREA)
-            return exchange_dialog(cv2.resize(half, (1272, 2772)))
-        if phase in {"initial", "returning"} and progress_prompt(frame):
-            return {"screen": "fishing_progress"}
-        if (
-            phase in {"initial", "returning"}
-            and np.max(abs(frame[1332, 584].astype(int) - [207, 56, 128])) < 25
-        ):
-            if reward(frame) == {"screen": "escaped"}:
-                for threshold in (160, 190, 230, 180):
-                    count = re.fullmatch(
-                        r"[xX](\d+)", read(frame, (144, 335, 174, 350), threshold)
-                    )
-                    if count and 1 <= int(count[1]) <= 20:
-                        return dict(screen="bait_reward", quantity=int(count[1]))
-        if phase == "initial":
-            return event_icon(frame)
-        return None
+        return overlay(frame, phase)
     if phase in {"initial", "returning"}:
-        if panel_cross(frame, 613) and read(frame, (88, 174, 230, 202)) == "Event Packs":
-            return dict(screen="fishing_packs", available=ad_pack_available(frame))
-        if tasks := task_panel(frame):
-            return tasks
-        if read(frame, (85, 181, 232, 209)) == "Exchange Shop":
-            return exchange_shop(frame)
-        if read(frame, (90, 445, 235, 469)) == "Fishing Journey":
-            bait = read(frame, (145, 50, 175, 69))
-            return dict(
-                screen="fishing_event",
-                bait=int(bait) if bait.isdecimal() else None,
-                pass_button=read(frame, (47, 589, 96, 610)) == "Pass",
-                packs_button=read(frame, (21, 532, 67, 552)) == "Packs",
-                tasks=read(frame, (223, 588, 269, 609)) == "Tasks",
-            )
+        menu = event_menu(frame)
+        if menu is not NO_MENU:
+            return menu
     if phase == "playing" and retry_cross(frame):
         if read(frame, (105, 256, 213, 282)) == "Retry Now!":
             return {"screen": "retry_fish"}
@@ -277,6 +243,57 @@ def detect(frame, phase):
         return None
     if phase == "aiming":
         return casting_scale(frame)
+    return lake(frame)
+
+
+def overlay(frame, phase):
+    if phase == "playing":
+        return reward(frame)
+    if phase in {"initial", "returning"} and fishing_fund(frame):
+        return {"screen": "fishing_pass"}
+    if phase in {"initial", "returning"} and broken_bait(frame, 143, 419):
+        # Downsample and restore to suppress video ringing around the
+        # small multiplier and label. Recheck the entire dialog.
+        dialog = exchange_dialog(frame)
+        if dialog:
+            return dialog
+        return exchange_dialog(resample(frame))
+    if phase in {"initial", "returning"} and progress_prompt(frame):
+        return {"screen": "fishing_progress"}
+    if (
+        phase in {"initial", "returning"}
+        and np.max(abs(frame[1332, 584].astype(int) - [207, 56, 128])) < 25
+    ):
+        if reward(frame) == {"screen": "escaped"}:
+            for threshold in (160, 190, 230, 180):
+                count = re.fullmatch(r"[xX](\d+)", read(frame, (144, 335, 174, 350), threshold))
+                if count and 1 <= int(count[1]) <= 20:
+                    return dict(screen="bait_reward", quantity=int(count[1]))
+    if phase == "initial":
+        return event_icon(frame)
+    return None
+
+
+def event_menu(frame):
+    if panel_cross(frame, 613) and read(frame, (88, 174, 230, 202)) == "Event Packs":
+        return dict(screen="fishing_packs", available=ad_pack_available(frame))
+    if tasks := task_panel(frame):
+        return tasks
+    if read(frame, (85, 181, 232, 209)) == "Exchange Shop":
+        return exchange_shop(frame)
+    if read(frame, (90, 445, 235, 469)) == "Fishing Journey":
+        bait = read(frame, (145, 50, 175, 69))
+        return dict(
+            screen="fishing_event",
+            bait=int(bait) if bait.isdecimal() else None,
+            pass_button=read(frame, (47, 589, 96, 610)) == "Pass",
+            packs_button=read(frame, (21, 532, 67, 552)) == "Packs",
+            tasks=read(frame, (223, 588, 269, 609)) == "Tasks",
+        )
+    return NO_MENU
+
+
+def lake(frame):
     bait = read(frame, (145, 50, 175, 69))
     if not bait.isdecimal():
         return None

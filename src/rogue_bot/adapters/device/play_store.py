@@ -5,6 +5,7 @@ import time
 from xml.etree import ElementTree
 
 from rogue_bot.adapters.device.phone import GAME
+from rogue_bot.application.device_errors import TransportInterrupted
 from rogue_bot.bootstrap.messages import Message
 
 PACKAGE = GAME.rstrip("/")
@@ -91,6 +92,11 @@ def store_activity(window):
     return None
 
 
+def opens_details_sheet(activity, window):
+    """Only Play may switch to its details sheet during button verification."""
+    return activity == PLAY and store_activity(window) == SHEET
+
+
 def correct_activity(device, activity):
     records = device.adb("shell", "dumpsys activity activities").split("* Hist", 3)
     if len(records) < 2 or activity not in records[1].partition("\n")[0].split():
@@ -129,13 +135,13 @@ def verify_manual_focus(device):
         and correct_activity(device, activity)
         and device.focus() == window
     ):
-        raise RuntimeError(Message("foreground"))
+        raise TransportInterrupted(Message("foreground"))
 
 
 def tap_verified(device, activity, button, cancelled):
     error = Message("permission_prompt" if activity == GRANT else "game_update")
     window = device.focus()
-    if activity == PLAY and store_activity(window) == SHEET:
+    if opens_details_sheet(activity, window):
         activity = SHEET
     if not window.endswith(" " + activity + "}"):
         raise RuntimeError(error)
@@ -151,7 +157,7 @@ def tap_verified(device, activity, button, cancelled):
         if not device.matches_avd():
             raise RuntimeError(error)
         current = device.focus()
-        if activity == PLAY and store_activity(current) == SHEET:
+        if opens_details_sheet(activity, current):
             # Play can open the sheet while UIAutomator waits for the page to settle.
             if not correct_activity(device, SHEET):
                 raise RuntimeError(error)

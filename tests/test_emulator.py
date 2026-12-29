@@ -256,6 +256,37 @@ class EmulatorTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             source.frames.guard(old)
 
+    def test_transport_category_survives_the_video_thread_boundary(self):
+        from rogue_bot.application.autonomy import transient
+        from rogue_bot.bootstrap.messages import panel_error
+
+        for status, retry in (
+            (grpc.StatusCode.UNAVAILABLE, True),
+            (grpc.StatusCode.CANCELLED, True),
+            (grpc.StatusCode.DEADLINE_EXCEEDED, True),
+            (grpc.StatusCode.UNAUTHENTICATED, False),
+            (grpc.StatusCode.PERMISSION_DENIED, False),
+        ):
+            source = capture.Source("emulator-5554", "grpc")
+            failure = grpc.RpcError("private test token")
+            failure.code = Mock(return_value=status)
+            with (
+                self.subTest(status=status),
+                patch.object(emulator, "endpoint", return_value=(8554, "test")),
+                patch.object(emulator.grpc, "insecure_channel", return_value=MagicMock()),
+                patch.object(emulator, "receive", side_effect=failure),
+                self.assertLogs(capture.log, level="ERROR"),
+            ):
+                source.run()
+                for read in (source.frames.read, source.frames.wait_update):
+                    with self.assertRaises(RuntimeError) as err:
+                        read(0, 0)
+                    self.assertIs(transient(err.exception), retry)
+                    self.assertEqual(
+                        panel_error(err.exception),
+                        {"key": "errors.grpc_error", "params": {"error": status.name}},
+                    )
+
     def test_failed_auth_does_not_change_transport(self):
         source = capture.Source("emulator-5554", "grpc")
         failure = grpc.RpcError("private test token")

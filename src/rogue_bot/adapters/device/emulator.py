@@ -16,6 +16,7 @@ import grpc
 import numpy as np
 
 from rogue_bot.adapters.device.screenshot_pb2 import Image, ImageFormat, ImageTransport
+from rogue_bot.application.device_errors import TransportInterrupted
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
 
@@ -180,7 +181,7 @@ def receive(channel, token, frames, shared):
                 frames.publish(image, timestamp)
         finally:
             call.cancel()
-    raise RuntimeError(Message("stream_lost"))
+    raise TransportInterrupted(Message("stream_lost"))
 
 
 def produce(source):
@@ -208,6 +209,12 @@ def produce(source):
                     grpc.StatusCode.UNIMPLEMENTED,
                 ):
                     # The server's error details can include authentication metadata.
+                    if status in (
+                        grpc.StatusCode.UNAVAILABLE,
+                        grpc.StatusCode.CANCELLED,
+                        grpc.StatusCode.DEADLINE_EXCEEDED,
+                    ):
+                        raise TransportInterrupted(status.name) from None
                     raise RuntimeError(status.name) from None
             except SharedMemoryError:
                 pass

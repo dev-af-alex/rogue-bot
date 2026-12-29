@@ -10,6 +10,7 @@ from rogue_bot.adapters.storage.history import saved_options
 from rogue_bot.application.analytics import summarize
 from rogue_bot.application.session import Run
 from rogue_bot.bootstrap.config import Options
+from tests.support import simulated_phone
 
 
 class JoinTest(unittest.TestCase):
@@ -17,7 +18,7 @@ class JoinTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name) / "game"
-        self.phone = Mock()
+        self.phone = simulated_phone()
         self.phone.frame.return_value = np.zeros((2772, 1272, 3), dtype=np.uint8)
         self.enterContext(
             patch("rogue_bot.application.session.lock_phone", return_value=Mock())

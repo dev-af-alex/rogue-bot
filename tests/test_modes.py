@@ -201,6 +201,13 @@ class EliteFlowTest(unittest.TestCase):
         self.assertNotEqual(point, (141, 573))
         self.assertEqual(MODES["elite"].energy, 15)
 
+    def test_only_campaigns_offer_runs_join_and_codex(self):
+        for name, mode in MODES.items():
+            campaign = name in {"adventure", "elite"}
+            self.assertEqual(mode.supports_runs, campaign)
+            self.assertEqual(mode.supports_join, campaign)
+            self.assertEqual(mode.supports_codex, campaign)
+
     def test_no_start_for_inconsistent_multiplier(self):
         for price, label, plus, expected in [
             ("X5", "1x Reward", "yellow", 5),

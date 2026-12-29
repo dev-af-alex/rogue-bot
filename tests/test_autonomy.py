@@ -11,6 +11,7 @@ from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.storage import journal
 from rogue_bot.application.autonomy import Autonomy
 from rogue_bot.application.controller import Controller, SessionConflict
+from rogue_bot.application.device_errors import TransportInterrupted
 from rogue_bot.bootstrap.config import Options
 from rogue_bot.bootstrap.messages import Message
 from tests.support import make_session
@@ -40,7 +41,7 @@ class RecoveryTest(unittest.TestCase):
 
         def step():
             if not self.automation.attempts:
-                raise RuntimeError(Message("grpc_error", error="UNAVAILABLE"))
+                raise TransportInterrupted(Message("grpc_error", error="UNAVAILABLE"))
             run.series.phase = "done"
 
         with (
@@ -63,7 +64,7 @@ class RecoveryTest(unittest.TestCase):
         run.budget.deadline = 300
         run.series.phase = "playing"
         run.budget.last_action = 5
-        dropped = RuntimeError(Message("stream_lost"))
+        dropped = TransportInterrupted(Message("stream_lost"))
 
         def lose_after_verification(*args, **kwargs):
             clock.advance(2)
@@ -113,7 +114,7 @@ class RecoveryTest(unittest.TestCase):
                 run.series.phase = "returning"
                 run.series.attempt.skills.add("Test")
                 run.budget.deadline = 1e12
-                raise RuntimeError(Message("grpc_error", error="UNAVAILABLE"))
+                raise TransportInterrupted(Message("grpc_error", error="UNAVAILABLE"))
             self.assertEqual(run.series.completed, 3)
             self.assertEqual(run.series.attempt.skills, {"Test"})
             self.assertEqual(run.budget.deadline, 1e12)
@@ -144,7 +145,7 @@ class RecoveryTest(unittest.TestCase):
     def test_fishing_requires_manual_recovery(self):
         self.run_bot.series.mode = "fishing"
         with self.assertRaises(RuntimeError):
-            self.automation.recover(self.run_bot, RuntimeError(Message("stream_lost")))
+            self.automation.recover(self.run_bot, TransportInterrupted(Message("stream_lost")))
         self.device.ensure.assert_not_called()
         self.run_bot.phone.tap.assert_not_called()
 
@@ -213,7 +214,7 @@ class RecoveryTest(unittest.TestCase):
 
     def test_cancel_during_recovery_never_reopens_a_stream(self):
         self.automation.cancelled = lambda: self.device.ensure.called
-        self.automation.recover(self.run_bot, RuntimeError(Message("stream_lost")))
+        self.automation.recover(self.run_bot, TransportInterrupted(Message("stream_lost")))
         self.run_bot.phone.frame.assert_not_called()
         self.report.assert_called_once_with("recovering", 1)
 
@@ -228,7 +229,7 @@ class RecoveryTest(unittest.TestCase):
             patch("rogue_bot.application.autonomy.time.sleep"),
             self.assertRaises(RuntimeError) as error,
         ):
-            run.recover(run, RuntimeError(Message("foreground")))
+            run.recover(run, TransportInterrupted(Message("foreground")))
         self.assertEqual(error.exception.args[0].key, "resume_run")
         run.phone.tap.assert_called_once_with(
             (159, 623), False, cancelled=run.executor.cancelled
@@ -247,7 +248,7 @@ class RecoveryTest(unittest.TestCase):
             patch("rogue_bot.application.autonomy.time.sleep"),
             patch("rogue_bot.application.autonomy.local", return_value={"screen": "roll"}),
         ):
-            run.recover(run, RuntimeError(Message("foreground")))
+            run.recover(run, TransportInterrupted(Message("foreground")))
         run.phone.tap.assert_not_called()
         self.assertFalse(journal.input_pending(run.db))
 
@@ -264,7 +265,7 @@ class RecoveryTest(unittest.TestCase):
             ),
             self.assertRaises(RuntimeError) as error,
         ):
-            run.recover(run, RuntimeError(Message("foreground")))
+            run.recover(run, TransportInterrupted(Message("foreground")))
         self.assertEqual(error.exception.args[0].key, "input_unknown")
         self.assertTrue(journal.input_pending(run.db))
         run.phone.tap.assert_called_once()
@@ -274,7 +275,7 @@ class RecoveryTest(unittest.TestCase):
         run = self.run_bot
         run.series.phase = "playing"
         with self.assertRaises(RuntimeError) as error:
-            run.recover(run, RuntimeError(Message("foreground")))
+            run.recover(run, TransportInterrupted(Message("foreground")))
         self.assertEqual(error.exception.args[0].key, "resume_run")
         run.phone.tap.assert_not_called()
 
@@ -304,6 +305,12 @@ class RecoveryTest(unittest.TestCase):
             self.automation.wait_screen(self.run_bot.phone, 82, playing=True)
         self.assertEqual(error.exception.args[0].key, "resume_run")
 
+    def test_localized_error_does_not_authorize_recovery(self):
+        for diagnostic in (Message("grpc_error", error="UNAVAILABLE"), Message("foreground")):
+            with self.subTest(diagnostic=diagnostic), self.assertRaises(RuntimeError):
+                self.automation.recover(self.run_bot, RuntimeError(diagnostic))
+        self.device.ensure.assert_not_called()
+
     def test_bounded_and_only_for_transport_errors(self):
         run = self.run_bot
         for reason in [
@@ -315,7 +322,7 @@ class RecoveryTest(unittest.TestCase):
                 run.recover(run, RuntimeError(reason))
         self.device.ensure.assert_not_called()
         with (
-            patch.object(run, "step", side_effect=RuntimeError(Message("no_frame"))),
+            patch.object(run, "step", side_effect=TransportInterrupted(Message("no_frame"))),
             self.assertRaises(RuntimeError),
         ):
             run.play()
@@ -346,7 +353,7 @@ class RecoveryTest(unittest.TestCase):
         with self.assertRaises(SessionConflict):
             c.device_command("stop")
         c.status = "idle"
-        c.view = Mock()
+        c.attach(Mock(manual=False))
         with self.assertRaises(SessionConflict):
             c.device_command("restart")
 

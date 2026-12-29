@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from functools import cache
 
-from rogue_bot.domain.layout import STANDARD
+from rogue_bot.domain.layout import STANDARD, Layout
 
 Cell = tuple[int, int]
 SHAPES = {
@@ -22,6 +22,24 @@ GRID = tuple((x, y) for y in range(7) for x in range(7))
 class Board:
     revealed: dict[Cell, str]
     edges: dict[Cell, frozenset[Cell]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class MineReading:
+    board: Board
+    picks: int
+    footer: str
+    layout: Layout
+
+    def plan(self, choose):
+        view = self.layout.mark({"screen": "miner", "picks": self.picks})
+        if self.picks == 0 and self.footer == "leave":
+            return {**view, "leave": True}
+        # A revisit grants nine more picks. During a reveal the totals disagree.
+        if "tap tiles" not in self.footer or (self.picks + len(self.board.revealed)) % 9:
+            return view
+        cell = choose(self.board, self.picks)
+        return {**view, "cell": list(cell)} if cell else view
 
 
 @cache

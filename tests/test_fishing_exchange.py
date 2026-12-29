@@ -1,7 +1,6 @@
 """Synthetic scales and a simulated phone. No game images or device required."""
 
 import unittest
-from dataclasses import asdict
 from unittest.mock import Mock, patch
 
 from rogue_bot.adapters.vision import fishing, verification
@@ -11,6 +10,47 @@ from rogue_bot.domain.series import Series
 
 
 class FishingExchangeTest(unittest.TestCase):
+    def test_unreadable_exchange_blocks_the_lake_behind_it(self):
+        import numpy as np
+
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        labels = {
+            (2, 45, 113, 70): "Fishing Event",
+            (145, 50, 175, 69): "2",
+            (113, 601, 139, 624): "x1",
+            (148, 572, 170, 595): "1",
+        }
+        series = Series(None, mode="fishing")
+        with (
+            patch.object(
+                fishing, "read", side_effect=lambda image, rect, *args: labels.get(rect, "")
+            ),
+            patch.object(fishing, "button_color", return_value="yellow"),
+        ):
+            lake = fishing.detect(frame, "initial")
+            action, point = plan(lake, series, set(), None)
+            self.assertEqual(action, "aim")
+            self.assertFalse(verification.stale(frame, lake, point, series, None))
+            labels[85, 181, 232, 209] = "Exchange Shop"
+            self.assertIsNone(fishing.detect(frame, "initial"))
+            self.assertTrue(verification.stale(frame, lake, point, series, None))
+
+    def test_restore_each_stage_of_an_exchange(self):
+        shop = dict(screen="exchange_shop", stock=3, used=18, offer=True)
+        dialog = dict(screen="exchange_bait", stock=3, quantity=1)
+        exchange = Exchange(expected_bait=0)
+        for view, expected in (
+            (shop, "select_bait"),
+            (dialog, "select_max"),
+            (dict(dialog, quantity=2), "exchange_max"),
+            (dict(screen="bait_reward", quantity=2), "claim_bait"),
+            (dict(shop, stock=1, used=20), "leave_exchange"),
+        ):
+            exchange = Exchange.from_record(exchange.record())
+            self.assertEqual(exchange.plan(view)[0], expected)
+            exchange.apply(view, expected)
+        self.assertEqual(exchange.expected_bait, 2)
+
     def test_auto_exchange_only_accepts_verified_one_for_one(self):
 
         exchange = Exchange()
@@ -96,7 +136,7 @@ class FishingExchangeTest(unittest.TestCase):
             (dict(hub, bait=1), "open_lake"),
             (dict(lake, bait=1, cost=1), "aim"),
         ]:
-            result = plan(dict(view, exchange=asdict(exchange)), series, set(), None)
+            result = plan(dict(view, exchange=exchange.record()), series, set(), None)
             self.assertEqual(result[0], action)
             exchange.apply(view, action)
         self.assertEqual(exchange.remaining, 0)
@@ -106,7 +146,7 @@ class FishingExchangeTest(unittest.TestCase):
         exchange = Exchange()
 
         def step(action, screen, **values):
-            view = dict(screen=screen, exchange=asdict(exchange), **values)
+            view = dict(screen=screen, exchange=exchange.record(), **values)
             self.assertEqual(plan(view, series, set(), None)[0], action)
             exchange.apply(view, action)
             series.apply(action)
@@ -154,11 +194,11 @@ class FishingExchangeTest(unittest.TestCase):
         series = Series(1, mode="fishing", phase="returning")
         empty = dict(screen="lake", bait=0)
         self.assertEqual(
-            plan(dict(empty, exchange=asdict(exchange)), series, set(), None)[0], None
+            plan(dict(empty, exchange=exchange.record()), series, set(), None)[0], None
         )
         exchange.apply({}, "aim")
         self.assertEqual(
-            plan(dict(empty, exchange=asdict(exchange)), series, set(), None)[0], "leave_lake"
+            plan(dict(empty, exchange=exchange.record()), series, set(), None)[0], "leave_lake"
         )
 
     def test_exchange_displays_stock_before_unit_price(self):
@@ -175,7 +215,9 @@ class FishingExchangeTest(unittest.TestCase):
                 )
 
     def test_max_must_match_counter_and_reward(self):
-        exchange = Exchange(remaining=0, used=18, stock=4, confirming=True, expected_bait=0)
+        exchange = Exchange.from_record(
+            dict(remaining=0, used=18, stock=4, confirming=True, expected_bait=0)
+        )
         dialog = dict(screen="exchange_bait", stock=4, quantity=1)
         exchange.apply(dialog, "select_max")
         for count in (1, 3, 4):

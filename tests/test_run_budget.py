@@ -90,10 +90,7 @@ class RunBudgetTest(unittest.TestCase):
         def step():
             now, number = next(observations)
             clock.now = now
-            with patch(
-                "rogue_bot.application.run_budget.combat_position", return_value=(number, None)
-            ):
-                run.budget.observe_combat(None, run.clock())
+            run.budget.observe_combat((number, None), run.clock())
             if number == 3:
                 pause.touch()
                 clock.now = 180
@@ -120,10 +117,7 @@ class RunBudgetTest(unittest.TestCase):
             (9, 9, 32),
         ]:
             run.clock.advance(4)
-            with patch(
-                "rogue_bot.application.run_budget.combat_position", return_value=(number, None)
-            ):
-                run.budget.observe_combat(None, run.clock())
+            run.budget.observe_combat((number, None), run.clock())
             self.assertEqual(run.budget.combat_position, (expected, None))
             self.assertEqual(run.budget.last_progress, progress)
         run.phone.tap.assert_not_called()
@@ -195,7 +189,20 @@ class RunBudgetTest(unittest.TestCase):
 
     def test_combat_progress_requires_automatic_play(self):
         run = self.make_run()
+        run.record = Mock()
         with patch("rogue_bot.adapters.vision.combat.automatic_play", return_value=False):
-            run.budget.observe_combat(None, run.clock())
+            run.process_observation(None, {"screen": "wait"})
         self.assertIsNone(run.budget.combat_position)
         run.phone.tap.assert_not_called()
+
+    def test_combat_ocr_is_skipped_when_not_due(self):
+        run = self.make_run()
+        run.record = Mock()
+        run.clock = Clock()
+        with patch(
+            "rogue_bot.application.session.combat_position", return_value=(1, 1)
+        ) as read:
+            for now in (0, 0.1, 2.9, 3):
+                run.clock.now = now
+                run.process_observation(None, {"screen": "wait"})
+        self.assertEqual(read.call_count, 2)

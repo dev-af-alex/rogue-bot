@@ -7,9 +7,11 @@ import sys
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import override
 
 from rogue_bot.adapters.device import capture, play_store
 from rogue_bot.adapters.device.phone import GAME
+from rogue_bot.application.device_errors import TransportInterrupted
 from rogue_bot.bootstrap.config import defaults, install_dir
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
@@ -170,7 +172,7 @@ class BaseAVD(ABC):
                 time.sleep(0.5)
                 continue
             if state == "other" and not explicit:
-                raise RuntimeError(Message("foreground"))
+                raise TransportInterrupted(Message("foreground"))
             if state in ("home", "other"):
                 if launches >= 2:
                     break
@@ -208,17 +210,21 @@ class BaseAVD(ABC):
 
 
 class ManagedAVD(BaseAVD):
+    @override
     def disconnected(self, listed):
         if unit_pid():
             return "booting"
         return "unavailable" if listed else "off"
 
+    @override
     def owned(self):
         return owns_process(unit_pid())
 
+    @override
     def stopped(self):
         return not unit_pid()
 
+    @override
     def boot(self, cancelled):
         # A collected transient unit can retain its name after MainPID becomes 0.
         deadline = time.monotonic() + 20
