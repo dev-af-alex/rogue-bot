@@ -1,14 +1,16 @@
 """Reproducible inputs for the portable build. Only run on the build host."""
 
+import hashlib
 import json
 import shutil
 import sys
 import tarfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from rogue_bot.adapters.device import scrcpy
-from rogue_bot.bootstrap.portable import VERSION, digest, download
+from rogue_bot.adapters.installer import digest, download
+from rogue_bot.bootstrap.portable import VERSION
 
 BUILD = Path("build")
 BUNDLE = BUILD / "portable"
@@ -65,23 +67,50 @@ def prepare():
     with TemporaryDirectory(dir=BUILD) as folder:
         root = Path(folder)
         with tarfile.open(cache / "codex.tar.gz") as package:
+            expected = {
+                (PurePosixPath("codex") / member.name).as_posix()
+                for member in package.getmembers()
+                if member.isfile()
+            }
+            if "codex/bin/codex.exe" not in expected:
+                raise RuntimeError("Missing portable Codex executable")
             package.extractall(root / "codex", filter="data")
         (root / "ocr/tessdata").mkdir(parents=True)
         ocr = BUILD / "ocr"
         if not any(ocr.glob("*tesseract*.dll")):
             raise RuntimeError("Run build-ocr.ps1 to build the Tesseract DLL")
         for binary in [ocr / "tesseract.exe", *ocr.glob("*.dll")]:
+            expected.add(f"ocr/{binary.name}")
             shutil.copyfile(binary, root / "ocr" / binary.name)
+        expected.update(("ocr/tessdata/eng.traineddata", scrcpy.NAME))
         shutil.copyfile(cache / "eng.traineddata", root / "ocr/tessdata/eng.traineddata")
         shutil.copyfile(cache / scrcpy.NAME, root / scrcpy.NAME)
         manifest = {}
         with ZipFile(BUNDLE / "tools.zip", "w", ZIP_DEFLATED, compresslevel=5) as archive:
             for path in sorted(root.rglob("*")):
                 if path.is_file():
-                    name = path.relative_to(root).as_posix()
+                    relative = path.relative_to(root)
+                    check_public_file(path, relative)
+                    name = relative.as_posix()
                     manifest[name] = digest(path)
                     archive.write(path, name)
         (BUNDLE / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        verify_tools(BUNDLE, expected)
+
+
+def verify_tools(bundle, expected):
+    manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+    if set(manifest) != expected:
+        raise RuntimeError("Portable tool manifest differs from the build inputs")
+    with ZipFile(bundle / "tools.zip") as archive:
+        names = archive.namelist()
+        if set(names) != expected or len(names) != len(expected):
+            raise RuntimeError("Unexpected, missing or duplicate tool in tools.zip")
+        for name in names:
+            with archive.open(name) as stream:
+                checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+            if checksum != manifest[name]:
+                raise RuntimeError(f"Portable tool checksum mismatch: {name}")
 
 
 def check_public_file(path, name):
@@ -89,12 +118,16 @@ def check_public_file(path, name):
         if digest(path) not in GRPC_ROOTS_SHA256:
             raise RuntimeError(f"Unexpected gRPC CA bundle: {name}")
         return
-    if path.name.lower() in {
-        "adbkey",
-        "auth.json",
-        ".env",
-        "credentials.json",
-    } or path.suffix.lower() in {".db", ".log", ".pem", ".key", ".sqlite"}:
+    filename = name.name.casefold()
+    directories = {part.casefold() for part in name.parts[:-1]}
+    if (
+        directories & {"series", "runs", ".codex", ".aws", ".ssh", ".agents"}
+        or filename in {"auth.json", ".env", "recording.json", "config.toml"}
+        or filename.startswith(("adbkey", ".env.", "credentials"))
+        or name.suffix.casefold().startswith((".db-", ".sqlite"))
+        or name.suffix.casefold()
+        in {".db", ".log", ".pem", ".key", ".p12", ".pfx", ".png", ".jpg", ".jpeg"}
+    ):
         raise RuntimeError(f"Unexpected private file: {name}")
 
 
@@ -116,6 +149,11 @@ def release():
     shutil.copyfile("StartEmulator.cmd", DIST / "StartEmulator.cmd")
     if not (licenses / "ocr/tesseract.txt").is_file():
         raise RuntimeError("Missing Tesseract license")
+    # PyInstaller copies data into _internal. Release only the verified input pair.
+    packaged = DIST / "_internal/rogue_bot/bootstrap/portable"
+    for filename in ("manifest.json", "tools.zip"):
+        if digest(packaged / filename) != digest(BUNDLE / filename):
+            raise RuntimeError(f"Modified portable resource: {filename}")
     target = DIST.parent / f"RogueBot-v{VERSION}-windows-x64.zip"
     with ZipFile(target, "w", ZIP_DEFLATED) as archive:
         for path in sorted(DIST.rglob("*")):

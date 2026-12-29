@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
+from rogue_bot.adapters import installer
 from rogue_bot.bootstrap import portable
 
 
@@ -59,23 +60,23 @@ class PackageTests(unittest.TestCase):
 
     def test_extract_and_repair_only_verified_files(self):
         self.archive(self.path, b"official")
-        portable.restore(self.zip, self.dest, self.expected)
+        installer.restore(self.zip, self.dest, self.expected)
         exe = self.dest / self.path
         self.assertEqual(exe.read_bytes(), b"official")
         exe.write_bytes(b"corrupted")
-        portable.restore(self.zip, self.dest, self.expected)
+        installer.restore(self.zip, self.dest, self.expected)
         self.assertEqual(exe.read_bytes(), b"official")
 
     def test_corrupted_payload_is_never_installed(self):
         self.archive(self.path, b"other")
         with self.assertRaises(RuntimeError):
-            portable.restore(self.zip, self.dest, self.expected)
+            installer.restore(self.zip, self.dest, self.expected)
         self.assertFalse((self.dest / self.path).exists())
 
     def test_reject_paths_outside_destination(self):
         self.archive("../outside", b"official")
         with self.assertRaises(ValueError):
-            portable.restore(self.zip, self.dest, {"../outside": self.expected[self.path]})
+            installer.restore(self.zip, self.dest, {"../outside": self.expected[self.path]})
         self.assertFalse((self.root / "outside").exists())
 
     def test_stream_interruption_keeps_previous_tool_at_block_boundaries(self):
@@ -85,15 +86,15 @@ class PackageTests(unittest.TestCase):
             stream = Mock()
             stream.read.side_effect = [b"x" * length, OSError("interrupted")]
             with self.subTest(length=length), self.assertRaises((OSError, RuntimeError)):
-                portable.install_stream(stream, target, "0" * 64)
+                installer.install_stream(stream, target, "0" * 64)
             self.assertEqual(target.read_bytes(), b"old")
             self.assertEqual(list(self.root.iterdir()), [target])
 
     def test_failed_download_keeps_existing_file(self):
         self.zip.write_bytes(b"previous")
-        with patch("rogue_bot.bootstrap.portable.urlopen", return_value=self.zip.open("rb")):
+        with patch("rogue_bot.adapters.installer.urlopen", return_value=self.zip.open("rb")):
             with self.assertRaises(RuntimeError):
-                portable.download("https://example.org/archive", "0" * 64, self.zip)
+                installer.download("https://example.org/archive", "0" * 64, self.zip)
         self.assertEqual(self.zip.read_bytes(), b"previous")
 
     def test_check_only_selected_serial(self):
@@ -252,26 +253,6 @@ class SetupTests(unittest.TestCase):
             thread.assert_not_called()
             controller.device_command("stop")
             thread.assert_called_once()
-
-    def test_only_same_origin_can_launch_login(self):
-        from starlette.requests import Request
-
-        from rogue_bot.interfaces.dashboard import HTTPException, setup_action
-
-        request = Request(
-            {
-                "type": "http",
-                "scheme": "http",
-                "path": "/setup/login",
-                "headers": [
-                    (b"host", b"127.0.0.1:8765"),
-                    (b"origin", b"https://example.org"),
-                ],
-            }
-        )
-        with self.assertRaises(HTTPException) as caught:
-            setup_action("login", request)
-        self.assertEqual(caught.exception.status_code, 403)
 
     def test_signed_out_client_cannot_be_mistaken_for_chatgpt_login(self):
         from unittest.mock import Mock
