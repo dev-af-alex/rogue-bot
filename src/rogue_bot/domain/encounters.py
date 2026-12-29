@@ -7,6 +7,13 @@ from rogue_bot.domain.miner import Board, Cell, treasure_complete
 from rogue_bot.domain.observations import MinerObservation, SkillObservation
 from rogue_bot.domain.strategy import vendor_side
 
+RETRY_SECONDS = {
+    "moving": 4.0,
+    # Automatic bandit rolls can keep the dialog visible for seven seconds.
+    "bandit dice": 8.0,
+    "dealing": 1.5,
+}
+
 
 def settled_offer(view, previous):
     cards = view.get("cards")
@@ -93,7 +100,7 @@ class EncounterContext:
         if self.retry_reason != reason:
             self.retry_reason = reason
             self.retry_since = now
-        grace = {"moving": 4.0, "bandit dice": 2.5, "dealing": 1.5}.get(reason, 0.75)
+        grace = RETRY_SECONDS.get(reason, 0.75)
         if not self.selection.partial_cards and now - self.retry_since >= grace:
             return None
         return {"screen": "wait", "reason": reason}

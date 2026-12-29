@@ -13,6 +13,12 @@ from rogue_bot.bootstrap.portable import VERSION, digest, download
 BUILD = Path("build")
 BUNDLE = BUILD / "portable"
 DIST = Path("dist/RogueBot")
+GRPC_ROOTS_PATH = "_internal/grpc/_cython/_credentials/roots.pem"
+# grpcio 1.86.1 ships the same public CA bundle with two line endings.
+GRPC_ROOTS_SHA256 = {
+    "9bd023da20f08bb2e5def606265e487cd08542837ea29938f1e13c07b6a6b1f4",  # LF
+    "d05a298108cd749e707d1f85968909dafd35e3fbf32fd44fcfffabc3e1db6944",  # CRLF
+}
 CODEX = "rust-v0.179.0"
 CODEX_SOURCE = f"https://raw.githubusercontent.com/openai/codex/{CODEX}"
 MODEL_SOURCE = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0"
@@ -79,11 +85,9 @@ def prepare():
 
 
 def check_public_file(path, name):
-    # PyInstaller includes grpcio's public CA bundle. Pin both its path and bytes.
-    if (
-        name.as_posix() == "_internal/grpc/_cython/_credentials/roots.pem"
-        and digest(path) == "d05a298108cd749e707d1f85968909dafd35e3fbf32fd44fcfffabc3e1db6944"
-    ):
+    if name.as_posix() == GRPC_ROOTS_PATH:
+        if digest(path) not in GRPC_ROOTS_SHA256:
+            raise RuntimeError(f"Unexpected gRPC CA bundle: {name}")
         return
     if path.name.lower() in {
         "adbkey",

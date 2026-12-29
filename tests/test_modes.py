@@ -545,6 +545,48 @@ class ShopMapTest(unittest.TestCase):
 
 
 class EventNoticeTest(unittest.TestCase):
+    def test_delayed_promotion_interrupts_the_wait_before_the_next_start(self):
+        run = make_session(self)
+        run.series = Series(10, phase="returning", completed=2)
+        run.record = Mock()
+        run.verify_and_execute = Mock()
+        run.clock = Mock()
+        home = dict(screen="home", mode="adventure", chapter="2-100. Atlantis XXV")
+        notice = dict(screen="notice", footer_y=637)
+
+        def observe(seconds, view):
+            run.clock.return_value = seconds
+            run.process_observation(None, view)
+
+        observe(0, home)
+        observe(2.1, home)
+        run.verify_and_execute.assert_not_called()
+        observe(3, notice)
+        run.verify_and_execute.assert_called_once_with(notice, "close_notice", (159, 637))
+        run.verify_and_execute.reset_mock()
+        observe(4, home)
+        observe(7.9, home)
+        run.verify_and_execute.assert_not_called()
+        observe(8, home)
+        run.verify_and_execute.assert_called_once_with(home, "home", (141, 573))
+
+    def test_notice_during_start_verification_restarts_home_wait(self):
+        run = make_session(self)
+        run.clock = Mock(return_value=0)
+        run.record = Mock()
+        home = dict(screen="home", mode="adventure", chapter="2-100. Atlantis XXV")
+        notice = dict(screen="notice", footer_y=637)
+        with patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=notice):
+            run.process_observation(None, home)
+            run.clock.return_value = 2
+            run.process_observation(None, home)
+            run.record.assert_called_with({"stale": home})
+        run.verify_and_execute = Mock()
+        run.clock.return_value = 2.2
+        run.process_observation(None, home)
+        run.verify_and_execute.assert_not_called()
+        run.phone.tap.assert_not_called()
+
     def test_rating_dialog_requires_title_and_cross_below_the_stars(self):
         import numpy as np
 

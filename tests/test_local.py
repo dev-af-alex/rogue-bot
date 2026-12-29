@@ -353,6 +353,48 @@ class VendorTest(unittest.TestCase):
             self.assertEqual(plan(view, Series(1), set(), None), (None, None))
 
 
+class BanditDiceTest(unittest.TestCase):
+    def setUp(self):
+        self.frame = np.zeros((2772, 1272, 3), np.uint8)
+        self.labels = {(19, 95, 301, 135): "Captured by Bandits!"}
+        self.enterContext(patch.object(vision, "read", self.read_label))
+
+    def read_label(self, frame, box, *args):
+        return self.labels.get(box, "")
+
+    def test_automatic_rolls_get_time_to_finish_but_cannot_block_forever(self):
+        from rogue_bot.domain.encounters import EncounterContext
+
+        event = EncounterContext()
+        rolling = vision.event_screen(self.frame, None)
+        for elapsed in (0, 2.85, 5.7, 7):
+            view = event.recheck(rolling, lambda: elapsed)
+            self.assertEqual(view, {"screen": "wait", "reason": "bandit dice"})
+            self.assertIsNone(decide(view, set()))
+        self.assertIsNone(event.recheck(rolling, lambda: 8))
+
+    def test_one_obscured_letter_still_requires_the_rest_of_the_title(self):
+        for title in ("Capt2red by Bandits!", "Captcred by Bandits!", "Captfred by Bandits!"):
+            with self.subTest(title=title):
+                self.labels[19, 95, 301, 135] = title
+                self.assertEqual(
+                    vision.event_screen(self.frame, None),
+                    {"screen": "retry", "reason": "bandit dice"},
+                )
+        self.labels[19, 95, 301, 135] = "Defeated by Bandits!"
+        self.assertIsNone(vision.event_screen(self.frame, None))
+
+    def test_continue_prompt_takes_priority_over_dice_wait(self):
+        from rogue_bot.domain.encounters import EncounterContext
+
+        event = EncounterContext()
+        rolling = vision.event_screen(self.frame, None)
+        self.assertEqual(event.recheck(rolling, lambda: 0)["screen"], "wait")
+        self.labels[77, 650, 245, 684] = "Tap to Continue"
+        prompt = vision.event_screen(self.frame, None)
+        self.assertEqual(decide(event.recheck(prompt, lambda: 1), set()), "dismiss")
+
+
 class LocalRecognitionTest(unittest.TestCase):
     def test_loading_over_result_does_not_repeat_continue(self):
         frame = np.full((2772, 1272, 3), 18, dtype=np.uint8)

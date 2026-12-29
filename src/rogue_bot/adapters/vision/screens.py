@@ -968,8 +968,8 @@ def event_screen(frame, dice):
         or "tap to continue" in read(frame, (77, 650, 245, 684), 0).lower()
     ):
         return {"screen": "dismiss"}
-    if read(frame, (19, 95, 301, 135)).endswith("Captured by Bandits!"):
-        # The dice roll automatically. Allow a bounded retry before model fallback.
+    # The animation can obscure the "u" in Captured. Only wait for automatic rolls.
+    if re.search(r"Capt.red by Bandits!$", read(frame, (19, 95, 301, 135))):
         return {"screen": "retry", "reason": "bandit dice"}
     # Damage numbers can cover the round counter while a red skill overlaps
     # the die region. Only retry the speed badge after all prompts were checked.

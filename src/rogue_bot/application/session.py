@@ -33,6 +33,9 @@ SECONDS_PER_ATTEMPT = 20 * 60
 MAX_IDLE_SECONDS = 120
 UNKNOWN_SECONDS = 6
 CHALLENGE_STABLE_SECONDS = 3
+HOME_STABLE_SECONDS = 2
+# Promotions can appear three seconds after START becomes visible on return.
+POST_RUN_HOME_STABLE_SECONDS = 4
 
 
 def log_failure(folder, stage, exc):
@@ -59,12 +62,12 @@ class Run:
         join=False,
         release_rare=False,
         recorder=None,
-        clock=time.monotonic,
+        clock=None,
         device_lock=None,
         game=None,
     ):
         Options(mode=mode, level=level, runs=count, join=join, local_only=not allow_codex)
-        self.clock = clock
+        self.clock = time.monotonic if clock is None else clock
         self.pause_wait = None
         self.recover = None
         self.recorder = recorder or Recorder()
@@ -248,14 +251,20 @@ class Run:
         if reason:
             self.record({"screen": "wait", "reason": reason})
             return True
-        if view["screen"] == "home":
-            # Let delayed post-run overlays appear before starting or stopping.
-            if self.game.navigation.home_seen is None:
-                self.game.navigation.home_seen = time.monotonic()
-            if time.monotonic() - self.game.navigation.home_seen < 2:
-                self.record(view)
-                return True
+        if view["screen"] == "home" and self.wait_for_home():
+            self.record(view)
+            return True
         return False
+
+    def wait_for_home(self):
+        nav = self.game.navigation
+        now = self.clock()
+        if nav.home_seen is None:
+            nav.home_seen = now
+        delay = HOME_STABLE_SECONDS
+        if self.series.phase == "returning":
+            delay = POST_RUN_HOME_STABLE_SECONDS
+        return now - nav.home_seen < delay
 
     def verify_and_execute(self, view, action, point):
         start = time.monotonic()
@@ -263,6 +272,7 @@ class Run:
         self.timing.verification = time.monotonic() - start
         if stale:
             self.game.navigation.challenge_seen = None
+            self.game.navigation.home_seen = None
             if action == "cast":
                 self.record({"screen": "wait", "reason": "aim"})
                 return

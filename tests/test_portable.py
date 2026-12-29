@@ -3,6 +3,7 @@ import os
 import runpy
 import tempfile
 import unittest
+from importlib.metadata import distribution
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -10,23 +11,39 @@ from zipfile import ZipFile
 from rogue_bot.bootstrap import portable
 
 
-class PackageTests(unittest.TestCase):
-    def test_only_exact_grpc_public_bundle_is_allowed_in_release(self):
-        from importlib.metadata import distribution
-
+class GrpcRootsTests(unittest.TestCase):
+    def setUp(self):
         script = Path(__file__).resolve().parents[1] / "packaging/package_windows.py"
-        check = runpy.run_path(str(script))["check_public_file"]
-        ca = Path("grpc/_cython/_credentials/roots.pem")
-        original = distribution("grpcio").locate_file(ca)
-        name = "_internal" / ca
-        check(original, name)
-        with self.assertRaises(RuntimeError):
-            check(original, ca)
-        fake = self.root / "roots.pem"
-        fake.write_bytes(b"not the public bundle")
-        with self.assertRaises(RuntimeError):
-            check(fake, name)
+        self.check_public_file = runpy.run_path(str(script))["check_public_file"]
+        relative = Path("grpc/_cython/_credentials/roots.pem")
+        self.original = distribution("grpcio").locate_file(relative)
+        self.lf_bundle = self.original.read_bytes().replace(b"\r\n", b"\n")
+        self.archive_path = "_internal" / relative
+        self.bundle = Path(self.enterContext(tempfile.TemporaryDirectory())) / "roots.pem"
 
+    def test_accepts_installed_bundle_only_at_the_pyinstaller_path(self):
+        self.check_public_file(self.original, self.archive_path)
+        with self.assertRaises(RuntimeError):
+            self.check_public_file(self.original, Path("roots.pem"))
+
+    def test_accepts_both_lf_and_crlf_bundles(self):
+        for ending in (b"\n", b"\r\n"):
+            with self.subTest(ending=ending):
+                self.bundle.write_bytes(self.lf_bundle.replace(b"\n", ending))
+                self.check_public_file(self.bundle, self.archive_path)
+
+    def test_rejects_modified_content(self):
+        self.bundle.write_bytes(self.lf_bundle + b"extra")
+        with self.assertRaises(RuntimeError):
+            self.check_public_file(self.bundle, self.archive_path)
+
+    def test_rejects_mixed_line_endings(self):
+        self.bundle.write_bytes(self.lf_bundle.replace(b"\n", b"\r\n", 1))
+        with self.assertRaises(RuntimeError):
+            self.check_public_file(self.bundle, self.archive_path)
+
+
+class PackageTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
