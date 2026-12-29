@@ -18,7 +18,7 @@ See the [README](README.md) for behavior, the [architecture guide](docs/architec
 | Managed AVD game updates | `adapters/device/play_store.py`, `adapters/vision/entry.py`, `application/autonomy.py` | `test_game_update.py`, `test_autonomy.py`, [browser smoke test](tools/browser_smoke.py) |
 | Codex fallback | `adapters/codex.py`, `application/recognition.py`, `interfaces/benchmark.py` | `test_codex_bridge.py` |
 | Logs, frames, analytics | `adapters/storage/`, `application/session_journal.py`, `application/replay.py`, `application/analytics.py`, `interfaces/report.py` | `test_recording.py`, `test_run_analytics.py`, `test_contracts.py` |
-| Dashboard, API, CLI | `interfaces/` (SSE in `interfaces/events.py` and `interfaces/static/events.js`), `application/controller.py`, `application/manual.py`, [locales](src/rogue_bot/locales) | `test_dashboard.py`, `test_manual.py`, `test_http.py`, `test_locales.py`, [browser smoke test](tools/browser_smoke.py) |
+| Dashboard, API, CLI | `interfaces/` (SSE in `interfaces/events.py` and `interfaces/static/events.js`, analytics worker in `interfaces/analytics.py`), `application/controller.py`, `application/manual.py`, [locales](src/rogue_bot/locales) | `test_dashboard.py`, `test_manual.py`, `test_http.py`, `test_locales.py`, [browser smoke test](tools/browser_smoke.py) |
 | Config, setup | `bootstrap/`, `bootstrap/messages.py`, [WINDOWS.md](WINDOWS.md) | `test_portable.py`, `test_portability.py`, `test_contracts.py` |
 | Build, release | [pyproject.toml](pyproject.toml), [packaging/](packaging), [.github/workflows/](.github/workflows) | [Release checks](docs/development.md#release-checks) |
 

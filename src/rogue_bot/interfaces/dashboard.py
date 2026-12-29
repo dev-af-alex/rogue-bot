@@ -20,6 +20,7 @@ from rogue_bot.bootstrap.config import Options, Retention, defaults, series_root
 from rogue_bot.bootstrap.messages import CATALOGS, Message, panel_error
 from rogue_bot.domain.modes import MODES
 from rogue_bot.interfaces import live
+from rogue_bot.interfaces.analytics import AnalyticsWorker
 from rogue_bot.interfaces.events import StateFeed
 
 router = APIRouter()
@@ -50,7 +51,7 @@ def modes():
 
 @router.get("/analytics")
 def analytics(request: Request, run: str = ""):
-    return request.app.state.analytics.summarize(request.app.state.control.root, run)
+    return request.app.state.analytics.response(request.app.state.control.root, run)
 
 
 @router.get("/state")
@@ -233,13 +234,13 @@ def create_app(controller=None):
             control.stop()
             if control.thread:
                 control.thread.join(timeout=5)
+            app.state.analytics.close()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    from rogue_bot.application.analytics import AnalyticsCache
 
     app.state.control = control
     app.state.feed = StateFeed(lambda cache: panel_state(control, cache))
-    app.state.analytics = AnalyticsCache()
+    app.state.analytics = AnalyticsWorker()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.exception_handler(SessionConflict)

@@ -21,6 +21,8 @@ from rogue_bot.bootstrap.portable import adb_executable
 
 log = logging.getLogger(__name__)
 WIDTH, HEIGHT = 1272, 2772
+MAX_OVERWRITES = 6
+OVERWRITE_WINDOW = 0.25
 RPC = "/android.emulation.control.EmulatorController/streamScreenshot"
 
 
@@ -145,7 +147,7 @@ def receive(channel, token, frames, shared):
     with shared_buffer() if shared else inline as (request, buffer):
         call = stream(request, metadata=(("authorization", "Bearer " + token),))
         last_seq = None
-        overwritten = False
+        overwrites = 0
         try:
             for message in call:
                 # The emulator timestamps frames before copying, in Unix microseconds.
@@ -162,15 +164,19 @@ def receive(channel, token, frames, shared):
                     image = decode(message, buffer)
                 except FrameOverwritten:
                     frames.record_overwrite()
-                    if overwritten:
-                        raise
-                    # Invalidate outstanding decisions. Only a new message can
-                    # supply the sequence and timestamp of the next valid image.
+                    # A brief scheduling delay can corrupt adjacent reads. Invalidate
+                    # the old decision immediately and wait for a new message.
                     frames.reset()
-                    overwritten = True
-                    log.warning("Discarded overwritten emulator frame; waiting for a fresh one")
+                    if not overwrites:
+                        deadline = time.monotonic() + OVERWRITE_WINDOW
+                        log.warning(
+                            "Discarded overwritten emulator frame; waiting for a fresh one"
+                        )
+                    overwrites += 1
+                    if overwrites >= MAX_OVERWRITES or time.monotonic() >= deadline:
+                        raise
                     continue
-                overwritten = False
+                overwrites = 0
                 frames.publish(image, timestamp)
         finally:
             call.cancel()

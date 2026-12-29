@@ -148,10 +148,37 @@ class EmulatorTest(unittest.TestCase):
             with self.assertRaises(capture.StaleFrame):
                 frames.guard(old)
 
+    def test_short_overwrite_burst_resumes_only_on_a_new_intact_frame(self):
+        frames = capture.FrameBuffer("grpc-mmap")
+        frames.publish("old", 19.85)
+        old = frames.latest
+        pixel = bytes([10, 20, 30, 255])
+        with self.assertRaisesRegex(RuntimeError, "Video stream lost"):
+            self.receive_shared(frames, [b"first", b"second"] * 2 + [pixel, pixel])
+        self.assertEqual(frames.overwrites, 2)
+        self.assertEqual(frames.sequence, 2)
+        self.assertEqual(frames.latest.transport, "grpc-mmap")
+        self.assertAlmostEqual(frames.latest.timestamp, 19.900002)
+        with patch("time.monotonic", return_value=20):
+            frames.guard(frames.latest)
+            with self.assertRaises(capture.StaleFrame):
+                frames.guard(old)
+
     def test_consecutive_overwrites_require_rgb_fallback(self):
         frames = capture.FrameBuffer()
         with self.assertRaises(emulator.SharedMemoryError):
-            self.receive_shared(frames, [b"first", b"second"] * 2)
+            self.receive_shared(frames, [b"first", b"second"] * emulator.MAX_OVERWRITES)
+        self.assertEqual(frames.overwrites, emulator.MAX_OVERWRITES)
+        self.assertIsNone(frames.latest)
+        self.assertEqual(frames.sequence, 0)
+
+    def test_slow_overwrites_exhaust_time_budget_before_frame_limit(self):
+        frames = capture.FrameBuffer()
+        with (
+            patch.object(emulator, "OVERWRITE_WINDOW", 0),
+            self.assertRaises(emulator.FrameOverwritten),
+        ):
+            self.receive_shared(frames, [b"first", b"second"])
         self.assertIsNone(frames.latest)
         self.assertEqual(frames.sequence, 0)
 

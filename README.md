@@ -122,7 +122,7 @@ uv run --locked rogue-panel --port 8766
 
 For the CLI, use the same environment or pass `--capture grpc` with `ANDROID_SERIAL` set. The bot matches the AVD name and ports against the emulator's local discovery file and reads the token there. ADB still checks focus and sends input.
 
-The gRPC stream supplies full-size frames without resizing. The bot first requests RGBA through shared memory. If the buffer changes during a read, the bot discards pending frames and waits for the next frame. Two consecutive overwrites or unavailable shared memory trigger RGB streaming over the same authenticated channel. Use `grpc-rgb` to skip shared memory. A failed authentication or an unexpected resolution stops capture. The dashboard encodes the shared frames as H.264 only while you watch.
+The gRPC stream supplies full-size frames without resizing. The bot first requests RGBA through shared memory. If the buffer changes during a read, the bot discards pending frames and waits for the next frame. It falls back to RGB on the sixth consecutive overwrite or an overwrite at least 250 ms into the same burst. Unavailable shared memory triggers immediate fallback over the same authenticated channel. Use `grpc-rgb` to skip shared memory. A failed authentication or an unexpected resolution stops capture. The dashboard encodes the shared frames as H.264 only while you watch.
 
 #### Manual control in the emulator
 

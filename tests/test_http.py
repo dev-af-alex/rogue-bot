@@ -17,6 +17,7 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         self.controller = Controller(folder / "series")
         self.enterContext(patch("rogue_bot.bootstrap.config.data_dir", return_value=folder))
         self.app = create_app(self.controller)
+        self.addCleanup(self.app.state.analytics.close)
         self.client = await self.enterAsyncContext(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=self.app),
@@ -189,6 +190,25 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
                 feed.next_sample = 0
                 self.assertIn("event: ping", await anext(stream))
                 self.assertEqual(feed.version, 1)
+
+    async def test_analytics_uses_separate_process_and_closes_it_with_the_panel(self):
+        import os
+
+        from rogue_bot.application.analytics import AnalyticsCache
+
+        async with self.app.router.lifespan_context(self.app):
+            with patch.object(
+                AnalyticsCache, "summarize", side_effect=AssertionError("inline")
+            ):
+                first = await self.client.get("/analytics")
+                self.assertEqual(first.status_code, 200)
+                self.assertEqual(first.json()["attempts"], [])
+                worker = self.app.state.analytics.pool
+                self.assertNotEqual(worker.submit(os.getpid).result(timeout=5), os.getpid())
+                second = await self.client.get("/analytics?run=chapter:Adventure")
+                self.assertEqual(second.json(), first.json())
+                self.assertIs(worker, self.app.state.analytics.pool)
+        self.assertIsNone(self.app.state.analytics.pool)
 
     async def test_defaults_and_assets(self):
         for url in (
