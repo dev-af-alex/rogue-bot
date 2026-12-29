@@ -263,6 +263,16 @@ def waiting_banner(text):
     return bool(re.search(r"round\s*\d+|boss in.*rolls|wave \d+/\d+", text, re.I))
 
 
+def combat_position(frame):
+    if not automatic_play(frame):
+        return None
+    banner = read(frame, (76, 73, 242, 93))
+    match = re.fullmatch(r"Round\s+([1-9]|[12]\d|30)/30\s+Wave\s+([1-3])/3", banner, re.I)
+    if match:
+        return int(match[1]), int(match[2])
+    return None
+
+
 def miner_dialog(frame, layout):
     if (
         miner.looks_like_board(frame, layout)

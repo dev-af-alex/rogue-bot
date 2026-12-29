@@ -199,7 +199,7 @@ uv run --locked rogue-bot --mode adventure
 
 Wins and losses both count toward the limit. The bot selects the free Continue option, dismisses recognized dialogs and returns to the menu. Each start resets the skill set.
 
-Starting or resuming sets a total time budget of 20 minutes per requested attempt. The bot stops after 120 seconds without an action or 6 consecutive seconds without a confident decision. Manual pauses suspend the budget. To resume, reuse the mode, chapter, total limit and directory. Use a new directory for a new series. A `done` entry prevents resuming.
+Starting or resuming sets a total time budget of 20 minutes per requested attempt. The bot stops after 120 seconds without an action or visible progress to a later combat round or wave. It also stops after 6 consecutive seconds without a confident decision. Manual pauses suspend the budget. To resume, reuse the mode, chapter, total limit and directory. Use a new directory for a new series. A `done` entry prevents resuming.
 
 For reports and decision checks, set `RUN` to the full path of the series directory containing `run.db`.
 

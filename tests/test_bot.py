@@ -432,6 +432,58 @@ class RunBudgetTest(unittest.TestCase):
             run.play()
         self.assertEqual(run.step.call_count, 2)
 
+    def play_auto_combat(self, run, banners):
+        from unittest.mock import Mock, patch
+
+        run.record = Mock()
+        run.clock = Mock(return_value=0)
+        observations = iter(zip((108, 116, 120, 121), banners, strict=True))
+
+        def step():
+            now, banner = next(observations)
+            run.clock.return_value = now
+            with patch("rogue_bot.adapters.vision.screens.read", return_value=banner):
+                run.process_observation(None, {"screen": "wait"})
+            if now == 121:
+                (run.folder / "stop").touch()
+
+        run.step = step
+        with patch("rogue_bot.adapters.vision.screens.automatic_play", return_value=True):
+            run.play()
+
+    def test_auto_combat_progress_extends_idle_time_without_an_input(self):
+        run = self.make_run()
+        run.series.mode = "adventure"
+        self.play_auto_combat(run, ["Round 7/30 Wave 2/3"] + ["Round 8/30 Wave 3/3"] * 3)
+        self.assertEqual(run.record.call_count, 4)
+        self.assertEqual(run.last_action, 0)
+        self.assertEqual(run.last_progress, 116)
+        run.phone.tap.assert_not_called()
+
+    def test_stalled_combat_ignores_flicker_and_invalid_counters(self):
+        current = "Round 8/30 Wave 3/3"
+        for banner in (
+            current,
+            "Round 7/30 Wave 2/3",
+            "Round 38/30 Wave 3/3",
+            "Boss in 4 rolls",
+        ):
+            with self.subTest(banner=banner):
+                run = self.make_run()
+                with self.assertRaisesRegex(RuntimeError, "No actions"):
+                    self.play_auto_combat(run, [current, banner, current, current])
+                self.assertEqual(run.record.call_count, 3)
+                run.phone.tap.assert_not_called()
+
+    def test_combat_progress_requires_automatic_play(self):
+        from unittest.mock import patch
+
+        run = self.make_run()
+        with patch("rogue_bot.adapters.vision.screens.automatic_play", return_value=False):
+            run.observe_combat(None)
+        self.assertIsNone(run.combat_position)
+        run.phone.tap.assert_not_called()
+
 
 class LocalAnimationTest(unittest.TestCase):
     def test_intro_over_bright_board_waits_locally(self):

@@ -8,7 +8,7 @@ from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import ocr
 from rogue_bot.adapters.vision.entry import entry_screen
-from rogue_bot.adapters.vision.screens import claim_visible
+from rogue_bot.adapters.vision.screens import claim_visible, combat_position
 from rogue_bot.adapters.vision.verification import preview
 from rogue_bot.application.actions import (
     ActionExecutor,
@@ -31,6 +31,7 @@ from rogue_bot.domain.series import FINISH, create_activity
 
 SECONDS_PER_ATTEMPT = 20 * 60
 MAX_IDLE_SECONDS = 120
+COMBAT_SAMPLE_SECONDS = 3
 UNKNOWN_SECONDS = 6
 CHALLENGE_STABLE_SECONDS = 3
 HOME_STABLE_SECONDS = 2
@@ -83,6 +84,9 @@ class Run:
         self.series = create_activity(count, mode=mode, level=level, release_rare=release_rare)
         self.snap = self.path = None
         self.last_action = 0
+        self.last_progress = 0
+        self.combat_position = None
+        self.next_combat_sample = 0
         with ExitStack() as stack:
             if device_lock is None:
                 stack.enter_context(closing(lock_phone(data_dir() / "phone.lock")))
@@ -130,6 +134,8 @@ class Run:
     def apply(self, view, action, *, observed=False):
         self.recognition.reset()
         self.last_action = self.clock()
+        self.combat_position = None
+        self.next_combat_sample = self.last_action + COMBAT_SAMPLE_SECONDS
         if not observed:
             self.game.observe(view)
         self.game.confirm(view, action)
@@ -190,10 +196,29 @@ class Run:
         view = self.recognize(frame)
         self.process_observation(frame, view)
 
+    def observe_combat(self, frame):
+        if self.series.phase != "playing" or self.series.mode == "fishing":
+            return
+        now = self.clock()
+        if now < self.next_combat_sample:
+            return
+        self.next_combat_sample = now + COMBAT_SAMPLE_SECONDS
+        position = combat_position(frame)
+        if position is None:
+            return
+        # A first reading or a flickering banner cannot keep a stalled battle alive.
+        if self.combat_position is None:
+            self.combat_position = position
+        elif position > self.combat_position:
+            self.combat_position = position
+            self.last_progress = now
+
     def process_observation(self, frame, view):
         screen = view["screen"]
         self.game.observe(view)
         if screen == "wait":
+            if not view.get("reason"):
+                self.observe_combat(frame)
             self.game.navigation.uncertain_since = None
             self.record(view)
             return
@@ -377,6 +402,7 @@ class Run:
                 elapsed = self.clock() - paused
                 self.reset_observation()
                 self.last_action += elapsed
+                self.last_progress += elapsed
                 self.deadline += elapsed
                 self.previous = None
                 self.phone.before_input = None
@@ -384,7 +410,7 @@ class Run:
             now = self.clock()
             if now >= self.deadline:
                 raise RuntimeError(Message("time_limit"))
-            if now - self.last_action >= MAX_IDLE_SECONDS:
+            if now - max(self.last_action, self.last_progress) >= MAX_IDLE_SECONDS:
                 raise RuntimeError(Message("idle", seconds=MAX_IDLE_SECONDS))
             self.waiting = None
             completed = self.series.completed
