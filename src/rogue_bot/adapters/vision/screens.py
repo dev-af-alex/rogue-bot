@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from rogue_bot.adapters.vision import miner
-from rogue_bot.adapters.vision.ocr import crop, read
+from rogue_bot.adapters.vision.ocr import crop, read, white_text
 from rogue_bot.application.miner import choose_tile
 from rogue_bot.application.skills import canonical
 from rogue_bot.domain.events import CARD_EVENTS, card_choice
@@ -77,8 +77,7 @@ def shop(frame, layout=STANDARD, profile=RecognitionProfile()):
             stat = "HP" if short == "Max HP" else short
     refresh = read(frame, (167, 654, 236, 678))
     # Insufficient funds turn the price red. Require white digits or FREE.
-    price = read(frame, (190, 653, 225, 676))
-    can_refresh = "FREE" in refresh or price.isdecimal()
+    can_refresh = "FREE" in refresh or read(frame, (190, 653, 225, 676)).isdecimal()
     return {
         "screen": "shop",
         "skills": names,
@@ -158,7 +157,7 @@ def speed_control(frame):
     return None
 
 
-def automatic_play(frame):
+def automatic_play(frame, *, probe=False):
     if not speed_visible(frame):
         return False
     b, g, r = cv2.split(crop(frame, (127, 574, 184, 617)))
@@ -172,8 +171,48 @@ def automatic_play(frame):
     # During combat the strip below the icon is dark, unlike the die base.
     if crop(frame, (130, 610, 181, 634))[:, :, 2].mean() < 45:
         return True
+    if probe:
+        return False  # Resolve an ambiguous die on the next verified frame.
     b, g, r = cv2.split(crop(resample(frame), (127, 574, 184, 617)))
     return ((r > 190) & (g < 120) & (b < 100)).mean() <= 0.24
+
+
+def combat_watch(frame):
+    """Only wake the full detector. Video probes never authorize input."""
+    if not automatic_play(frame, probe=True):
+        return None
+
+    def speed_mask(image):
+        return white_text(crop(image, (42, 648, 66, 667)), 150)
+
+    initial = speed_mask(frame)
+
+    def interrupted(image):
+        return (
+            revive_visible(image)
+            or claim_visible(image)
+            or not np.array_equal(speed_mask(image), initial)
+            or not automatic_play(image, probe=True)
+        )
+
+    return interrupted
+
+
+def shop_watch(layout, clock):
+    """Animated silver digits often outlast the button animation."""
+    previous = None
+    since = 0
+
+    def settled(image):
+        nonlocal previous, since
+        digits = white_text(crop(image, layout.token_box), 180)
+        now = clock()
+        if previous is None or cv2.countNonZero(cv2.absdiff(digits, previous)) > 32:
+            previous, since = digits, now
+            return False
+        return now - since >= 0.10
+
+    return settled
 
 
 def victory_crown(frame):
@@ -395,10 +434,14 @@ def video_revive_button(frame):
     return read(frame, (209, 394, 262, 427)) == "Free"
 
 
+def revive_visible(frame):
+    b, g, r = frame[226 * 4, 45 * 4]
+    return b > 100 and g < 95 and r < 120
+
+
 def revive_offer(frame):
     # The countdown changes every second. Recheck the offer, not the timer.
-    b, g, r = frame[226 * 4, 45 * 4]
-    if not (b > 100 and g < 95 and r < 120):
+    if not revive_visible(frame):
         return None
     if read(frame, (88, 221, 233, 251)) != "Revive Now!":
         return None

@@ -3,8 +3,10 @@
 import argparse
 import json
 from bisect import bisect_left, bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
+from math import ceil
 from pathlib import Path
+from statistics import median
 
 from rogue_bot.application.analytics import call_rows, read_attempts
 
@@ -26,12 +28,7 @@ def step_details(db, selected):
         return
     reasons = Counter()
     transports = Counter()
-    counts = Counter()
-    seconds = Counter()
-
-    def add(stage, elapsed):
-        counts[stage] += 1
-        seconds[stage] += elapsed
+    samples = defaultdict(list)
 
     for (raw,) in db.execute(
         """
@@ -41,23 +38,36 @@ def step_details(db, selected):
         (selected, selected),
     ):
         details = json.loads(raw)
-        for key in ("entry_screen", "local", "recheck", "fallback_diff", "fishing"):
+        for key in (
+            "entry_screen",
+            "local",
+            "recheck",
+            "fallback_diff",
+            "fishing",
+            "recording",
+        ):
             if key in details:
-                add(key, details[key])
+                samples[key].append(details[key])
         for stage in ("capture", "verification"):
             for metrics in details.get(stage, []):
                 transports[stage, metrics["transport"]] += 1
                 for key in ("focus", "frame_wait", "refocus"):
                     if key in metrics:
-                        add(f"{stage}.{key}", metrics[key])
+                        samples[f"{stage}.{key}"].append(metrics[key])
         if "shop_rejection" in details:
             reasons[details["shop_rejection"]] += 1
     for (stage, transport), count in sorted(transports.items()):
         print(f"Transport {stage} {transport} · {count} frames")
     for reason, count in reasons.most_common():
         print(f"Shop rejection {reason} · {count}")
-    for stage, count in sorted(counts.items()):
-        print(f"Step detail {stage} · {count} calls · {seconds[stage]:.3f} s")
+    for stage, values in sorted(samples.items()):
+        values.sort()
+        count = len(values)
+        p95 = values[ceil(0.95 * count) - 1]
+        print(
+            f"Step detail {stage} · {count} calls · {sum(values):.3f} s · "
+            f"median {median(values) * 1000:.3f} ms · p95 {p95 * 1000:.3f} ms"
+        )
 
 
 def report(db, selected=None):

@@ -146,17 +146,17 @@ Choose **Frame retention** under **Frame storage**. For a saved series, open **R
 
 All modes keep complete event and timing logs in SQLite. Use the observation ID (`frame`) to match PNG filenames to log entries. Selective modes may omit PNGs for routine waits. Extra Lucky Treasure spin frames have timestamps in their filenames. The bot saves up to two per second without separate OCR entries.
 
-Context mode buffers recent frames in memory for the selected interval. A crash or power loss can discard this buffer. Changing modes preserves files from earlier series.
+Context mode compresses one waiting frame at a time in the background. The buffer keeps up to 256 MiB of recent frames for the selected interval, dropping the oldest frames first. A crash or power loss can discard this buffer. Changing modes preserves files from earlier series.
 
 ### OCR and screen changes
 
 The bot loads the English Tesseract model once per worker thread. By default, it falls back to the Tesseract CLI if the native library is unavailable. Set `ROGUE_OCR=native` to require the library or `ROGUE_OCR=cli` to force the CLI. A 128-entry cache covers selected labels and names only when preprocessed pixels match exactly. The bot always rechecks prices, balances and confirmations.
 
-After a tap, streaming capture waits at least 150 ms for the screen to change and settle. During animated battles, checks are at least 180 ms apart. Static screens get periodic scans. Animation and analysis time affect the next check. Every tap still requires a separate fresh frame.
+After a tap, streaming capture waits at least 150 ms for the screen to change and settle. During automatic play, lightweight video checks watch for a change in controls, a reward or a revive offer. After a purchase or a balance mismatch, the bot watches the silver digits for 100 ms of stability. Both waits end within 600 ms. Each signal triggers a new foreground check and a fresh frame. Every tap still requires separate verification.
 
 In `run.db`, `ocr_timing` records OCR requests (`calls`), cache hits (`hits`) and total reading time (`seconds`) per logged frame, including verification. Join it to `timing` on `frame`. Stage times already include OCR. See [Comparing timings](docs/development.md#comparing-timings).
 
-New observations also store `step_details` in the same transaction. `rogue-report` breaks down capture and verification by transport, focus check, frame wait and repeated focus check. It counts shop rejections by the first failed check, including the screen, layout, stock, refresh availability, balance, button and remaining image. Reports on older journals omit details that were never recorded.
+New observations also store `step_details` in the same transaction. `rogue-report` breaks down capture and verification by transport, focus check, frame wait and repeated focus check. It reports totals, medians and 95th percentiles for timed stages. The `recording` stage measures time spent in `Recorder.observe` on the game thread. The report counts shop rejections by the first failed check, including the screen, layout, stock, refresh availability, balance, button and remaining image. Reports on older journals omit details that were never recorded.
 
 ### Local recognition
 

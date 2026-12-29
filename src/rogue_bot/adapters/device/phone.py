@@ -78,13 +78,13 @@ class Phone:
         metrics["frame_wait"] = time.monotonic() - verified
         return image
 
-    def wait_for_signal(self, visible, cancelled, timeout):
+    def wait_for_signal(self, visible, cancelled, timeout, *, interval=0):
         """Watch the video only. A signal always requires a new verified frame."""
-        reference = self.before_input
+        reference = self.before_input or self.last
         self.before_input = None
         if not self.source or reference is None:
             return
-        after = self.after_input
+        after = max(self.after_input, reference.timestamp)
         deadline = time.monotonic() + timeout
         while (remaining := deadline - time.monotonic()) > 0 and not cancelled():
             latest = self.source.frames.wait_update(after, min(remaining, 0.2))
@@ -92,7 +92,7 @@ class Phone:
                 continue
             if latest.generation != reference.generation or visible(latest.image):
                 return
-            after = latest.timestamp
+            after = latest.timestamp + interval
 
     def wait_for_update(self, point, waiting, idle):
         if not self.source:  # ADB diagnostics already block for a full capture.

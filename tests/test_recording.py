@@ -81,12 +81,85 @@ class RecordingTest(unittest.TestCase):
         self.assertIsNone(action)
         metrics = json.loads(payload)
         self.assertEqual(metrics["shop_rejection"], "balance")
+        self.assertTrue(callable(run.watch))
         self.assertIn("recheck", metrics)
         self.assertIn("local", metrics)
         self.assertNotIn("entry_screen", metrics)
         for stage in ("capture", "verification"):
             self.assertEqual(metrics[stage], [run.phone.frame_metrics])
         run.phone.tap.assert_not_called()
+
+    def test_slow_worker_owns_one_copy_and_keeps_decisions_synchronous(self):
+        from threading import Event
+
+        started, release = Event(), Event()
+        r = Recorder()
+        self.addCleanup(r.close)
+        original = cv2.imencode
+
+        def wait_for_release(*args):
+            started.set()
+            if not release.wait(2):
+                raise TimeoutError("encoding blocked the game loop")
+            return original(*args)
+
+        with patch.object(cv2, "imencode", side_effect=wait_for_release):
+            try:
+                first = self.send(r, 0)
+                self.assertTrue(started.wait(1))
+                self.img.fill(255)
+                decision = self.root / "decision.png"
+                r.capture(decision, self.img)
+                r.keep()
+                self.assertTrue(decision.is_file())
+                self.assertFalse(first.exists())
+            finally:
+                release.set()
+            r.flush()
+        self.assertFalse(cv2.imread(str(first)).any())
+        self.assertEqual(r.pending_bytes, 0)
+
+    def test_previous_encode_failure_cannot_leave_an_unconfirmed_tap(self):
+        run = make_session(self)
+        run.series.phase = "playing"
+        run.phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
+        run.stale = Mock(return_value=False)
+        with (
+            patch.object(cv2, "imencode", return_value=(False, None)),
+            patch.object(
+                run, "recognize", side_effect=[{"screen": "wait"}, {"screen": "camp"}]
+            ),
+        ):
+            run.step()
+            with self.assertRaisesRegex(OSError, "encode"):
+                run.step()
+        run.phone.tap.assert_not_called()
+        self.assertEqual(run.db.execute("SELECT COUNT(*) FROM inputs").fetchone()[0], 0)
+
+    def test_worker_failure_is_reported_and_raw_context_is_recoverable(self):
+        r = Recorder()
+        self.addCleanup(r.close)
+        with patch.object(cv2, "imencode", return_value=(False, None)):
+            path = self.send(r, 0)
+            with self.assertRaisesRegex(OSError, "encode"):
+                r.drain()
+        r.flush()
+        np.testing.assert_array_equal(cv2.imread(str(path)), self.img)
+
+    def test_byte_budget_evicts_oldest_and_close_joins_worker(self):
+        r = Recorder()
+        first = self.send(r, 0)
+        r.drain()
+        with patch("rogue_bot.adapters.storage.recording.MAX_CONTEXT_BYTES", r.pending_bytes):
+            second = self.send(r, 1)
+            r.flush()
+        self.assertFalse(first.exists())
+        self.assertTrue(second.is_file())
+        self.send(r, 2)
+        r.close()
+        self.assertIsNone(r.encoder)
+        self.assertIsNone(r.encoding)
+        self.assertFalse(r.pending)
 
     def test_slow_encoding_expiration_and_retry_after_failed_flush(self):
         r = Recorder(seconds=2)
@@ -98,8 +171,11 @@ class RecordingTest(unittest.TestCase):
 
         with patch.object(cv2, "imencode", side_effect=delayed):
             expired = self.send(r, 0)
+            r.drain()
             first = self.send(r, 1)
+            r.drain()
             last = self.send(r, 2.5)
+            r.drain()
             decision = self.send(r, 3, "shop", "exit")
         pending = sum(data.nbytes for _, _, data in r.pending)
         self.assertTrue(decision.exists())

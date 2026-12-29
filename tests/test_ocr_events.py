@@ -113,6 +113,15 @@ class OCRTest(unittest.TestCase):
                 ocr.read(self.frame, (85, 307, 290, 328))
         self.assertEqual(len(ocr._worker.cache), 128)
 
+    def test_free_refresh_skips_only_the_redundant_price_crop(self):
+        for label, price, allowed in [("FREE", None, True), ("", "12", True), ("", "", False)]:
+            responses = [label] + ([] if price is None else [price]) + ["107"]
+            with patch.object(vision, "read", side_effect=responses) as read:
+                view = vision.shop(self.frame)
+            self.assertEqual(view["refresh"], allowed)
+            self.assertEqual(view["balance_label"], "107")
+            self.assertEqual(read.call_count, len(responses))
+
     def test_stat_requires_exact_short_label(self):
         with (
             patch(
@@ -121,7 +130,7 @@ class OCRTest(unittest.TestCase):
             ),
             patch(
                 "rogue_bot.adapters.vision.screens.read",
-                side_effect=["| per J", "DEF", "FREE", "", "123"],
+                side_effect=["| per J", "DEF", "FREE", "123"],
             ),
         ):
             self.assertEqual(vision.shop(self.frame)["stat"], "DEF")
@@ -198,6 +207,105 @@ class EventLoopTest(unittest.TestCase):
             p.wait_for_update((100, 100), False, 0)
         calls = p.source.frames.wait_update.call_args_list
         self.assertEqual([x.args[0] for x in calls], [1.15, 1.2])
+
+    def test_balance_watch_restarts_on_digit_changes_in_both_layouts(self):
+        from tests.support import Clock
+
+        for layout in (vision.STANDARD, vision.HIGHER):
+            clock = Clock()
+            settled = vision.shop_watch(layout, clock)
+            self.assertFalse(settled(self.image))
+            clock.advance(0.12)
+            vision.crop(self.image, layout.token_box)[:10, :10] = 255
+            self.assertFalse(settled(self.image))
+            clock.advance(0.06)
+            self.assertFalse(settled(self.image))
+            clock.advance(0.06)
+            self.assertTrue(settled(self.image))
+        self.phone.tap.assert_not_called()
+
+    def test_combat_probe_wakes_on_controls_without_ocr(self):
+        badge = vision.crop(self.image, (15, 646, 68, 672))
+        badge[:] = (70, 45, 55)
+        badge[:20] = (155, 210, 230)
+        self.phone.mode = "grpc"
+        self.run.step()
+        probe = self.run.watch
+        with patch.object(vision, "read") as read:
+            self.assertFalse(probe(self.image))
+            for box, color in [
+                ((45, 226, 46, 227), (150, 40, 50)),
+                ((127, 574, 184, 617), (30, 40, 230)),
+                ((42, 648, 66, 667), (255, 255, 255)),
+            ]:
+                changed = self.image.copy()
+                vision.crop(changed, box)[:] = color
+                self.assertTrue(probe(changed))
+            with patch.object(vision, "claim_visible", return_value=True):
+                self.assertTrue(probe(self.image))
+            read.assert_not_called()
+        self.phone.tap.assert_not_called()
+
+    def test_combat_probe_timeout_forces_a_fresh_scan_before_input(self):
+        from tests.support import Clock
+
+        clock = Clock()
+        p = Phone.__new__(Phone)
+        p.mode = "grpc"
+        p.source = Mock()
+        p.before_input = p.last = None
+        p.after_input = 0
+        p.verify = Mock()
+        p.tap = Mock()
+        self.run.phone = p
+        self.run.clock = clock
+        badge = vision.crop(self.image, (15, 646, 68, 672))
+        badge[:] = (70, 45, 55)
+        badge[:20] = (155, 210, 230)
+
+        def fresh(after):
+            if after >= 0.6:
+                (self.path / "stop").touch()
+            return VideoFrame(self.image, 1, after, 1)
+
+        def sample(after, timeout):
+            clock.advance(min(0.05, timeout))
+            return VideoFrame(self.image, 2, clock(), 1)
+
+        p.source.frames.read.side_effect = fresh
+        p.source.frames.wait_update.side_effect = sample
+        with (
+            patch("rogue_bot.adapters.device.phone.time.monotonic", clock),
+            patch.object(vision, "read", return_value="x4") as read,
+        ):
+            self.run.play()
+        self.assertAlmostEqual(clock(), 0.6)
+        self.assertEqual(p.verify.call_count, 2)
+        self.assertEqual(
+            [call.args[1] for call in read.call_args_list],
+            [(42, 648, 66, 667), (76, 73, 242, 93), (42, 648, 66, 667)],
+        )
+        self.assertGreater(p.source.frames.wait_update.call_count, 2)
+        p.tap.assert_not_called()
+
+    def test_combat_wait_stops_on_generation_change_or_cancellation(self):
+        p = Phone.__new__(Phone)
+        p.source = Mock()
+        p.last = VideoFrame(self.image, 1, 1, 1)
+        p.before_input = None
+        p.after_input = 0
+        p.source.frames.wait_update.side_effect = [
+            VideoFrame(self.image, 2, 1.1, 1),
+            VideoFrame(self.image, 3, 1.2, 2),
+        ]
+        probe = Mock(return_value=False)
+        p.wait_for_signal(probe, lambda: False, 0.6, interval=0.04)
+        p.wait_for_signal(probe, lambda: True, 0.6)
+        probe.assert_called_once_with(self.image)
+        calls = p.source.frames.wait_update.call_args_list
+        self.assertEqual([x.args[0] for x in calls], [1, 1.1 + 0.04])
+        self.assertEqual(p.last.sequence, 1)
+        p.source.frames.read.assert_not_called()
 
     def test_static_timeout_and_disconnection(self):
         frames = FrameBuffer()

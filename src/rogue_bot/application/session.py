@@ -8,7 +8,12 @@ from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import ocr
 from rogue_bot.adapters.vision.entry import entry_screen
-from rogue_bot.adapters.vision.screens import claim_visible, combat_position
+from rogue_bot.adapters.vision.screens import (
+    claim_visible,
+    combat_position,
+    combat_watch,
+    shop_watch,
+)
 from rogue_bot.adapters.vision.verification import preview
 from rogue_bot.application.actions import (
     ActionExecutor,
@@ -25,6 +30,7 @@ from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import FishingActivity
+from rogue_bot.domain.layout import layout_of
 from rogue_bot.domain.modes import DEFAULT_LEVEL, SCROLL
 from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.series import FINISH, create_activity
@@ -86,6 +92,7 @@ class Run:
         self.last_action = 0
         self.last_progress = 0
         self.combat_position = None
+        self.pending_round = None
         self.next_combat_sample = 0
         with ExitStack() as stack:
             if device_lock is None:
@@ -109,6 +116,7 @@ class Run:
                     raise RuntimeError(Message("join_run"))
                 self.apply({"screen": "join"}, "join")
             journal.launch(self.db, count, join)
+            stack.callback(self.recorder.close)
             self.resources = stack.pop_all()
 
     @property
@@ -124,6 +132,7 @@ class Run:
 
     def reset_observation(self):
         """Discard incomplete detections without forgetting the last confirmed input."""
+        self.pending_round = None
         self.game.reset_observation()
         self.recognition.reset()
         self.recorder.reset()
@@ -135,6 +144,7 @@ class Run:
         self.recognition.reset()
         self.last_action = self.clock()
         self.combat_position = None
+        self.pending_round = None
         self.next_combat_sample = self.last_action + COMBAT_SAMPLE_SECONDS
         if not observed:
             self.game.observe(view)
@@ -159,7 +169,9 @@ class Run:
         )
 
     def record(self, view, action=None):
+        start = time.monotonic()
         self.recorder.observe(self.snap, view, action)
+        self.timing.details["recording"] = time.monotonic() - start
         self.waiting = view.get("screen") == "wait"
         self.history.record(self.path, self.series, view, action, self.timing)
         if action:
@@ -175,6 +187,7 @@ class Run:
     def begin_observation(self, frame=None):
         self.wait_point = None
         self.spinning = False
+        self.watch = None
         ocr.reset_ocr_stats()
         self.timing = StepTiming()
         if frame is None:
@@ -209,6 +222,7 @@ class Run:
             return
         self.next_combat_sample = now + COMBAT_SAMPLE_SECONDS
         position = combat_position(frame)
+        pending, self.pending_round = self.pending_round, None
         if position is None:
             return
         if self.combat_position is None:
@@ -216,6 +230,11 @@ class Run:
             return
         previous_round, previous_wave = self.combat_position
         current_round, wave = position
+        # A single plausible OCR spike must not hide subsequent real progress.
+        if current_round > previous_round + 1 and current_round != pending:
+            self.pending_round = current_round
+            self.next_combat_sample = now + 0.5
+            return
         if current_round > previous_round:
             self.combat_position = position
             self.last_progress = now
@@ -233,6 +252,12 @@ class Run:
         if screen == "wait":
             if not view.get("reason"):
                 self.observe_combat(frame)
+                if (
+                    self.series.phase == "playing"
+                    and self.series.mode != "fishing"
+                    and self.phone.mode in ("scrcpy", "grpc", "grpc-rgb")
+                ):
+                    self.watch = combat_watch(frame)
             self.game.navigation.uncertain_since = None
             self.record(view)
             return
@@ -306,6 +331,9 @@ class Run:
         return now - nav.home_seen < delay
 
     def verify_and_execute(self, view, action, point):
+        # Resolve earlier encoding failures before verifying a fresh frame and
+        # issuing a gesture. An error after the tap would leave an open receipt.
+        self.recorder.drain()
         start = time.monotonic()
         stale = self.stale(view, point)
         self.timing.verification = time.monotonic() - start
@@ -315,6 +343,8 @@ class Run:
             if action == "cast":
                 self.record({"screen": "wait", "reason": "aim"})
                 return
+            if self.timing.details.get("shop_rejection") == "balance":
+                self.watch = shop_watch(layout_of(view), self.clock)
             self.record({"stale": view})
             return
         if self.executor.cancelled():
@@ -378,6 +408,8 @@ class Run:
         self.previous = action, self.snap, view
         self.wait_point = point
         self.spinning = action == "spin"
+        if view["screen"] == "shop" and action != "exit":
+            self.watch = shop_watch(layout_of(view), self.clock)
         self.record(view, action)
 
     def reward_visible(self, frame):
@@ -390,7 +422,9 @@ class Run:
         try:
             while True:
                 try:
-                    return self._play()
+                    self._play()
+                    self.recorder.drain()
+                    return
                 except (RuntimeError, subprocess.SubprocessError) as exc:
                     if not self.recover or self.series.phase == "done":
                         raise
@@ -442,6 +476,13 @@ class Run:
                 # Watch pixels instead of invoking OCR on every intermediate screen.
                 self.phone.wait_for_signal(
                     self.reward_visible, lambda: pause.exists() or stop.exists(), timeout=9
+                )
+            elif self.watch:
+                self.phone.wait_for_signal(
+                    self.watch,
+                    lambda: pause.exists() or stop.exists(),
+                    timeout=0.6,
+                    interval=0.04,
                 )
             else:
                 self.phone.wait_for_update(

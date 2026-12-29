@@ -80,6 +80,10 @@ def ocr_engine():
     return _worker.engine
 
 
+def white_text(region, threshold):
+    return cv2.inRange(region, (threshold + 1,) * 3, (255,) * 3)
+
+
 def _read(frame, rect, threshold, green, multiline):
     region = crop(frame, rect)
     if green:
@@ -88,7 +92,7 @@ def _read(frame, rect, threshold, green, multiline):
             _, mask = cv2.threshold(mask, threshold, 255, cv2.THRESH_BINARY_INV)
     elif threshold:
         # A pixel is dark in the mask only if all channels strictly exceed t.
-        mask = cv2.bitwise_not(cv2.inRange(region, (threshold + 1,) * 3, (255,) * 3))
+        mask = cv2.bitwise_not(white_text(region, threshold))
     else:
         mask = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
     # Cache only captions and names. Balances, prices and confirmations

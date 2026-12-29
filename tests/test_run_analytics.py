@@ -174,7 +174,7 @@ class AnalyticsTest(unittest.TestCase):
             INSERT INTO calls VALUES ('a',2,NULL,NULL),('b',3,1,'event');
             INSERT INTO launches VALUES (2,1,2),(3,2,2);
             INSERT INTO ocr_timing VALUES ('1',1,0,0.5);
-            INSERT INTO step_details VALUES ('1','{"shop_rejection":"button","capture":[{"transport":"grpc-mmap","focus":0.1}]}');
+            INSERT INTO step_details VALUES ('1','{"shop_rejection":"button","capture":[{"transport":"grpc-mmap","focus":0.1,"frame_wait":0.001}],"recording":0.002}');
         """)
         for attempt in (None, 1, 2):
             with redirect_stdout(io.StringIO()) as out:
@@ -184,6 +184,9 @@ class AnalyticsTest(unittest.TestCase):
             self.assertIn("OCR (overlapping)", text)
             self.assertEqual("Shop rejection button · 1" in text, attempt != 2)
             self.assertEqual("Transport capture grpc-mmap" in text, attempt != 2)
+            self.assertEqual("median 100.000 ms · p95 100.000 ms" in text, attempt != 2)
+            self.assertEqual("capture.frame_wait · 1 calls · 0.001 s" in text, attempt != 2)
+            self.assertEqual("recording · 1 calls · 0.002 s" in text, attempt != 2)
             self.assertEqual("Restarts 1 · Codex 1 (0.0 s)" in text, attempt != 2)
             self.assertEqual("Restarts 1 · Codex 1 (1.0 s)" in text, attempt != 1)
         self.db.execute("DROP TABLE step_details")

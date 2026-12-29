@@ -498,14 +498,38 @@ class RunBudgetTest(unittest.TestCase):
                 run.observe_combat(None)
             if number == 3:
                 pause.touch()
-                clock.now = 140
+                clock.now = 180
 
         run.step = step
         with self.assertRaisesRegex(RuntimeError, "No actions"):
             run.play()
         self.assertEqual(run.last_action, 30)
-        self.assertEqual(run.last_progress, 50)
-        self.assertEqual(clock(), 170)
+        self.assertEqual(run.last_progress, 90)
+        self.assertEqual(clock(), 210)
+        run.phone.tap.assert_not_called()
+
+    def test_round_jump_needs_two_fresh_samples(self):
+        from unittest.mock import patch
+
+        run = self.make_run()
+        run.clock = Clock()
+        for number, expected, progress in [
+            (1, 1, 0),
+            (9, 1, 0),
+            (2, 2, 12),
+            (7, 2, 12),
+            (8, 2, 12),
+            (8, 8, 24),
+            (7, 8, 24),
+            (9, 9, 32),
+        ]:
+            run.clock.advance(4)
+            with patch(
+                "rogue_bot.application.session.combat_position", return_value=(number, None)
+            ):
+                run.observe_combat(None)
+            self.assertEqual(run.combat_position, (expected, None))
+            self.assertEqual(run.last_progress, progress)
         run.phone.tap.assert_not_called()
 
     def play_auto_combat(self, run, banners):

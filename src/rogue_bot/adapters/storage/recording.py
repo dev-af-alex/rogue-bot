@@ -2,8 +2,21 @@
 
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
+
+MAX_CONTEXT_BYTES = 256 * 1024 * 1024
+
+
+def encode(image):
+    try:
+        ok, data = cv2.imencode(".png", image)
+    except cv2.error as exc:
+        raise OSError("Unable to encode frame") from exc
+    if not ok:
+        raise OSError("Unable to encode frame")
+    return data
 
 
 class Recorder:
@@ -13,6 +26,9 @@ class Recorder:
         self.mode = mode
         self.seconds = seconds
         self.pending = deque()
+        self.pending_bytes = 0
+        self.encoder = None
+        self.encoding = None
         self.current = None
         self.next_sample = 0
         self.reset()
@@ -35,8 +51,39 @@ class Recorder:
                 raise OSError("Unable to save frame")
             self.current = None
 
+    def close(self):
+        if self.encoder:
+            self.encoder.shutdown()
+            self.encoder = None
+        self.encoding = None
+        self.pending.clear()
+        self.pending_bytes = 0
+
+    def retain(self, now, path, data):
+        self.pending.append((now, path, data))
+        self.pending_bytes += data.nbytes
+        self.expire(now)
+
+    def drain(self):
+        # Only the game thread mutates the retention window or writes files.
+        if self.encoding is None:
+            return
+        now, path, image, future = self.encoding
+        self.encoding = None
+        try:
+            data = future.result()
+        except OSError:
+            self.retain(now, path, image)
+            raise
+        self.retain(now, path, data)
+
     def flush(self):
         self.keep()
+        try:
+            self.drain()
+        except OSError:
+            # Retry a failed encode below using the original pixels.
+            pass
         while self.pending:
             _, path, data = self.pending[0]
             if data.ndim == 3:
@@ -45,6 +92,7 @@ class Recorder:
             else:
                 path.write_bytes(data)
             self.pending.popleft()
+            self.pending_bytes -= data.nbytes
 
     def animation(self, folder, frame):
         """Sample long waits at 2 fps without OCR or PNG encoding in context mode."""
@@ -57,12 +105,14 @@ class Recorder:
         if self.mode == "all":
             self.capture(path, snap)
         else:
-            self.expire(now)
-            self.pending.append((now, path, snap))
+            self.drain()
+            self.retain(now, path, snap)
 
     def expire(self, now):
-        while self.pending and self.pending[0][0] < now - self.seconds:
-            self.pending.popleft()
+        while self.pending and (
+            self.pending[0][0] < now - self.seconds or self.pending_bytes > MAX_CONTEXT_BYTES
+        ):
+            self.pending_bytes -= self.pending.popleft()[2].nbytes
 
     def update(self, state):
         now = time.monotonic()
@@ -84,16 +134,20 @@ class Recorder:
         if screen != "wait" or action:
             self.keep()
         if self.mode == "context":
+            # Never enqueue more than one raw preview, even under sustained load.
+            self.drain()
             self.expire(now)
             if now - self.changed >= 15 and not self.warned:
                 self.flush()
                 self.warned = True
             if self.current:
                 path, snap = self.current
-                ok, data = cv2.imencode(".png", snap)
-                if not ok:
-                    raise OSError("Unable to encode frame")
-                self.pending.append((now, path, data))
+                if self.encoder is None:
+                    self.encoder = ThreadPoolExecutor(
+                        max_workers=1, thread_name_prefix="context"
+                    )
+                image = snap.copy()
+                self.encoding = now, path, image, self.encoder.submit(encode, image)
         self.current = None
 
     def snapshot(self):
