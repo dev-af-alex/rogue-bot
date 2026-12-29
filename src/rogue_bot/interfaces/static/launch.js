@@ -159,7 +159,7 @@ $('setup').onsubmit = (e) => {
       context_seconds: contextSeconds(),
       local_only: $('localOnly').checked,
       ...(choice === 'fishing' ? {} : { runs: $('runs').valueAsNumber }),
-      level: $('levelField').hidden ? 82 : $('level').valueAsNumber,
+      level: $('levelField').hidden ? modes.elite.default_level : $('level').valueAsNumber,
       ...($('join').checked ? { join: true } : {}),
     });
 };

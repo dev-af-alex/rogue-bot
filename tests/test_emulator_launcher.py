@@ -76,3 +76,21 @@ esac
             result.stdout,
         )
         self.assertFalse((self.sdk / "log").exists())
+
+    def test_existing_panel_does_not_require_gpu_or_sdk(self):
+        self.tool("systemctl", 'echo "$*"; exit 0')
+        self.tool("xdg-open", 'echo "$*"')
+        self.tool("dpkg-query", "echo GPU; exit 1")
+        self.tool("uv", "exit 1")
+        result = subprocess.run(
+            ["bash", "tools/emulator.sh"],
+            env=dict(os.environ, ANDROID_HOME=str(self.sdk), ROGUE_GPU="host"),
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        self.assertNotIn("GPU", result.stdout)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("is-active --quiet rogue-panel-grpc", result.stdout)
+        self.assertTrue(result.stdout.strip().endswith("http://127.0.0.1:8766"))
+        self.assertFalse((self.sdk / "log").exists())

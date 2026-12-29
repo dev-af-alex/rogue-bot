@@ -38,7 +38,7 @@ class ActionVerifier:
     cast_at: float | None = None
     dialog_seen: tuple[str, float] | None = None
 
-    def stale(self, phone, snapshot, view, point):
+    def stale(self, phone, snapshot, view, point, *, metrics=None):
         self.cast_at = None
         if self.game.activity.mode == "fishing" and view["screen"] == "aim":
             first = phone.last
@@ -60,6 +60,7 @@ class ActionVerifier:
             self.game.activity,
             snapshot,
             profile=self.game.device.profile,
+            metrics=metrics,
         )
 
     def animation_wait(self, frame, view, *, capture, previous, clock, last_action):

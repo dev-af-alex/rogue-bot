@@ -22,15 +22,23 @@ class ActivityLaunchTest(unittest.TestCase):
         ):
             phone = Mock(mode="grpc-rgb", serial="emulator-5554")
             observed = []
+            recording = []
 
             def check(run):
                 observed.append(run.game.activity)
+                recording.append((run.recorder.mode, run.recorder.seconds))
                 self.assertIs(run.game.activity, run.series)
 
             with (
                 self.subTest(mode=mode),
                 tempfile.TemporaryDirectory() as folder,
-                patch.object(cli, "defaults", return_value=Defaults(capture="grpc-rgb")),
+                patch.object(
+                    cli,
+                    "defaults",
+                    return_value=Defaults(
+                        capture="grpc-rgb", frames="context", context_seconds=19
+                    ),
+                ),
                 patch.object(cli, "Phone", return_value=phone),
                 patch.object(cli, "check_components"),
                 patch("rogue_bot.application.controller.Phone", return_value=phone),
@@ -44,6 +52,7 @@ class ActivityLaunchTest(unittest.TestCase):
                     return_value={"screen": "lake"},
                 ),
                 patch("rogue_bot.application.session.lock_phone"),
+                patch("rogue_bot.application.controller.entry_screen", return_value=None),
                 patch.object(Run, "play", check),
                 patch(
                     "sys.argv",
@@ -51,12 +60,18 @@ class ActivityLaunchTest(unittest.TestCase):
                 ),
             ):
                 cli.main()
-                Controller(Path(folder))._worker(Path(folder) / "panel", Options(mode=mode))
-                self.assertEqual(len(observed), 2)
+                panel = Controller(Path(folder))
+                options = Options(mode=mode, frames="context", context_seconds=19)
+                panel._worker(Path(folder) / "panel", options)
+                cli.main()
+                panel._worker(Path(folder) / "panel", options, resume=True)
+                self.assertEqual(len(observed), 4)
+                self.assertEqual(recording, [("context", 19)] * 4)
+                self.assertEqual(observed[2:], observed[:2])
                 self.assertIsInstance(observed[0], expected)
                 self.assertEqual(observed[0], observed[1])
                 self.assertIsNot(observed[0], observed[1])
                 self.assertEqual(observed[0].mode, mode)
                 phone.tap.assert_not_called()
                 phone.cast.assert_not_called()
-                self.assertEqual(phone.close.call_count, 2)
+                self.assertEqual(phone.close.call_count, 4)

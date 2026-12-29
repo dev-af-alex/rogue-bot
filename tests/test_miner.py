@@ -169,6 +169,55 @@ class MinerTest(unittest.TestCase):
                 plan(view, Series(1, phase="returning"), set(), None), (None, None)
             )
 
+    def test_block_counts_match_enumeration(self):
+        from unittest.mock import patch
+
+        import numpy as np
+
+        from rogue_bot.application import miner
+        from rogue_bot.domain.miner import GRID, candidates
+
+        colors = ("green", "purple", "blue", "yellow")
+        for board in (
+            Board({}),
+            Board({(1, 1): "purple", (2, 2): "empty"}),
+            Board({(1, 1): "green", (5, 5): "blue"}, {(1, 1): frozenset({(1, 0)})}),
+        ):
+            options = {c: candidates(board, c) for c in colors}
+            # Match the original summation order for the red tile residual.
+            order = sorted(colors, key=lambda c: len(options[c]))
+            # Independently enumerate the full Cartesian product. Filter each
+            # pair of colors by disjoint sets instead of using the bot's bit masks.
+            valid = np.ones(tuple(len(options[c]) for c in order), dtype=bool)
+            for i, c in enumerate(order):
+                for j, other in enumerate(order[:i]):
+                    pairs = np.array(
+                        [[a.isdisjoint(b) for b in options[c]] for a in options[other]]
+                    )
+                    shape = [1] * 4
+                    shape[j], shape[i] = pairs.shape
+                    valid &= pairs.reshape(shape)
+            total = valid.sum()
+            counts = {c: np.zeros(49) for c in colors}
+            for i, c in enumerate(order):
+                weights = valid.sum(axis=tuple(j for j in range(4) if j != i))
+                for shape, weight in zip(options[c], weights, strict=True):
+                    for x, y in shape:
+                        counts[c][y * 7 + x] += weight
+            expected = {c: counts[c] / total for c in order}
+            free = np.maximum(0, 1 - sum(expected.values()))
+            for cell in board.revealed:
+                free[GRID.index(cell)] = 0
+            expected["red"] = free / free.sum()
+            actual = miner.probabilities(board)
+            for c, values in expected.items():
+                np.testing.assert_array_equal(actual[c], values)
+            for picks in (1, 5, 9):
+                with patch.object(miner, "probabilities", return_value=expected):
+                    best = choose_tile(board, picks)
+                self.assertEqual(choose_tile(board, picks), best)
+        self.assertEqual(miner.probabilities(Board({(0, 0): "red", (1, 1): "red"})), {})
+
     def test_random_boards_never_repeat_greens_or_opened_tiles(self):
         from random import Random
 

@@ -21,11 +21,13 @@ from rogue_bot.domain.series import create_activity
 
 
 def samples(folder, selected):
+    folder = folder.resolve()
     with reader(folder) as db:
         rows = db.execute("""
             SELECT log.rowid, frame, view, action, screen, phase
             FROM log LEFT JOIN calls USING(frame) LEFT JOIN timing USING(frame)
-            ORDER BY log.ts
+            WHERE action IS NOT NULL OR calls.screen IS NOT NULL
+            ORDER BY log.ts, log.rowid
         """).fetchall()
         mode, level = db.execute("SELECT mode, level FROM settings WHERE id=1").fetchone()
         limit = db.execute(
@@ -36,8 +38,8 @@ def samples(folder, selected):
         if action == "join":
             series.apply(action)
             continue
-        image = frame_path(folder, frame)
-        if screen and (not selected or index in selected):
+        if screen and frame and (not selected or index in selected):
+            image = frame_path(folder, frame)
             snapshot = deepcopy(series)
             snapshot.phase = phase
             yield (

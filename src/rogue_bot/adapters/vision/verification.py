@@ -34,7 +34,8 @@ def preview(frame):
 
 def changed(a, b):
     diff = cv2.absdiff(a, b)
-    return (np.max(diff, axis=2) > 55).mean() > 0.09
+    unchanged = cv2.inRange(diff, (0, 0, 0), (55, 55, 55))
+    return (unchanged.size - cv2.countNonZero(unchanged)) / unchanged.size > 0.09
 
 
 def shop_progress(before, after, action, shifted=False):
@@ -59,7 +60,7 @@ def verified_cast_delay(latest, view, elapsed):
     return cast_delay(view, fishing.detect(latest, "aiming"), elapsed)
 
 
-def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()):
+def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile(), metrics=None):
     screen = view["screen"]
     if series.mode == "fishing":
         current = fishing.detect(latest, series.phase)
@@ -122,7 +123,10 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
         return not vision.higher_anvil(latest)
     if screen == "shop":
         shop = ShopObservation.from_view(view)
-        if not shop.confirmed_by(local(latest, layout=shop.layout, profile=profile)):
+        reason = shop.mismatch(local(latest, layout=shop.layout, profile=profile))
+        if reason:
+            if metrics is not None:
+                metrics["shop_rejection"] = reason
             return True
         if view.get("shifted"):
             return False
@@ -174,7 +178,12 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
         "minigame",
     }:
         if button_changed(snapshot, current, point):
+            if screen == "shop" and metrics is not None:
+                metrics["shop_rejection"] = "button"
             return True
         if screen in {"event", "camp", "path"}:
             return changed(snapshot[740:], current[740:])
-    return changed(snapshot, current)
+    different = changed(snapshot, current)
+    if different and screen == "shop" and metrics is not None:
+        metrics["shop_rejection"] = "image"
+    return different

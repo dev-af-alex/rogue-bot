@@ -2,7 +2,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from unittest.mock import Mock, patch
 
 from pydantic import ValidationError
@@ -43,18 +43,28 @@ class ManualTest(unittest.TestCase):
         self.assertTrue((self.root / "pause").exists())
         with self.assertRaises(SessionConflict):
             self.control.gesture(self.token, self.fresh())
+        parked = Event()
+        release = Event()
+
+        def wait(_):
+            parked.set()
+            release.wait(2)
+
+        self.enterContext(
+            patch("rogue_bot.application.controller.time.sleep", side_effect=wait)
+        )
         worker = Thread(target=self.control._pause_wait, daemon=True)
         worker.start()
         self.addCleanup(worker.join, 1)
         self.addCleanup(self.control.stop)
-        for _ in range(100):
-            if self.control.snapshot()[0]["manual_ready"]:
-                break
-            time.sleep(0.005)
+        self.addCleanup(release.set)
+        self.assertTrue(parked.wait(1))
+        self.assertTrue(self.control.snapshot()[0]["manual_ready"])
         g = self.fresh()
         self.control.gesture(self.token, g)
         self.phone.gesture.assert_called_once_with(g.start, None, 250)
         self.control.pause(False)
+        release.set()
         with self.assertRaises(SessionConflict):
             self.control.gesture(self.token, self.fresh())
         worker.join(1)
@@ -75,6 +85,17 @@ class ManualTest(unittest.TestCase):
         with self.assertRaises(SessionConflict):
             self.control.gesture(self.token, self.fresh())
         lock_phone(self.root / "phone.lock").close()
+
+    def test_detach_before_parking_revokes_pending_handover(self):
+        self.control.status = "running"
+        self.control.handover(self.token, True)
+        self.control.detach(self.view)
+        self.control.stop()
+        self.control._pause_wait()
+        self.assertFalse(self.control.snapshot()[0]["manual_ready"])
+        with self.assertRaises(SessionConflict):
+            self.control.gesture(self.token, self.fresh())
+        self.phone.gesture.assert_not_called()
 
     def test_external_stop_ends_a_confirmed_pause(self):
         self.control.status = "running"

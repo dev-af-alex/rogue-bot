@@ -5,6 +5,7 @@ export function initSetup(refresh) {
   let manualSetup = false,
     setupTimer,
     gameTimer,
+    polling,
     currentTask = '';
   function openGame(portable) {
     clearTimeout(setupTimer);
@@ -12,16 +13,20 @@ export function initSetup(refresh) {
     $('game').hidden = false;
     $('settings').hidden = !portable;
     $('status').hidden = false;
-    if (!gameTimer) {
-      refresh();
+    if (!polling) {
       $('overview').click();
-      gameTimer = setInterval(refresh, 1800);
+      const poll = async () => {
+        await refresh();
+        if (polling === poll) gameTimer = setTimeout(poll, 1800);
+      };
+      polling = poll;
+      poll();
     }
   }
   function drawSetup(s) {
     if (!s.enabled || (!manualSetup && !s.busy && s.completed && s.ready)) return openGame(s.enabled);
-    clearInterval(gameTimer);
-    gameTimer = null;
+    clearTimeout(gameTimer);
+    polling = null;
     stopVideo();
     $('wizard').hidden = false;
     $('game').hidden = true;

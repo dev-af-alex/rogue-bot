@@ -92,7 +92,7 @@ For subsequent launches use [Rogue Panel Emulator](.run/Rogue%20Panel%20Emulator
 1. Choose **Adventure** and the number of runs. Check the total energy. **Without Codex** is on by default.
 2. Optionally select **Shut down the emulator after a successful series** under **Device**. This applies to one launch or resume. It requires a completed journal, including the final return to the menu. Defeats count as finished runs. Errors, manual stops and closing the browser leave the emulator available for inspection.
 3. Click **Start series**. The panel starts the headless AVD if needed, opens the game from Android Home and waits for a recognized screen. An existing game stays open. Use **Start emulator** to inspect the device before beginning a series, or **Open game** if another app is in front.
-4. Expand **Device** for the renderer, display size, connection recoveries and capture statistics. The rate counts frames received during the last second. Age is measured from the emulator timestamp. Checking diagnostics alone never starts a stream. Enable browser alerts here or during a run. Keep the tab open to receive them.
+4. Expand **Device** for the renderer, display size, connection recoveries and capture statistics. The rate counts frames received during the last second. Age is measured from the emulator timestamp. The panel shows the active transport (`grpc-mmap` or `grpc-rgb`), buffer resets, overwritten frames and RGB fallbacks since the current stream started. Checking diagnostics alone never starts a stream. Enable browser alerts here or during a run. Keep the tab open to receive them.
 5. For manual shutdown or restart, stop the series and close the stream. Power controls apply only to the matching `roguelegend37-avd` user service. Restart can lose unsaved progress.
 
 The managed panel allows two automatic recovery attempts per launch for transient capture or foreground failures during Adventure and Elite. It keeps the worker, journal, run count and original time budget. If the game closes to Android Home it tries to reopen it. The bot must recognize a compatible screen before proceeding. A menu in place of an unfinished run, an unknown input outcome or a changed device requires intervention. Check **Start stream** and the action log. Use **Resume previous series** only after restoring the correct game screen. Fishing gestures require manual recovery.
@@ -155,6 +155,8 @@ The bot loads the English Tesseract model once per worker thread. By default, it
 After a tap, streaming capture waits at least 150 ms for the screen to change and settle. During animated battles, checks are at least 180 ms apart. Static screens get periodic scans. Animation and analysis time affect the next check. Every tap still requires a separate fresh frame.
 
 In `run.db`, `ocr_timing` records OCR requests (`calls`), cache hits (`hits`) and total reading time (`seconds`) per logged frame, including verification. Join it to `timing` on `frame`. Stage times already include OCR. See [Comparing timings](docs/development.md#comparing-timings).
+
+New observations also store `step_details` in the same transaction. `rogue-report` breaks down capture and verification by transport, focus check, frame wait and repeated focus check. It counts shop rejections by the first failed check, including the screen, layout, stock, refresh availability, balance, button and remaining image. Reports on older journals omit details that were never recorded.
 
 ### Local recognition
 

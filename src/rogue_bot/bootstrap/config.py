@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rogue_bot.bootstrap.messages import CATALOGS, Message
-from rogue_bot.domain.modes import MODES
+from rogue_bot.domain.modes import DEFAULT_LEVEL, MODES
 
 Retention = Literal["context", "all", "decisions"]
 Capture = Literal["adb", "scrcpy", "grpc", "grpc-rgb"]
@@ -39,7 +39,7 @@ class SeriesDefaults(BaseModel):
     frames: Retention = "context"
     context_seconds: int = Field(default=12, ge=1, le=60)
     runs: int = Field(default=1, ge=1, le=999)
-    level: int = Field(default=82, ge=1, le=999)
+    level: int = Field(default=DEFAULT_LEVEL, ge=1, le=999)
 
 
 class Defaults(SeriesDefaults):

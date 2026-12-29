@@ -38,23 +38,32 @@ class ContextTest(unittest.TestCase):
         self.assertIsNone(game.player.energy)
         self.assertEqual(game.player.last_energy.value, 5)
 
-    def test_standard_offer_moving_up_cancels_the_tap(self):
+    def test_layout_change_on_either_device_cancels_an_identical_offer(self):
         from unittest.mock import patch
 
         from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.application.context import DeviceContext, GameContext
         from rogue_bot.domain.series import Series
 
-        offer = {"screen": "skills", "skills": ["A", "B", "C"], "reroll": False}
-        with (
-            patch(
-                "rogue_bot.adapters.vision.screens.skill_dialog",
-                return_value=dict(offer, shifted=True),
-            ),
-            patch("rogue_bot.adapters.vision.verification.preview"),
-            patch("rogue_bot.adapters.vision.verification.button_changed", return_value=False),
-            patch("rogue_bot.adapters.vision.verification.changed", return_value=False),
-        ):
-            self.assertTrue(stale(None, offer, (156, 305), Series(1), None))
+        game = GameContext(activity=Series(1))
+        for shifted in (False, True):
+            game.connect(DeviceContext(str(shifted), "grpc"))
+            offer = dict(screen="skills", skills=["A", "B", "C"], reroll=False, shifted=shifted)
+            game.observe(offer)
+            with (
+                patch(
+                    "rogue_bot.adapters.vision.screens.skill_dialog", return_value=offer
+                ) as detect,
+                patch("rogue_bot.adapters.vision.verification.preview"),
+                patch(
+                    "rogue_bot.adapters.vision.verification.button_changed", return_value=False
+                ),
+                patch("rogue_bot.adapters.vision.verification.changed", return_value=False),
+            ):
+                point = game.device.profile.layout.skill_point(0)
+                self.assertFalse(stale(None, offer, point, game.activity, None))
+                detect.return_value = dict(offer, shifted=not shifted)
+                self.assertTrue(stale(None, offer, point, game.activity, None))
 
     def test_standard_offer_also_requires_unchanged_button_pixels(self):
         from unittest.mock import patch

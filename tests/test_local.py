@@ -642,6 +642,22 @@ class LocalRecognitionTest(unittest.TestCase):
             die[:] = 0
             self.assertIsNone(vision.local(frame))
 
+    def test_automatic_play_does_not_resample_or_read_unrelated_dialogs(self):
+        from collections import Counter
+
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        badge = vision.crop(frame, (15, 646, 68, 672))
+        badge[:] = (70, 45, 55)
+        badge[:20] = (155, 210, 230)
+        with (
+            patch.object(vision, "read", return_value="x4") as read,
+            patch.object(vision, "resample", wraps=vision.resample) as scale,
+        ):
+            self.assertEqual(vision.local(frame), {"screen": "wait"})
+            boxes = Counter(call.args[1] for call in read.call_args_list)
+            self.assertEqual(boxes, {(42, 648, 66, 667): 1})
+            scale.assert_not_called()
+
     def test_red_skill_during_auto_combat_does_not_hide_roll(self):
         frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
         badge = vision.crop(frame, (15, 646, 68, 672))

@@ -54,6 +54,34 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(run.db.execute("SELECT COUNT(*) FROM launches").fetchone()[0], 1)
         run.phone.tap.assert_not_called()
 
+    def test_recovery_requires_no_pending_receipt_at_each_boundary(self):
+        from tests.support import Clock
+
+        run = self.run_bot
+        clock = Clock(10)
+        run.clock = clock
+        run.deadline = 300
+        run.series.phase = "playing"
+        run.last_action = 5
+        dropped = RuntimeError(Message("stream_lost"))
+
+        def lose_after_verification(*args, **kwargs):
+            clock.advance(2)
+            journal.begin_input(run.db, "tap.png", "camp")
+            raise dropped
+
+        with patch.object(self.automation, "wait_screen", side_effect=lose_after_verification):
+            with self.assertRaises(RuntimeError) as error:
+                self.automation.recover(run, dropped)
+        self.assertEqual(error.exception.args[0].key, "input_unknown")
+        self.assertEqual(self.automation.attempts, 1)
+        self.assertEqual((run.deadline, run.last_action), (300, 5))
+        self.assertTrue(journal.input_pending(run.db))
+        with self.assertRaises(RuntimeError):
+            self.automation.recover(run, dropped)
+        self.device.ensure.assert_called_once()
+        run.phone.tap.assert_not_called()
+
     def test_never_retry_uncertain_input(self):
         run = self.run_bot
         journal.begin_input(run.db, "start", "home")
@@ -415,7 +443,10 @@ class RecoveryTest(unittest.TestCase):
         ):
             for ts in [1.1, 2.1, 2.975]:
                 source.frames.publish(None, ts)
-            self.assertEqual(capture.diagnostics(managed.SERIAL), dict(fps=2, ms=25))
+            self.assertEqual(
+                capture.diagnostics(managed.SERIAL),
+                dict(fps=2, ms=25, transport="grpc", resets=0, overwrites=0, fallbacks=0),
+            )
             source.frames.reset()
             self.assertIsNone(capture.diagnostics(managed.SERIAL))
 

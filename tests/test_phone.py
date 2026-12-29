@@ -38,6 +38,28 @@ class CaptureTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.phone.tap((156, 348), False)
 
+    def test_focus_deadline_and_frame_metrics(self):
+        phone = self.phone
+        phone.mode = "grpc"
+        phone.source = Mock()
+        phone.source.frames.read.return_value.transport = "grpc-mmap"
+        phone.after_input = 0
+        for elapsed in (0.499, 0.5, 0.501):
+            phone.verify.reset_mock()
+            with patch("time.monotonic", side_effect=[0, 0.01, elapsed, elapsed + 0.02]):
+                phone.frame()
+            self.assertEqual(phone.verify.call_count, 1 + (elapsed > 0.5))
+            self.assertEqual("refocus" in phone.frame_metrics, elapsed > 0.5)
+            self.assertAlmostEqual(phone.frame_metrics["frame_wait"], elapsed - 0.01)
+            self.assertEqual(phone.frame_metrics["transport"], "grpc-mmap")
+        phone.verify.side_effect = [None, RuntimeError("foreground")]
+        with (
+            patch("time.monotonic", side_effect=[0, 0.01, 0.501]),
+            self.assertRaises(RuntimeError),
+        ):
+            phone.frame()
+        phone.adb.assert_not_called()
+
     def test_focus_lost(self):
         self.phone.verify.side_effect = RuntimeError("foreground")
         with self.assertRaises(RuntimeError):

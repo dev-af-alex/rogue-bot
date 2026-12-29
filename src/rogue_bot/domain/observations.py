@@ -76,21 +76,30 @@ class ShopObservation:
         )
 
     def confirmed_by(self, current):
+        return self.mismatch(current) is None
+
+    def mismatch(self, current):
         if not current or current.get("screen") != "shop":
-            return False
+            return "screen"
         other = ShopObservation.from_view(current)
+        if reason := self.offer_mismatch(other):
+            return reason
         # Model responses omit the silver counter. Preserve a local counter guard.
-        return self.same_offer(other) and (
-            self.balance_label is None or self.balance_label == other.balance_label
-        )
+        if self.balance_label is not None and self.balance_label != other.balance_label:
+            return "balance"
+        return None
+
+    def offer_mismatch(self, other):
+        if self.layout != other.layout:
+            return "layout"
+        if self.skills != other.skills or self.stat != other.stat:
+            return "stock"
+        if self.refresh != other.refresh:
+            return "refresh_available"
+        return None
 
     def same_offer(self, other):
-        return (
-            self.skills == other.skills
-            and self.stat == other.stat
-            and self.refresh == other.refresh
-            and self.layout == other.layout
-        )
+        return self.offer_mismatch(other) is None
 
 
 @dataclass(frozen=True)

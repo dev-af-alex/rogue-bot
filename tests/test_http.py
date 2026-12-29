@@ -16,12 +16,50 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
         folder = Path(self.enterContext(TemporaryDirectory()))
         self.controller = Controller(folder / "series")
         self.enterContext(patch("rogue_bot.bootstrap.config.data_dir", return_value=folder))
+        self.app = create_app(self.controller)
         self.client = await self.enterAsyncContext(
             httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=create_app(self.controller)),
+                transport=httpx.ASGITransport(app=self.app),
                 base_url="http://localhost:8765",
             )
         )
+
+    async def test_two_clients_recover_same_history_after_missed_refresh(self):
+        import sqlite3
+        from contextlib import closing
+
+        from rogue_bot.adapters.storage import journal
+
+        folder = self.controller.folder = self.controller.root / "one"
+        folder.mkdir(parents=True)
+        other = await self.enterAsyncContext(
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=self.app), base_url="http://localhost:8765"
+            )
+        )
+        with closing(journal.open_journal(folder / "run.db")) as db:
+            journal.bind_series(db, "adventure", 82, 1)
+            journal.launch(db, 1, False)
+            self.assertEqual((await self.client.get("/state")).json()["history"], [])
+            with db:
+                db.executemany(
+                    "INSERT INTO log VALUES (0,?,?,'stat',0)",
+                    ((f"{i}.png", '{"stat":"' + str(i) + '"}') for i in range(205)),
+                )
+            first = (await self.client.get("/state")).json()
+            with patch(
+                "rogue_bot.interfaces.dashboard.recent",
+                side_effect=sqlite3.OperationalError("busy"),
+            ):
+                missing = (await other.get("/state")).json()
+                self.assertIsNone(missing["saved"])
+                self.assertTrue(missing["error"])
+            second = (await other.get("/state")).json()
+            self.assertEqual(first, second)
+            self.assertEqual(
+                [int(row[1]["stat"]) for row in second["history"]], list(range(204, 4, -1))
+            )
+            self.assertEqual((await other.post("/stop")).status_code, 403)
 
     async def test_defaults_and_assets(self):
         for url in (

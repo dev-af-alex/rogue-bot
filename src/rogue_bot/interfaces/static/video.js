@@ -44,24 +44,44 @@ function showFrame(frame) {
   }
 }
 // HTTP chunks can split the length field or contain several complete frames.
-async function* accessUnits(body) {
+export async function* accessUnits(body) {
   const reader = body.getReader();
-  let buffer = new Uint8Array(0);
+  const header = new Uint8Array(4), length = new DataView(header.buffer);
+  let headerBytes = 0, size = 0, type, data, written = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) return;
-      const bytes = new Uint8Array(buffer.length + value.length);
-      bytes.set(buffer);
-      bytes.set(value, buffer.length);
-      buffer = bytes;
-      while (buffer.length >= 4) {
-        const header = new DataView(buffer.buffer, buffer.byteOffset).getUint32(0);
-        const size = header & 0x7fffffff;
-        if (!size || size > 8388608) throw Error('Invalid video packet');
-        if (buffer.length < 4 + size) break;
-        yield { type: header >>> 31 ? 'key' : 'delta', data: buffer.subarray(4, 4 + size) };
-        buffer = buffer.subarray(4 + size);
+      let offset = 0;
+      while (offset < value.length) {
+        if (headerBytes < 4) {
+          const count = Math.min(4 - headerBytes, value.length - offset);
+          header.set(value.subarray(offset, offset + count), headerBytes);
+          headerBytes += count;
+          offset += count;
+          if (headerBytes < 4) continue;
+          const word = length.getUint32(0);
+          size = word & 0x7fffffff;
+          if (!size || size > 8388608) throw Error('Invalid video packet');
+          type = word >>> 31 ? 'key' : 'delta';
+        }
+        // Keep contiguous payloads as views. Allocate once for a split payload.
+        const count = Math.min(size - written, value.length - offset);
+        if (!count) continue;
+        const part = value.subarray(offset, offset + count);
+        offset += count;
+        if (count === size) {
+          data = part;
+        } else {
+          data ??= new Uint8Array(size);
+          data.set(part, written);
+        }
+        written += count;
+        if (written === size) {
+          yield { type, data };
+          data = null;
+          headerBytes = written = 0;
+        }
       }
     }
   } finally {
@@ -90,9 +110,9 @@ async function startVideo() {
     decoded = false;
   try {
     const res = await fetch('/live', { method: 'POST', signal: session.signal });
+    if (session.signal.aborted) return;
     if (res.status === 409) return stopVideo('errors.stream_busy');
     if (!res.ok) throw Error('HTTP ' + res.status);
-    if (session.signal.aborted) return;
     const tagged = res.headers.get('X-Rogue-View');
     setView(tagged);
     decoder = new VideoDecoder({
@@ -107,7 +127,9 @@ async function startVideo() {
     });
     for await (const packet of accessUnits(res.body)) {
       let timestamp = Math.round(performance.now() * 1000);
+      if (session.signal.aborted) return;
       if (tagged) {
+        if (packet.data.length <= 4) throw Error('Missing tagged frame data');
         timestamp = new DataView(packet.data.buffer, packet.data.byteOffset).getUint32(0);
         packet.data = packet.data.subarray(4);
       }

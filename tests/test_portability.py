@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,26 @@ class PortabilityTest(unittest.TestCase):
                     lock_phone(path)
             with lock_phone(path):
                 pass
+
+    def test_lock_between_processes(self):
+        script = """import sys
+from rogue_bot.adapters.device.lock import lock_phone
+try:
+    lock_phone(sys.argv[1]).close()
+except RuntimeError:
+    sys.exit(7)
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "phone.lock"
+
+            def acquire():
+                return subprocess.run(
+                    [sys.executable, "-c", script, str(path)], timeout=10
+                ).returncode
+
+            with lock_phone(path):
+                self.assertEqual(acquire(), 7)
+            self.assertEqual(acquire(), 0)
 
     @patch("rogue_bot.bootstrap.preflight.subprocess.run")
     def test_codex_requires_chatgpt_login(self, run):

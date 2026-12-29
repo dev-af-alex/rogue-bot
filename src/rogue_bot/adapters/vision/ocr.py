@@ -5,7 +5,6 @@ import time
 from pathlib import Path
 
 import cv2
-import numpy as np
 
 from rogue_bot.adapters.vision.native_ocr import Engine
 from rogue_bot.bootstrap.config import defaults, install_dir, is_portable
@@ -83,11 +82,15 @@ def ocr_engine():
 
 def _read(frame, rect, threshold, green, multiline):
     region = crop(frame, rect)
-    mask = np.min(region, axis=2) if threshold else cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
     if green:
         mask = region[:, :, 1]
-    if threshold:
-        mask = np.where(mask > threshold, 0, 255).astype("uint8")
+        if threshold:
+            _, mask = cv2.threshold(mask, threshold, 255, cv2.THRESH_BINARY_INV)
+    elif threshold:
+        # A pixel is dark in the mask only if all channels strictly exceed t.
+        mask = cv2.bitwise_not(cv2.inRange(region, (threshold + 1,) * 3, (255,) * 3))
+    else:
+        mask = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
     # Cache only captions and names. Balances, prices and confirmations
     # always go through recognition, even if the previous pixels match.
     if rect not in CACHEABLE or mask.nbytes > 96000:

@@ -19,6 +19,40 @@ class OCRTest(unittest.TestCase):
         self.enterContext(patch.object(ocr._worker, "cache", {}, create=True))
         ocr.reset_ocr_stats()
 
+    def test_masks_match_reference_on_strided_input_at_every_threshold(self):
+        import cv2
+
+        image = np.random.default_rng(42).integers(0, 256, (88, 144, 3), dtype=np.uint8)[:, ::2]
+        rect = (1, 1, 16, 19)
+        region = ocr.crop(image, rect)
+        with patch.object(ocr, "recognize_mask", side_effect=lambda mask, multi: (mask, multi)):
+            for threshold in range(256):
+                for green in (False, True):
+                    ref = (
+                        region[:, :, 1]
+                        if green
+                        else np.min(region, axis=2)
+                        if threshold
+                        else cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
+                    )
+                    if threshold:
+                        ref = np.where(ref > threshold, 0, 255).astype(np.uint8)
+                    mask, multi = ocr.read(image, rect, threshold, green, multiline=True)
+                    self.assertTrue(multi)
+                    self.assertEqual(mask.dtype, np.uint8)
+                    np.testing.assert_array_equal(mask, ref)
+
+    def test_change_thresholds_are_strict_for_each_channel(self):
+        from rogue_bot.adapters.vision.verification import changed
+
+        original = np.zeros((10, 10, 3), np.uint8)
+        for channel in range(3):
+            for difference in (55, 56):
+                for count in (8, 9, 10):
+                    latest = original.copy()
+                    latest.reshape(-1, 3)[:count, channel] = difference
+                    self.assertEqual(changed(original, latest), count > 9 and difference > 55)
+
     def test_dark_reward_requires_received_header_and_claim_prompt(self):
         for prompt, header, screen in [
             ("Tap anywhere to claim", "You Received", "dismiss"),

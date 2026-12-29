@@ -320,6 +320,22 @@ class StoreTest(unittest.TestCase):
                 self.avd.install_update(17063, lambda: False)
         self.assertFalse(self.inputs)
 
+    def test_five_minutes_of_installation_only_tap_once(self):
+        from rogue_bot.adapters.device import play_store
+        from tests.support import Clock
+
+        clock = Clock()
+        self.sleep.side_effect = clock.advance
+        with (
+            patch.object(play_store.time, "monotonic", clock),
+            patch.object(self.avd, "game_version", wraps=self.avd.game_version) as version,
+            self.assertRaises(RuntimeError),
+        ):
+            self.avd.install_update(17063, lambda: False)
+        self.assertEqual(version.call_count, 300)
+        self.assertEqual(self.inputs, [("927", "979")])
+        self.launch.assert_not_called()
+
     def test_timeout_and_stop_never_replay_or_relaunch(self):
         with self.assertRaises(RuntimeError):
             self.avd.install_update(17063, lambda: False)

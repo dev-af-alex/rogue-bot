@@ -103,13 +103,13 @@ class EmulatorTest(unittest.TestCase):
         with self.assertRaises(emulator.SharedMemoryError):
             emulator.decode(image, buffer)
 
-    def receive_shared(self, frames, reads):
+    def receive_shared(self, frames, reads, sequences=None):
         channel = Mock()
         call = MagicMock()
         channel.unary_stream.return_value.return_value = call
         call.__iter__.return_value = [
             Image(
-                seq=i,
+                seq=sequences[i] if sequences else i,
                 timestamp_us=9_900_000 + i,
                 format=ImageFormat(width=1, height=1, format=ImageFormat.RGBA8888),
             )
@@ -142,6 +142,7 @@ class EmulatorTest(unittest.TestCase):
         self.assertEqual(frames.latest.image.tolist(), [[[30, 20, 10]]])
         self.assertAlmostEqual(frames.latest.timestamp, 19.900003)
         self.assertEqual(frames.generation, 2)
+        self.assertEqual(frames.diagnostics()["overwrites"], 2)
         with patch("time.monotonic", return_value=20):
             frames.guard(frames.latest)
             with self.assertRaises(capture.StaleFrame):
@@ -153,6 +154,19 @@ class EmulatorTest(unittest.TestCase):
             self.receive_shared(frames, [b"first", b"second"] * 2)
         self.assertIsNone(frames.latest)
         self.assertEqual(frames.sequence, 0)
+
+    def test_overwrite_then_regression_never_publishes_or_reuses_old_frame(self):
+        frames = capture.FrameBuffer()
+        frames.publish("old", time.monotonic())
+        old = frames.latest
+        pixel = bytes([0, 0, 0, 255])
+        with self.assertRaises(RuntimeError):
+            self.receive_shared(frames, [b"first", b"second", pixel, pixel], sequences=[2, 1])
+        self.assertIsNone(frames.latest)
+        self.assertEqual(frames.sequence, 1)
+        self.assertEqual(frames.overwrites, 1)
+        with self.assertRaises(capture.StaleFrame):
+            frames.guard(old)
 
     def test_unwritten_shared_memory_is_never_published(self):
         image = Image(
@@ -207,6 +221,11 @@ class EmulatorTest(unittest.TestCase):
         ):
             emulator.produce(source)
         self.assertEqual([c.args[3] for c in calls.call_args_list], [True, False])
+        self.assertEqual(source.frames.latest.transport, "grpc-rgb")
+        info = source.frames.diagnostics()
+        self.assertEqual(
+            (info["transport"], info["resets"], info["fallbacks"]), ("grpc-rgb", 1, 1)
+        )
         with self.assertRaises(RuntimeError):
             source.frames.guard(old)
 

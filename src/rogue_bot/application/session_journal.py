@@ -18,6 +18,12 @@ class StepTiming:
     local: float = 0
     codex: float = 0
     verification: float = 0
+    details: dict = field(default_factory=dict)
+
+    def capture_metrics(self, phone, stage):
+        metrics = getattr(phone, "frame_metrics", None)
+        if isinstance(metrics, dict):
+            self.details.setdefault(stage, []).append(metrics)
 
     def durations(self):
         return (
@@ -58,5 +64,6 @@ class SessionJournal:
             activity.phase,
             timing.durations(),
             ocr.ocr_stats(),
+            timing.details,
         )
         journal.append(self.db, event)

@@ -5,7 +5,7 @@ import numpy as np
 from rogue_bot.adapters.vision.verification import changed, preview
 from rogue_bot.application.skills import canonical, policy
 from rogue_bot.domain.series import Series
-from tests.support import decide, make_session, target
+from tests.support import Clock, decide, make_session, target
 
 choose = policy().choose
 score = policy().score
@@ -13,6 +13,43 @@ shop_action = policy().shop_action
 
 
 class StrategyTest(unittest.TestCase):
+    def test_catalog_rejects_normalization_collisions(self):
+        from tools.import_skills import parse
+
+        def row(name):
+            return (
+                '{ name: "' + name + '", category: "a", rarity: "b", code: "c", lv1: "d"\n }\n'
+            )
+
+        source = 'SKILLS_VERSION = "1"\n' + row("Fragile Cold")
+        self.assertEqual(list(parse(source)["skills"]), ["Fragile Cold"])
+        for name in ("Fragile Cold", "FRAGILE COLD", "Fragile-Cold"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                parse(source + row(name))
+
+    def test_canonical_matches_fuzzy_reference(self):
+        from difflib import get_close_matches
+
+        from rogue_bot.domain.strategy import normalize
+
+        names = policy().names
+        variants = ["", "   ", "???", "n/a"]
+        for name in names:
+            mid = len(name) // 2
+            variants.extend(
+                (
+                    name,
+                    name.upper(),
+                    name[:-1],
+                    name + "x",
+                    name[:mid] + "?" + name[mid:],
+                    name[1:],
+                )
+            )
+        for text in variants:
+            old = get_close_matches(normalize(text), names, n=1, cutoff=0.83)
+            self.assertEqual(canonical(text), names[old[0]] if old else None, text)
+
     def test_only_disfavored_skills_without_reroll(self):
         from rogue_bot.adapters.vision.verification import stale
 
@@ -423,14 +460,53 @@ class RunBudgetTest(unittest.TestCase):
         from rogue_bot.application.session import MAX_IDLE_SECONDS
 
         run = self.make_run()
-        run.step = Mock()
-        run.clock = Mock(side_effect=[0, 0, MAX_IDLE_SECONDS - 0.1, MAX_IDLE_SECONDS])
+        run.clock = Clock()
+        times = iter([MAX_IDLE_SECONDS - 0.1, MAX_IDLE_SECONDS])
+
+        def advance():
+            run.clock.now = next(times)
+
+        run.step = Mock(side_effect=advance)
         with (
             patch("rogue_bot.application.session.time.sleep"),
             self.assertRaisesRegex(RuntimeError, "No actions"),
         ):
             run.play()
         self.assertEqual(run.step.call_count, 2)
+
+    def test_round_spike_does_not_keep_stalled_combat_alive_across_pause(self):
+        from unittest.mock import patch
+
+        clock = Clock()
+        run = make_session(self, clock=clock)
+        run.series.phase = "playing"
+        pause = run.folder / "pause"
+
+        def resume():
+            clock.advance(30)
+            pause.unlink()
+
+        run.pause_wait = resume
+        observations = iter([(0, 1), (20, 9), (40, 2), (60, 3)])
+
+        def step():
+            now, number = next(observations)
+            clock.now = now
+            with patch(
+                "rogue_bot.application.session.combat_position", return_value=(number, None)
+            ):
+                run.observe_combat(None)
+            if number == 3:
+                pause.touch()
+                clock.now = 140
+
+        run.step = step
+        with self.assertRaisesRegex(RuntimeError, "No actions"):
+            run.play()
+        self.assertEqual(run.last_action, 30)
+        self.assertEqual(run.last_progress, 50)
+        self.assertEqual(clock(), 170)
+        run.phone.tap.assert_not_called()
 
     def play_auto_combat(self, run, banners):
         from unittest.mock import Mock, patch

@@ -41,6 +41,11 @@ nvidia_libraries() {
     export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
 }
 
+if [[ $# == 0 ]] && systemctl --user is-active --quiet rogue-panel-grpc; then
+    echo "Using the running emulator panel at http://127.0.0.1:8766"
+    unset LD_LIBRARY_PATH VK_ICD_FILENAMES VK_DRIVER_FILES
+    exec xdg-open http://127.0.0.1:8766
+fi
 if [[ ${1:-} == --prepare ]]; then
     nvidia_libraries --prepare
     exit 0
@@ -52,11 +57,6 @@ case "$mode" in
 esac
 if [[ ${1:-} != --avd-only ]]; then
     unset VK_ICD_FILENAMES VK_DRIVER_FILES
-    if [[ $# == 0 ]] && systemctl --user is-active --quiet rogue-panel-grpc; then
-        echo "Using the running emulator panel at http://127.0.0.1:8766"
-        unset LD_LIBRARY_PATH
-        exec xdg-open http://127.0.0.1:8766
-    fi
     export ROGUE_MANAGED_AVD=1
     exec uv run --locked rogue-panel --port 8766 "$@"
 fi

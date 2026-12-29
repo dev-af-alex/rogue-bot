@@ -18,20 +18,36 @@ def probabilities(board):
     order = sorted(colors, key=lambda c: len(masks[c]))
     used = np.zeros(1, dtype=np.uint64)
     layouts = {}
-    for color in order:
+    for color in order[:-1]:
         rows, cols = np.nonzero((used[:, None] & masks[color]) == 0)
         if not len(rows):
             return {}
         layouts = {c: m[rows] for c, m in layouts.items()}
         layouts[color] = cols
         used = used[rows] | masks[color][cols]
+    # Each compatible pair contributes once to the prefix and once to the
+    # last gem. Count both margins without materializing the full layouts.
+    last = order[-1]
+    matches = np.zeros(len(used), dtype=np.int64)
+    last_counts = np.zeros(len(masks[last]), dtype=np.int64)
+    block = 512
+    for start in range(0, len(used), block):
+        compatible = (used[start : start + block, None] & masks[last]) == 0
+        matches[start : start + block] = compatible.sum(axis=1)
+        last_counts += compatible.sum(axis=0)
+    total = last_counts.sum()
+    if not total:
+        return {}
+    counts = {
+        color: np.bincount(indices, weights=matches, minlength=len(masks[color]))
+        for color, indices in layouts.items()
+    }
+    counts[last] = last_counts
     result = {}
-    for color, indices in layouts.items():
-        # Count each placement once, weighted by its compatible layouts.
-        weights = np.bincount(indices, minlength=len(masks[color]))
-        bits = np.arange(49, dtype=np.uint64)
+    bits = np.arange(49, dtype=np.uint64)
+    for color, weights in counts.items():
         occupied = (masks[color][:, None] >> bits) & 1
-        result[color] = (weights @ occupied) / len(used)
+        result[color] = (weights @ occupied) / total
     free = np.maximum(0, 1 - sum(result.values()))
     for x, y in board.revealed:
         free[7 * y + x] = 0

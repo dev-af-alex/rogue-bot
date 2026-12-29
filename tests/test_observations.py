@@ -43,6 +43,32 @@ class OfferVerificationTest(unittest.TestCase):
         self.pixels.return_value = True
         self.assertTrue(self.stale(self.shop, local))
 
+    def test_shop_rejection_identifies_the_guard_without_relaxing_it(self):
+        shop = dict(self.shop, balance_label="123")
+        for reason, changes in (
+            ("stock", {"skills": ["", "Fire Weapon", ""]}),
+            ("stock", {"stat": "HP"}),
+            ("refresh_available", {"refresh": True}),
+            ("balance", {"balance_label": "99"}),
+            ("layout", {"shifted": True}),
+            ("screen", {"screen": "wait"}),
+            ("button", {}),
+            ("image", {}),
+        ):
+            metrics = {}
+            self.pixels.return_value = reason == "button"
+            with (
+                self.subTest(reason=reason),
+                patch.object(verification, "local", return_value=shop | changes),
+                patch.object(verification, "changed", return_value=reason == "image"),
+            ):
+                self.assertTrue(
+                    verification.stale(
+                        None, shop, self.point, self.series, None, metrics=metrics
+                    )
+                )
+                self.assertEqual(metrics, {"shop_rejection": reason})
+
     def test_local_shop_detects_balance_change(self):
         local = dict(self.shop, balance_label="123")
         self.assertFalse(self.stale(local, local))

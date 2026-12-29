@@ -23,24 +23,45 @@ function render(s) {
   showError('error', s.error);
   renderHistory(s, modes);
 }
-let requestId = 0;
-async function refresh() {
-  const id = ++requestId;
+let pendingRefresh, refreshAgain = false, commandVersion = 0;
+
+async function readState() {
+  const version = commandVersion;
   try {
-    const res = await fetch('/state', { cache: 'no-store' });
+    const res = await fetch('/state', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw Error();
     const data = await res.json();
-    if (!busy && id === requestId) render(data);
+    if (!busy && version === commandVersion) render(data);
   } catch {
-    if (id !== requestId) return;
+    if (busy || version !== commandVersion) return;
     renderManual({});
     bind('status', 'page.disconnected');
     $('start').disabled = true;
   }
 }
+
+// Timer, controls and command completion share one reader and one pending update.
+function refresh() {
+  if (pendingRefresh) {
+    refreshAgain = true;
+    return pendingRefresh;
+  }
+  pendingRefresh = (async () => {
+    try {
+      do {
+        refreshAgain = false;
+        await readState();
+      } while (refreshAgain && !busy);
+    } finally {
+      pendingRefresh = null;
+    }
+  })();
+  return pendingRefresh;
+}
 async function command(url, payload) {
   if (busy) return;
   busy = true;
+  commandVersion++;
   $('start').disabled = true;
   let error;
   try {

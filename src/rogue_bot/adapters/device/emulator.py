@@ -161,6 +161,7 @@ def receive(channel, token, frames, shared):
                 try:
                     image = decode(message, buffer)
                 except FrameOverwritten:
+                    frames.record_overwrite()
                     if overwritten:
                         raise
                     # Invalidate outstanding decisions. Only a new message can
@@ -190,6 +191,7 @@ def produce(source):
         for shared in transports:
             if not source.running:
                 return
+            source.frames.set_transport("grpc-mmap" if shared else "grpc-rgb")
             try:
                 return receive(channel, token, source.frames, shared)
             except grpc.RpcError as exc:

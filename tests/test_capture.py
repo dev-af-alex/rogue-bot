@@ -60,6 +60,29 @@ class BufferTest(unittest.TestCase):
         client.send(key)
         self.assertEqual(client.queue.get_nowait(), key)
 
+    def test_full_viewer_queue_never_blocks_new_bot_generation(self):
+        client = Viewer()
+        self.frames.publish("old", time.monotonic())
+        old = self.frames.latest
+        for seq in range(14):
+            client.send(bytes([128 if seq in (0, 13) else 0, seq]))
+        self.assertTrue(client.wait_key)
+        self.assertTrue(client.queue.full())
+        self.frames.reset()
+        self.frames.publish("new", time.monotonic())
+        with self.assertRaises(capture.StaleFrame):
+            self.frames.guard(old)
+        self.frames.guard(self.frames.latest)
+        tail = []
+        while not client.queue.empty():
+            tail.append(client.queue.get_nowait()[1])
+        self.assertLessEqual(len(tail), 12)
+        self.assertEqual(tail, sorted(tail))
+        client.send(bytes([0, 14]))
+        client.send(bytes([128, 15]))
+        self.assertEqual(client.queue.get_nowait(), bytes([128, 15]))
+        self.assertTrue(client.queue.empty())
+
     def test_single_owner_for_bot_and_viewer_in_either_order(self):
         for first, second in [(None, Viewer()), (Viewer(), None)]:
             with (

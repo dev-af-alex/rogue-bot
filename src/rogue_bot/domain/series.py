@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 
 from rogue_bot.domain.encounters import EncounterContext
 from rogue_bot.domain.fishing import Exchange, FishingActivity
-from rogue_bot.domain.modes import SCROLL
+from rogue_bot.domain.modes import DEFAULT_LEVEL, SCROLL
 from rogue_bot.domain.strategy import always_take_shop
 from rogue_bot.domain.worlds import CampaignTarget
 
@@ -29,7 +29,7 @@ class CampaignActivity:
     completed: int = 0
     phase: str = "initial"
     mode: str = "adventure"
-    level: int = 82
+    level: int = DEFAULT_LEVEL
     selected: bool = False
     scrolls: int = 0
     attempt: RunContext = field(default_factory=RunContext)
@@ -85,7 +85,9 @@ class CampaignActivity:
         self.attempt.encounter = EncounterContext()
 
 
-def create_activity(limit, *, mode="adventure", level=82, release_rare=False, **state):
+def create_activity(
+    limit, *, mode="adventure", level=DEFAULT_LEVEL, release_rare=False, **state
+):
     if mode == "fishing":
         activity = FishingActivity(**state)
         if release_rare:

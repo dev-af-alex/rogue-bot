@@ -49,9 +49,7 @@ def modes():
 
 @router.get("/analytics")
 def analytics(request: Request, run: str = ""):
-    from rogue_bot.application.analytics import summarize
-
-    return summarize(request.app.state.control.root, run)
+    return request.app.state.analytics.summarize(request.app.state.control.root, run)
 
 
 @router.get("/state")
@@ -217,7 +215,10 @@ def create_app(controller=None):
                 control.thread.join(timeout=5)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    from rogue_bot.application.analytics import AnalyticsCache
+
     app.state.control = control
+    app.state.analytics = AnalyticsCache()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.exception_handler(SessionConflict)

@@ -46,7 +46,10 @@ class SkillPolicy:
         }
 
     def canonical(self, text):
-        matches = get_close_matches(normalize(text), self.names, n=1, cutoff=0.83)
+        key = normalize(text)
+        if key in self.names:
+            return self.names[key]
+        matches = get_close_matches(key, self.names, n=1, cutoff=0.83)
         return self.names[matches[0]] if matches else None
 
     def score(self, name, owned):

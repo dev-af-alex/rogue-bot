@@ -59,16 +59,24 @@ class Phone:
     def frame(self):
         requested = time.monotonic()
         self.verify()
+        verified = time.monotonic()
+        metrics = self.frame_metrics = {"focus": verified - requested, "transport": self.mode}
         if self.mode != "adb":
             from rogue_bot.adapters.device import capture
 
             if self.source is None:
                 self.source = capture.acquire(self.serial, mode=self.mode)
             self.last = self.source.frames.read(max(self.after_input, requested))
-            if time.monotonic() - requested > 0.5:
+            received = time.monotonic()
+            metrics["frame_wait"] = received - verified
+            metrics["transport"] = self.last.transport or self.mode
+            if received - requested > 0.5:
                 self.verify()
+                metrics["refocus"] = time.monotonic() - received
             return self.last.image
-        return self.screenshot()
+        image = self.screenshot()
+        metrics["frame_wait"] = time.monotonic() - verified
+        return image
 
     def wait_for_signal(self, visible, cancelled, timeout):
         """Watch the video only. A signal always requires a new verified frame."""

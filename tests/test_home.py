@@ -22,6 +22,22 @@ class NavigatorTest(unittest.TestCase):
 
 
 class PanelTest(unittest.TestCase):
+    def test_short_pages_require_an_unbroken_overlap(self):
+        from itertools import product
+
+        pages = [labels for n in range(1, 4) for labels in product(("a", "b", ""), repeat=n)]
+        for a, b in product(pages, repeat=2):
+            search = ScrollableList("events", "target")
+            first = search.advance(page("events", *a, top=True))[0]
+            if "" in a:
+                self.assertEqual(first, "unknown")
+                continue
+            self.assertEqual(first, "later")
+            second = search.advance(page("events", *b, bottom=True))[0]
+            overlap = any(a[i:] == b[: len(a) - i] for i in range(len(a)))
+            expected = "absent" if overlap and a != b and "" not in b else "unknown"
+            self.assertEqual(second, expected, (a, b))
+
     def test_find_reordered_and_skip_unknown(self):
         for panel in ("events", "offers"):
             for labels in [("?", "fish"), ("fish", "other")]:

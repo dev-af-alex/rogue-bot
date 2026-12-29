@@ -18,21 +18,36 @@ from rogue_bot.domain.series import create_activity
 
 def frame_path(folder, name):
     path = (folder / name).resolve()
-    if path.parent != folder.resolve() or path.suffix != ".png":
+    if path.parent != folder or path.suffix != ".png":
         raise ValueError("Invalid journal frame path")
     return path
 
 
+def journal_rows(folder, upper):
+    # The log is append-only. Close each read transaction before decoding frames.
+    last = 0
+    while last < upper:
+        with reader(folder) as db:
+            rows = db.execute(
+                """SELECT rowid,frame,view,action,image_required FROM log
+                WHERE rowid>? AND rowid<=? ORDER BY rowid LIMIT 512""",
+                (last, upper),
+            ).fetchall()
+        if not rows:
+            raise ValueError("Journal changed during replay")
+        for last, frame, raw, action, required in rows:
+            yield frame, raw, action, required
+
+
 def replay(folder, *, check_ocr=False):
+    folder = folder.resolve()
     counts = Counter()
     with reader(folder) as db:
         mode, level = db.execute("SELECT mode,level FROM settings").fetchone()
         limit = db.execute("SELECT requested FROM launches LIMIT 1").fetchone()[0]
-        rows = db.execute(
-            "SELECT frame,view,action,image_required FROM log ORDER BY rowid"
-        ).fetchall()
+        upper = db.execute("SELECT coalesce(max(rowid),0) FROM log").fetchone()[0]
     series = create_activity(limit, mode=mode, level=level)
-    for name, raw, action, required in rows:
+    for name, raw, action, required in journal_rows(folder, upper):
         view = json.loads(raw)
         if name:
             counts["observations"] += 1

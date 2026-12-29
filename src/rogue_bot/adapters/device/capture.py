@@ -25,6 +25,7 @@ class VideoFrame:
     sequence: int
     timestamp: float
     generation: int
+    transport: str | None = None
 
 
 def game_image(frame):
@@ -42,13 +43,26 @@ class StaleFrame(RuntimeError):
 
 
 class FrameBuffer:
-    def __init__(self):
+    def __init__(self, transport=None):
+        self.transport = transport
+        self.overwrites = 0
+        self.fallbacks = 0
         self.changed = Condition()
         self.latest = None
         self.samples = deque(maxlen=240)
         self.sequence = 0
         self.generation = 0
         self.error = None
+
+    def record_overwrite(self):
+        with self.changed:
+            self.overwrites += 1
+
+    def set_transport(self, transport):
+        with self.changed:
+            if self.transport == "grpc-mmap" and transport == "grpc-rgb":
+                self.fallbacks += 1
+            self.transport = transport
 
     def reset(self, error=None):
         with self.changed:
@@ -62,7 +76,9 @@ class FrameBuffer:
         with self.changed:
             self.samples.append(timestamp)
             self.sequence += 1
-            self.latest = VideoFrame(image, self.sequence, timestamp, self.generation)
+            self.latest = VideoFrame(
+                image, self.sequence, timestamp, self.generation, self.transport
+            )
             self.changed.notify_all()
 
     def diagnostics(self):
@@ -71,6 +87,10 @@ class FrameBuffer:
                 return None
             now = time.monotonic()
             return dict(
+                transport=self.transport,
+                resets=self.generation,
+                overwrites=self.overwrites,
+                fallbacks=self.fallbacks,
                 fps=sum(ts > now - 1 for ts in self.samples),
                 ms=max(0, round((now - self.latest.timestamp) * 1000)),
             )
@@ -155,7 +175,7 @@ class Source:
     def __init__(self, serial, mode="scrcpy"):
         self.serial = serial
         self.mode = mode
-        self.frames = FrameBuffer()
+        self.frames = FrameBuffer(mode)
         self.viewer = None
         self.readers = 0
         self.running = True

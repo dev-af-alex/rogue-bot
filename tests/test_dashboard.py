@@ -25,6 +25,37 @@ class DashboardTest(unittest.TestCase):
                 check_phone(phone, 82)
         phone.tap.assert_not_called()
 
+    def test_new_folder_replaces_history_even_at_same_rowid(self):
+        from contextlib import closing
+
+        from rogue_bot.adapters.storage import journal
+        from rogue_bot.interfaces.dashboard import state
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            controller = Controller(root)
+            request = Mock()
+            request.app.state.control = controller
+            for name in ("first", "next"):
+                folder = controller.folder = root / name
+                folder.mkdir()
+                with closing(journal.open_journal(folder / "run.db")) as db:
+                    journal.bind_series(db, "adventure", 82, 1)
+                    journal.launch(db, 1, False)
+                    with db:
+                        db.execute(
+                            "INSERT INTO log VALUES (0,?,'{}','home',0)", (name + ".png",)
+                        )
+                    snapshot = state(request)
+                    self.assertEqual(
+                        (snapshot["run"], snapshot["frame"]), (name, name + ".png")
+                    )
+                    self.assertTrue(snapshot["saved"].local_only)
+                    journal.begin_input(db, "pending.png", "camp")
+                    self.assertIsNone(state(request)["saved"])
+            with self.assertRaises(SessionConflict):
+                controller.start(None, resume_id="first")
+
     def test_local_default_on_start_and_resume(self):
         for resume in (False, True):
             with (

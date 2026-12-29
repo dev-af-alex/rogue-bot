@@ -35,6 +35,10 @@ def open_journal(path):
             raise RuntimeError(Message("wal"))
         if not version:
             create_schema(db)
+        # Optional data for new observations. Version-one readers ignore this table.
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS step_details(frame TEXT PRIMARY KEY, metrics TEXT)"
+        )
         return db
     except BaseException:
         db.close()
@@ -67,6 +71,7 @@ class Observation:
     phase: str
     durations: tuple[float, float, float, float, float]
     ocr: dict
+    details: dict | None = None
 
 
 def bind_series(db, mode, level, count):
@@ -175,9 +180,31 @@ def append(db, event):
             "INSERT INTO ocr_timing VALUES (?,?,?,?)",
             (frame, event.ocr["calls"], event.ocr["hits"], event.ocr["seconds"]),
         )
+        if event.details:
+            db.execute(
+                "INSERT INTO step_details VALUES (?,?)",
+                (frame, json.dumps(event.details, separators=(",", ":"))),
+            )
         if event.action:
             db.execute("UPDATE inputs SET completed=? WHERE frame=?", (now, frame))
 
 
 def has_history(db):
     return db.execute("SELECT 1 FROM log LIMIT 1").fetchone() is not None
+
+
+def journal_key(folder, db):
+    info = (folder / "run.db").stat()
+    settings = db.execute("SELECT mode,level FROM settings").fetchone()
+    return folder, info.st_dev, info.st_ino, settings
+
+
+def can_extend(db, log):
+    # A replaced/truncated journal or a backwards wall clock needs a full sort.
+    if not log.last_row:
+        return True
+    return db.execute(
+        """SELECT EXISTS(SELECT 1 FROM log WHERE rowid=? AND ts=?)
+        AND NOT EXISTS(SELECT 1 FROM log WHERE rowid>? AND ts<?)""",
+        (log.last_row, log.last_time, log.last_row, log.last_time),
+    ).fetchone()[0]

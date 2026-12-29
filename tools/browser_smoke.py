@@ -109,9 +109,12 @@ def mock_video(page, *, emulator=False):
           window.streams++;
           const body = new ReadableStream({
             start(controller) {
-              const next = () => controller.enqueue(new Uint8Array(window.emulator
-                ? [0x80,0,0,11,0,0,0,42,0,0,1,7,66,0,30]
-                : [0x80,0,0,7,0,0,1,7,66,0,30]));
+              const next = () => {
+                const packet = new Uint8Array(window.emulator
+                  ? [0x80,0,0,11,0,0,0,42,0,0,1,7,66,0,30]
+                  : [0x80,0,0,7,0,0,1,7,66,0,30]);
+                for (const byte of packet) controller.enqueue(Uint8Array.of(byte));
+              };
               next();
               const timer = window.emulator && setInterval(next, 100);
               options.signal.addEventListener('abort', () => {clearInterval(timer); controller.close();});
@@ -129,7 +132,7 @@ def mock_video(page, *, emulator=False):
             frame.timestamp = chunk.timestamp;
             frame.displayWidth = frame.width = window.emulator ? 1272 : 318;
             frame.displayHeight = frame.height = window.emulator ? 2772 : 693;
-            frame.close = () => {};
+            frame.close = () => { window.closedFrames = (window.closedFrames || 0) + 1; };
             this.output(frame);
           }
           close() { this.state = 'closed'; }
@@ -234,7 +237,17 @@ def check_managed(browser, url):
     def power(route):
         commands.append(route.request.url.split("/")[-1])
         device.update(
-            state="game", owned=True, renderer="Simulated GPU", capture={"fps": 22, "ms": 16}
+            state="game",
+            owned=True,
+            renderer="Simulated GPU",
+            capture={
+                "fps": 22,
+                "ms": 16,
+                "transport": "grpc-rgb",
+                "resets": 2,
+                "overwrites": 2,
+                "fallbacks": 1,
+            },
         )
         route.fulfill(json={"ok": True})
 
@@ -262,6 +275,7 @@ def check_managed(browser, url):
     page.locator("#deviceDetails summary").click()
     expect(page.locator("#renderer")).to_contain_text("Simulated GPU")
     expect(page.locator("#captureStats")).to_contain_text("22")
+    expect(page.locator("#captureStats")).to_contain_text("grpc-rgb")
     page.once("dialog", lambda dialog: dialog.dismiss())
     page.locator("#stopDevice").click()
     assert commands == ["start"]
@@ -349,6 +363,7 @@ def check_panel(browser, url, control):
     expect(page.locator("#total")).to_have_text("30 energy")
     page.locator("#watch").click()
     expect(page.locator("#caption")).to_have_text("Live · 318 × 693")
+    assert page.evaluate("window.closedFrames") == 1
     language.select_option("ru")
     expect(page.locator("#caption")).to_have_text("В эфире · 318 × 693")
     expect(page.locator("#phone")).to_be_visible()
@@ -376,6 +391,83 @@ def check_panel(browser, url, control):
     expect(page.locator("#start")).to_be_visible()
     assert not errors, errors
     page.close()
+
+
+def check_slow_state(browser, url):
+    page = browser.new_page()
+    page.route("**/setup", lambda route: route.fulfill(json={"enabled": False}))
+    page.add_init_script("""
+        const get = window.fetch;
+        window.polls = {active: 0, peak: 0, done: 0};
+        window.fetch = async (url, options) => {
+          if (url !== '/state') return get(url, options);
+          polls.peak = Math.max(polls.peak, ++polls.active);
+          const data = await (await get(url, options)).json();
+          if (!polls.done) await new Promise(resolve => setTimeout(resolve, 2100));
+          data.history = [['12:00:00', {stat:'ATK'}, 'stat']];
+          polls.done++;
+          polls.active--;
+          return new Response(JSON.stringify(data));
+        };
+    """)
+    page.goto(url)
+    page.wait_for_selector("#history article", state="attached", timeout=6000)
+    assert page.evaluate("polls.peak") == 1
+    page.evaluate("window.firstAction = document.querySelector('#history article')")
+    page.evaluate("document.dispatchEvent(new Event('controlchange'))")
+    page.wait_for_function("polls.done >= 2")
+    assert page.evaluate("firstAction === document.querySelector('#history article')")
+    page.evaluate("""async () => {
+        const {renderHistory} = await import('/static/history.js');
+        const actions = [['12:00:00', {stat:'ATK'}, 'stat'], ['12:00:00', {stat:'HP'}, 'stat']];
+        const history = document.getElementById('history');
+        renderHistory({run:'A', history:actions}, {});
+        if (history.children.length !== 2) throw Error('Actions merged by timestamp');
+        const old = history.firstChild;
+        renderHistory({run:'B', history:actions}, {});
+        if (history.firstChild === old) throw Error('Previous run retained');
+        renderHistory({run:'B', history:Array(200).fill(['12:00:01', {}, null])}, {});
+        if (history.querySelector('article')) throw Error('Expired action retained');
+    }""")
+    check_video_packets(page)
+    page.close()
+
+
+def check_video_packets(page):
+    page.evaluate("""async () => {
+        const {accessUnits} = await import('/static/video.js');
+        async function parse(bytes, step) {
+          const packets = [];
+          const body = new ReadableStream({start(c) {
+            for(let i=0; i<bytes.length; i+=step) c.enqueue(bytes.subarray(i,i+step));
+            c.close();
+          }});
+          for await (const packet of accessUnits(body)) packets.push(packet);
+          return packets;
+        }
+        const bytes = Uint8Array.of(128,0,0,3,12,10,11,0,0,0,1,93);
+        for (let step=1;step<=bytes.length;step++) {
+          const packets = await parse(bytes,step);
+          if (packets.length!==2 || packets[0].type!=='key' || packets[1].type!=='delta'
+              || packets[0].data.join()!=='12,10,11' || packets[1].data.join()!=='93')
+            throw Error('Frame boundary lost');
+        }
+        if ((await parse(bytes.subarray(0,6),2)).length) throw Error('Incomplete frame');
+        for(const n of [0,8388609]) {
+          const header=new Uint8Array(4);
+          new DataView(header.buffer).setUint32(0,n);
+          let rejected=false;
+          try { await parse(header,1); } catch(e) { rejected=e.message==='Invalid video packet'; }
+          if(!rejected) throw Error('Invalid length accepted');
+        }
+        const max = new Uint8Array(8388612);
+        new DataView(max.buffer).setUint32(0,8388608);
+        if ((await parse(max,65536))[0].data.length!==8388608) throw Error('Truncated frame');
+        let cancelled = false;
+        const stream = new ReadableStream({start(c){c.enqueue(bytes)},cancel(){cancelled=true}});
+        for await(const packet of accessUnits(stream)) break;
+        if(!cancelled) throw Error('Reader left open');
+    }""")
 
 
 def smoke():
@@ -415,6 +507,7 @@ def smoke():
                 )
                 check_language_fallback(browser, url)
                 check_emulator_setup(browser, url)
+                check_slow_state(browser, url)
                 check_panel(browser, url, control)
                 check_manual(browser, url)
                 check_managed(browser, url)

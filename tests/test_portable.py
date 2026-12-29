@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from importlib.metadata import distribution
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from rogue_bot.bootstrap import portable
@@ -77,6 +77,17 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             portable.restore(self.zip, self.dest, {"../outside": self.expected[self.path]})
         self.assertFalse((self.root / "outside").exists())
+
+    def test_stream_interruption_keeps_previous_tool_at_block_boundaries(self):
+        target = self.root / "tool.exe"
+        target.write_bytes(b"old")
+        for length in (0, 2**20 - 1, 2**20, 2**20 + 1):
+            stream = Mock()
+            stream.read.side_effect = [b"x" * length, OSError("interrupted")]
+            with self.subTest(length=length), self.assertRaises((OSError, RuntimeError)):
+                portable.install_stream(stream, target, "0" * 64)
+            self.assertEqual(target.read_bytes(), b"old")
+            self.assertEqual(list(self.root.iterdir()), [target])
 
     def test_failed_download_keeps_existing_file(self):
         self.zip.write_bytes(b"previous")

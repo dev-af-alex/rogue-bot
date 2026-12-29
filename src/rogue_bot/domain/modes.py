@@ -8,9 +8,10 @@ class Mode:
     default_level: int | None = None
 
 
+DEFAULT_LEVEL = 82
 MODES = {
     "adventure": Mode("Adventure", 5),
-    "elite": Mode("Elite", 15, 82),
+    "elite": Mode("Elite", 15, DEFAULT_LEVEL),
     "fishing": Mode("Fishing Journey", 0),
 }
 ENTRY_SCREENS = {"home", "challenge", "elite", "notice"}

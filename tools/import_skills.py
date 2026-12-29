@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from urllib.request import urlopen
 
+from rogue_bot.domain.strategy import normalize
+
 URL = "https://rogue.desoware.nl/assets/js/skills_catalog.js"
 
 
@@ -35,9 +37,17 @@ def effect_sources(page, skills):
 def parse(source):
     version = re.search(r'SKILLS_VERSION = "(\w+)"', source)[1]
     skills = {}
-    for entry in re.findall(r"\{ name: .*?\n *\}", source, re.S):
+    names = {}
+    for match in re.finditer(r"\{ name: .*?\n *\}", source, re.S):
+        entry = match.group()
         fields = dict(re.findall(r'(\w+): "([^"]*)"', entry))
         name = fields["name"]
+        key = normalize(name)
+        if not key or key in names:
+            raise ValueError(
+                f"Invalid or duplicate skill: {name!r} (previous: {names.get(key)!r})"
+            )
+        names[key] = name
         skills[name] = {key: fields[key] for key in ("category", "rarity", "code")}
         skills[name]["levels"] = [key for key in fields if key.startswith("lv")]
     if len(skills) != source.count("{ name:") or "Fragile Cold" not in skills:

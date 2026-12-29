@@ -38,14 +38,20 @@ class RecognitionService:
                 recorder=self.recorder,
             )
             timing.local = time.monotonic() - start
+            timing.details["fishing"] = timing.local
             return view
-        if self.codex_snap is not None and changed(self.codex_snap, snapshot):
-            self.codex_snap = None
+        if self.codex_snap is not None:
+            if changed(self.codex_snap, snapshot):
+                self.codex_snap = None
+            timing.details["fallback_diff"] = time.monotonic() - start
         encounter = activity.attempt.encounter
         view = None
         if activity.phase != "playing":
+            before = time.monotonic()
             view = entry_screen(frame, activity.level)
+            timing.details["entry_screen"] = time.monotonic() - before
         if view is None:
+            before = time.monotonic()
             view = local(
                 frame,
                 prefer_shop=activity.prefer_shop,
@@ -54,7 +60,10 @@ class RecognitionService:
                 if encounter.retry_reason == "dealing"
                 else None,
             )
+            timing.details["local"] = time.monotonic() - before
+        before = time.monotonic()
         view = encounter.recheck(view, clock)
+        timing.details["recheck"] = time.monotonic() - before
         timing.local = time.monotonic() - start
         if view or not self.allow_codex:
             return view or {"screen": "unknown"}

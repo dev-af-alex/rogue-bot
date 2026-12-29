@@ -13,6 +13,21 @@ def packet(flags, data):
 
 
 class LiveTest(unittest.IsolatedAsyncioTestCase):
+    async def test_every_packet_split_preserves_config_key_and_pts(self):
+        raw = (
+            packet(scrcpy.CONFIG, b"sps")
+            + packet(scrcpy.KEY | 123000, b"idr")
+            + packet(250000, b"p")
+        )
+        for split in range(1, len(raw) + 1):
+            reader = asyncio.StreamReader()
+            reader.feed_data(raw[:split])
+            asyncio.get_running_loop().call_soon(reader.feed_data, raw[split:])
+            frames = scrcpy.timed_packets(reader)
+            self.assertEqual(await anext(frames), (0.123, b"\x80\0\0\x06spsidr"))
+            self.assertEqual(await anext(frames), (0.25, b"\0\0\0\x01p"))
+            await frames.aclose()
+
     async def test_config_joins_keyframe_and_changes_on_rotation(self):
         reader = asyncio.StreamReader()
         frames = scrcpy.timed_packets(reader)

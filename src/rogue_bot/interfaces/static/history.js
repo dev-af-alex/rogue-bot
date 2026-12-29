@@ -1,6 +1,6 @@
 import { $, bind, label, t } from './i18n.js';
 
-let historyRows = [];
+let historyRows = [], historyKey;
 document.addEventListener('localechange', drawHistory);
 
 export function renderHistory(s, modes) {
@@ -16,13 +16,16 @@ export function renderHistory(s, modes) {
   $('winCell').hidden = fishing || s.stats?.wins == null;
   $('wins').textContent = s.stats?.wins ?? '—';
   $('callCell').hidden = !s.stats?.calls;
-  historyRows = s.history;
+  const rows = s.history.filter((row) => row[2] || row[1].grade);
+  const key = JSON.stringify([s.run, rows]);
+  if (historyKey === key) return;
+  historyKey = key;
+  historyRows = rows;
   drawHistory();
 }
 
 function drawHistory() {
   const rows = historyRows
-    .filter((row) => row[2] || row[1].grade)
     .map(([ts, v, action]) => {
       const row = document.createElement('article'),
         time = document.createElement('time'),

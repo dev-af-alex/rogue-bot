@@ -316,6 +316,21 @@ class WindowsAVDTest(unittest.TestCase):
                 self.avd.shutdown()
             adb.assert_not_called()
 
+    def test_owner_is_checked_again_if_port_pid_changes_before_shutdown(self):
+        self.avd.launcher = self.launcher
+        changed = {(5554, 18), (5555, 18), (8554, 99)}
+        self.sockets.side_effect = [self.ports, changed]
+        with (
+            patch.object(self.avd, "inspect", return_value="game"),
+            patch.object(self.avd, "adb") as adb,
+        ):
+            self.assertTrue(self.avd.snapshot()["owned"])
+            self.assertEqual(self.sockets.call_count, 1)
+            with self.assertRaises(RuntimeError):
+                self.avd.shutdown()
+            self.assertEqual(self.sockets.call_count, 2)
+            adb.assert_not_called()
+
     def test_shutdown_waits_for_process_ports_and_adb_after_single_kill(self):
         self.avd.launcher = self.launcher
         self.sockets.side_effect = [self.ports, {(5554, 18)}, set()]

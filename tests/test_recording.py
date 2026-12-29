@@ -51,6 +51,75 @@ class RecordingTest(unittest.TestCase):
             r.flush()
             self.assertEqual(path.exists(), mode != "decisions")
 
+    def test_rejected_shop_observation_records_separate_capture_and_recheck(self):
+        import json
+
+        run = make_session(self)
+        run.series.phase = "playing"
+        offer = dict(
+            screen="shop", skills=["", "", ""], balance_label="120", stat="ATK", refresh=False
+        )
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+
+        def capture():
+            run.phone.frame_metrics = dict(transport="grpc-mmap", focus=0.01, frame_wait=0.02)
+            return frame
+
+        run.phone.frame.side_effect = capture
+        with (
+            patch("rogue_bot.application.recognition.local", return_value=offer),
+            patch(
+                "rogue_bot.adapters.vision.verification.local",
+                return_value=dict(offer, balance_label="110"),
+            ),
+        ):
+            run.step()
+        raw, action, payload = run.db.execute(
+            "SELECT view,action,metrics FROM log JOIN step_details USING(frame)"
+        ).fetchone()
+        self.assertEqual(json.loads(raw), {"stale": offer})
+        self.assertIsNone(action)
+        metrics = json.loads(payload)
+        self.assertEqual(metrics["shop_rejection"], "balance")
+        self.assertIn("recheck", metrics)
+        self.assertIn("local", metrics)
+        self.assertNotIn("entry_screen", metrics)
+        for stage in ("capture", "verification"):
+            self.assertEqual(metrics[stage], [run.phone.frame_metrics])
+        run.phone.tap.assert_not_called()
+
+    def test_slow_encoding_expiration_and_retry_after_failed_flush(self):
+        r = Recorder(seconds=2)
+        encode = cv2.imencode
+
+        def delayed(*args):
+            self.now.return_value += 0.25
+            return encode(*args)
+
+        with patch.object(cv2, "imencode", side_effect=delayed):
+            expired = self.send(r, 0)
+            first = self.send(r, 1)
+            last = self.send(r, 2.5)
+            decision = self.send(r, 3, "shop", "exit")
+        pending = sum(data.nbytes for _, _, data in r.pending)
+        self.assertTrue(decision.exists())
+        self.assertEqual([path for _, path, _ in r.pending], [first, last])
+        write = Path.write_bytes
+
+        def fail_second(path, data):
+            if path == last:
+                raise OSError("disk full")
+            return write(path, data)
+
+        with patch.object(Path, "write_bytes", fail_second), self.assertRaises(OSError):
+            r.flush()
+        self.assertEqual([path for _, path, _ in r.pending], [last])
+        self.assertEqual(first.stat().st_size + r.pending[0][2].nbytes, pending)
+        r.flush()
+        self.assertTrue(last.exists())
+        self.assertFalse(expired.exists())
+        self.assertFalse(r.pending)
+
     def test_still_screen_saves_context_and_movement_clears_warning(self):
         r = Recorder()
         self.send(r, 0)

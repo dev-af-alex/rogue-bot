@@ -25,7 +25,7 @@ from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.decisions import TAPS
 from rogue_bot.domain.fishing import FishingActivity
-from rogue_bot.domain.modes import SCROLL
+from rogue_bot.domain.modes import DEFAULT_LEVEL, SCROLL
 from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.series import FINISH, create_activity
 
@@ -59,7 +59,7 @@ class Run:
         *,
         phone,
         mode="adventure",
-        level=82,
+        level=DEFAULT_LEVEL,
         join=False,
         release_rare=False,
         recorder=None,
@@ -166,7 +166,11 @@ class Run:
             self.apply(view, action, observed=True)
 
     def stale(self, view, point):
-        return self.verifier.stale(self.phone, self.snap, view, point)
+        stale = self.verifier.stale(
+            self.phone, self.snap, view, point, metrics=self.timing.details
+        )
+        self.timing.capture_metrics(self.phone, "verification")
+        return stale
 
     def begin_observation(self, frame=None):
         self.wait_point = None
@@ -175,6 +179,7 @@ class Run:
         self.timing = StepTiming()
         if frame is None:
             frame = self.phone.frame()
+            self.timing.capture_metrics(self.phone, "capture")
         self.timing.capture = time.monotonic() - self.timing.start
         self.snap = preview(frame)
         self.path = self.folder / f"{time.time_ns()}.png"
