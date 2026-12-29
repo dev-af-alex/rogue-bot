@@ -36,7 +36,9 @@ class ManualTest(unittest.TestCase):
     def fresh(self, age=0):
         self.source.frames.publish("pixels", time.monotonic() - age)
         self.view.sent(self.source.frames.latest)
-        return Gesture(frame=self.source.frames.sequence, start=self.point)
+        return Gesture.model_validate(
+            {"frame": self.source.frames.sequence, "start": self.point}
+        )
 
     def test_only_parked_worker_allows_input_and_resume_revokes_it(self):
         self.control.status = "running"
@@ -147,6 +149,14 @@ class ManualTest(unittest.TestCase):
             self.control.gesture(self.token, self.fresh())
         self.phone.gesture.assert_not_called()
 
+    def test_detached_source_cannot_authorize_a_gesture(self):
+        self.control.handover(self.token, True)
+        gesture = self.fresh()
+        self.view.source = None
+        with self.assertRaises(RuntimeError):
+            self.control.gesture(self.token, gesture)
+        self.phone.gesture.assert_not_called()
+
     def test_manual_update_after_error_requires_verified_managed_listing(self):
         device = self.control.device = Mock()
         device.focus.return_value = f"Window{{123 u0 {SHEET}}}"
@@ -172,11 +182,13 @@ class ManualTest(unittest.TestCase):
 
     def test_native_swipe_and_strict_bounds(self):
         phone = Mock()
-        g = Gesture(frame=1, start=self.point, end={"x": 30, "y": 0}, duration=420)
+        g = Gesture.model_validate(
+            {"frame": 1, "start": self.point, "end": {"x": 30, "y": 0}, "duration": 420}
+        )
         Phone.gesture(phone, g.start, g.end, g.duration)
         phone.adb.assert_called_once_with(
             "shell", "input", "swipe", "937", "1777", "30", "0", "420"
         )
         for extra in ({"x": 1272}, {"y": 2772}, {"x": -1}, {"x": "5"}, {"x": True}):
             with self.assertRaises(ValidationError):
-                Gesture(frame=1, start=self.point | extra)
+                Gesture.model_validate({"frame": 1, "start": self.point | extra})

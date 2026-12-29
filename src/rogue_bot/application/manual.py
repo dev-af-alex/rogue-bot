@@ -8,6 +8,7 @@ from threading import Lock
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rogue_bot.adapters.device.capture import Source
 from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.device.managed import SERIAL
 from rogue_bot.adapters.device.phone import Phone
@@ -39,7 +40,7 @@ class View:
 
     def __init__(self):
         self.token = secrets.token_urlsafe(24)
-        self.source = None
+        self.source: Source | None = None
         self._lock = Lock()
         self._sent = deque(maxlen=48)
         self._after = 0
@@ -63,11 +64,11 @@ class View:
             lock, self._device_lock = self._device_lock, None
             lock.close()
 
-    def send(self, gesture, *, device=None):
+    def send(self, gesture: Gesture, *, device=None):
         with self._lock:
             frame = next((f for f in reversed(self._sent) if f.sequence == gesture.frame), None)
         source = self.source
-        if not frame or frame.timestamp <= self._after or not source.running:
+        if not frame or frame.timestamp <= self._after or source is None or not source.running:
             raise RuntimeError(Message("stale_frame"))
         phone = Phone(source.mode)
         if phone.serial != source.serial or not phone.serial.startswith("emulator-"):
@@ -117,7 +118,7 @@ class ManualControl:
         return self.view
 
     def revoke(self):
-        if self.enabled:
+        if self.view and self.view.manual:
             try:
                 self.view.disable()
             except Exception:

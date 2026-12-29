@@ -3,9 +3,11 @@
 import subprocess
 import time
 from contextlib import ExitStack, closing
+from pathlib import Path
 from threading import Event, Lock, Thread
 
 from rogue_bot.adapters.device.lock import lock_phone
+from rogue_bot.adapters.device.managed import BaseAVD
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.storage.history import ResumeCheck, check_resume, latest_folder
 from rogue_bot.adapters.storage.recording import Recorder
@@ -90,19 +92,21 @@ def failure_message(exc):
 
 
 class Controller:
-    def __init__(self, root, *, device=None):
+    def __init__(self, root: Path, *, device: BaseAVD | None = None):
         self.root = root
         self.wizard = None
         if is_portable():
+            if device is not None and not hasattr(device, "check_installation"):
+                raise RuntimeError(Message("avd_sdk"))
             self.wizard = Wizard(
                 root.parent, check_avd=device.check_installation if device else None
             )
         self.lock = Lock()
         self.thread = None
-        self.folder = None
+        self.folder: Path | None = None
         self.status = "idle"
         self.error = None
-        self.options = None
+        self.options: Options | None = None
         self.recorder = None
         self.input_control = ManualControl()
         self.device = device
@@ -116,6 +120,11 @@ class Controller:
             status = self.wizard.snapshot()
             if status["busy"] or not status["ready"] or not status["completed"]:
                 raise SessionConflict(Message("finish_setup"))
+
+    def _series_folder(self) -> Path:
+        if self.folder is None:
+            raise SessionConflict(Message("no_active"))
+        return self.folder
 
     def device_command(self, action):
         with self.lock:
@@ -142,6 +151,8 @@ class Controller:
                 self.device_action = "updating" if status == "updating" else "checking"
 
         try:
+            if self.device is None:
+                raise SessionConflict(Message("avd_busy"))
             with closing(lock_phone(data_dir() / "phone.lock")):
                 if action in ("stop", "restart"):
                     self.device.shutdown()
@@ -201,7 +212,7 @@ class Controller:
             if self.device_action or (self.active and self.status != "running"):
                 raise SessionConflict(Message("manual_wait"))
             if self.active:
-                (self.folder / "pause").touch()
+                (self._series_folder() / "pause").touch()
             view.enable(self.active)
 
     def gesture(self, token, gesture):
@@ -286,7 +297,10 @@ class Controller:
             self.error = failure_message(exc)
             raise
 
-    def _prepare_device(self, folder, resume):
+    def _prepare_device(self, folder: Path, resume: bool) -> Autonomy | None:
+        if self.device is None:
+            return None
+
         def cancelled():
             return self.status == "stopping" or (not resume and (folder / "stop").exists())
 
@@ -296,7 +310,7 @@ class Controller:
         return Autonomy(self.device, cancelled, self._report)
 
     def _open_session(self, stack, folder, options, resume, device_lock):
-        autonomy = self._prepare_device(folder, resume) if self.device else None
+        autonomy = self._prepare_device(folder, resume)
         phone = stack.enter_context(owned(Phone()))
         with self.lock:
             if self.status == "stopping":
@@ -329,7 +343,7 @@ class Controller:
 
     def _power_off(self):
         with self.lock:
-            if self.status == "stopping" or self.manual:
+            if self.device is None or self.status == "stopping" or self.manual:
                 return
             self.status = "powering_off"
         try:
@@ -402,7 +416,7 @@ class Controller:
                 self.cancel_open.set()
                 return
             if self.active and self.status != "powering_off":
-                (self.folder / "stop").touch()
+                (self._series_folder() / "stop").touch()
                 self.status = "stopping"
             self.input_control.revoke()
 
@@ -410,7 +424,7 @@ class Controller:
         with self.lock:
             if self.status != "running":
                 raise SessionConflict(Message("no_active"))
-            flag = self.folder / "pause"
+            flag = self._series_folder() / "pause"
             if paused:
                 flag.touch()
             else:

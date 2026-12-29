@@ -4,6 +4,7 @@ import asyncio
 import logging
 from contextlib import ExitStack
 from queue import Empty
+from typing import TYPE_CHECKING
 
 import anyio
 from fastapi.responses import StreamingResponse
@@ -15,11 +16,14 @@ from rogue_bot.adapters.device.video import encoder as encoder
 from rogue_bot.application.manual import View
 from rogue_bot.bootstrap.config import defaults
 
+if TYPE_CHECKING:
+    from rogue_bot.application.controller import Controller
+
 viewer = asyncio.Lock()
 log = logging.getLogger(__name__)
 
 
-async def stream(control=None, view=None):
+async def stream(control: Controller | None = None, view: View | None = None):
     async with viewer:
         mode = defaults().capture
         client = None if mode.startswith("grpc") else capture.Viewer()
@@ -31,6 +35,8 @@ async def stream(control=None, view=None):
             )
             if client is None:
                 if view:
+                    if control is None:
+                        raise ValueError("A manual view requires a controller")
                     view.source = source
                     resources.callback(control.detach, view)
                     await anyio.to_thread.run_sync(control.attach, view)
@@ -53,7 +59,7 @@ async def stream(control=None, view=None):
                 await anyio.to_thread.run_sync(resources.close)
 
 
-def response(control):
+def response(control: Controller):
     headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
     view = View() if defaults().capture.startswith("grpc") else None
     if view:

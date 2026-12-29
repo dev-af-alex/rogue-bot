@@ -139,6 +139,8 @@ class SetupTests(unittest.TestCase):
             device = Mock()
             root = Path(folder) / "series"
             wizard = Controller(root, device=device).wizard
+            if wizard is None:
+                self.fail("Portable AVD setup is missing")
             wizard.inspect("check")
             connected.assert_not_called()
             device.check_installation.assert_called_once_with()
@@ -148,6 +150,8 @@ class SetupTests(unittest.TestCase):
             self.assertNotIn("device", wizard.state)
             wizard.finish()
             phone = Controller(root).wizard
+            if phone is None:
+                self.fail("Portable phone setup is missing")
             self.assertFalse(phone.completed)
             connected.side_effect = RuntimeError("offline")
             with self.assertRaises(RuntimeError):
@@ -233,6 +237,8 @@ class SetupTests(unittest.TestCase):
             with self.assertRaises(SessionConflict):
                 controller.start(Options(mode="elite"))
             thread.assert_not_called()
+            if controller.wizard is None:
+                self.fail("Portable setup is missing")
             with self.assertRaises(RuntimeError):
                 controller.wizard.finish()
 

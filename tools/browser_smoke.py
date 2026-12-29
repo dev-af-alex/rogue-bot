@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
+from pydantic import JsonValue
 
 from rogue_bot.application.controller import Controller
 from rogue_bot.bootstrap.wizard import Wizard
@@ -172,7 +173,7 @@ def check_manual(browser, url):
     page = browser.new_page(locale="ru-RU", viewport={"width": 1200, "height": 850})
     mock_video(page, emulator=True)
     gestures = []
-    state = dict(
+    state: dict[str, JsonValue] = dict(
         status="error",
         error={"key": "errors.no_transition", "params": {"action": "camp"}},
         run="test",
@@ -269,8 +270,10 @@ def check_managed(browser, url):
     page = browser.new_page(locale="ru-RU", viewport={"width": 1280, "height": 900})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    state = dict(status="idle", paused=False, active=False, history=[], managed=True)
-    device = {"state": "off", "owned": False}
+    state: dict[str, JsonValue] = dict(
+        status="idle", paused=False, active=False, history=[], managed=True
+    )
+    device: dict[str, JsonValue] = {"state": "off", "owned": False}
     starts = []
     commands = []
 

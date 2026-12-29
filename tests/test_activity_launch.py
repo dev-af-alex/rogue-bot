@@ -19,6 +19,7 @@ from rogue_bot.application.controller import Controller
 from rogue_bot.application.launch import activate_run
 from rogue_bot.application.session import Run
 from rogue_bot.bootstrap.config import Defaults, Options
+from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.daily import DailyActivity
 from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.series import CampaignActivity
@@ -26,6 +27,13 @@ from rogue_bot.interfaces import cli
 
 
 class ActivityLaunchTest(unittest.TestCase):
+    def wait_for_worker(self, control: Controller):
+        thread = control.thread
+        if thread is None:
+            self.fail("Controller did not start a worker")
+        thread.join(3)
+        self.assertFalse(thread.is_alive(), "The series worker did not finish")
+
     def test_failed_join_activation_does_not_create_resumable_history(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         folder = root / "join"
@@ -131,7 +139,7 @@ class ActivityLaunchTest(unittest.TestCase):
                 phone.assert_not_called()
                 factory.assert_not_called()
                 self.assertEqual(control.status, "error")
-                self.assertEqual(control.error["key"], "errors.resume_changed")
+                self.assertEqual(control.error, Message("resume_changed").payload())
                 self.assertFalse(saved_options(folder).release_rare)
                 lock_phone(root / "phone.lock").close()
 
@@ -152,7 +160,7 @@ class ActivityLaunchTest(unittest.TestCase):
         ):
             control = Controller(root)
             control.resume(folder.name, frames="context", context_seconds=21, local_only=False)
-            control.thread.join(3)
+            self.wait_for_worker(control)
             self.assertEqual(control.status, "done", control.error)
             effective = factory.call_args.args[1]
             self.assertEqual(effective.frames, "context")
@@ -188,9 +196,9 @@ class ActivityLaunchTest(unittest.TestCase):
         ):
             control = Controller(root)
             control.resume(folder.name, frames="all")
-            control.thread.join(3)
+            self.wait_for_worker(control)
             self.assertEqual(control.status, "error")
-            self.assertEqual(control.error["key"], "errors.lock")
+            self.assertEqual(control.error, Message("lock").payload())
             self.assertEqual(saved_options(folder).frames, "decisions")
 
         with (
@@ -202,8 +210,8 @@ class ActivityLaunchTest(unittest.TestCase):
             ),
         ):
             control.resume(folder.name, frames="all")
-            control.thread.join(3)
-            self.assertEqual(control.error["key"], "errors.resume_run")
+            self.wait_for_worker(control)
+            self.assertEqual(control.error, Message("resume_run").payload())
             self.assertEqual(saved_options(folder).frames, "decisions")
 
     def test_unavailable_settings_do_not_authorize_codex_or_exchange(self):
@@ -268,8 +276,10 @@ class ActivityLaunchTest(unittest.TestCase):
             self.assertEqual(saved_options(folder).frames, "all")
             panel = Controller(root)
             panel.resume(folder.name, frames="decisions", local_only=False)
-            panel.thread.join(3)
+            self.wait_for_worker(panel)
             self.assertEqual(panel.status, "done", panel.error)
+            if panel.options is None:
+                self.fail("Resumed run did not retain its options")
             self.assertTrue(panel.options.local_only)
             self.assertEqual(saved_options(folder).frames, "decisions")
             with patch(

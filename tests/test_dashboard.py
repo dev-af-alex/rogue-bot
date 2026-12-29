@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -103,7 +103,7 @@ class DashboardTest(unittest.TestCase):
             factory.return_value.close.side_effect = OSError("journal close failed")
             phone.return_value.close.side_effect = OSError("phone close failed")
             control._worker(folder, Options(mode="adventure"))
-            self.assertEqual(control.error["key"], "errors.foreground")
+            self.assertEqual(control.error, Message("foreground").payload())
             log = (folder / "errors.log").read_text(encoding="utf-8")
             self.assertIn("journal close failed", log)
             self.assertIn("phone close failed", log)
@@ -194,6 +194,8 @@ class DashboardTest(unittest.TestCase):
             ]:
                 controller._worker(folder, Options(mode="adventure", local_only=False))
                 self.assertEqual(controller.status, "error")
+                if controller.error is None:
+                    self.fail(f"No error reported for {stage}")
                 self.assertEqual(controller.error["key"], key)
                 log = (folder / "errors.log").read_text(encoding="utf-8")
                 self.assertIn(stage, log)
@@ -210,7 +212,7 @@ class DashboardTest(unittest.TestCase):
             dict(mode="elite", runs=True),
         ]:
             with self.assertRaises(ValidationError):
-                Options(**params)
+                Options.model_validate(params)
         self.assertEqual(Options(mode="elite").level, 82)
 
     def test_no_cross_origin_commands(self):
@@ -240,6 +242,8 @@ class DashboardTest(unittest.TestCase):
             with self.assertRaises(SessionConflict):
                 controller.start(Options(mode="adventure"))
             controller.stop()
+            if controller.folder is None:
+                self.fail("Controller did not allocate a series folder")
             self.assertTrue((controller.folder / "stop").exists())
             thread.return_value.start.assert_called_once()
 
@@ -263,7 +267,7 @@ class DashboardTest(unittest.TestCase):
                 Path(d),
                 options=Options(mode="elite", level=82, runs=3, local_only=False),
                 phone=phone.return_value,
-                recorder=unittest.mock.ANY,
+                recorder=ANY,
                 device_lock=None,
                 defer_launch=True,
             )

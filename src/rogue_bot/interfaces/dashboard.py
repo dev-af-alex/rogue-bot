@@ -122,6 +122,7 @@ def device_status(request: Request, details: bool = False):
 
 
 def read_device_status(device: DeviceStatus, details: bool) -> dict[str, object]:
+    status: dict[str, object]
     try:
         status = device.snapshot(details)
     except OSError, subprocess.SubprocessError, RuntimeError, ValueError:

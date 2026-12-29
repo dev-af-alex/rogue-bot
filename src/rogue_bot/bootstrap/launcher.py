@@ -1,6 +1,7 @@
 """Local launcher. No phone input until the user starts a series."""
 
 import argparse
+import sys
 import webbrowser
 from pathlib import Path
 
@@ -13,7 +14,7 @@ def launch():
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-    if is_portable():
+    if sys.platform == "win32" and is_portable():
         import ctypes
 
         ctypes.windll.kernel32.SetDllDirectoryW(None)
