@@ -4,6 +4,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from rogue_bot.application.skills import update_skills
+from rogue_bot.domain.daily import DailyActivity
 from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.layout import RecognitionProfile, layout_of
 from rogue_bot.domain.observations import CampaignObservation
@@ -13,6 +14,9 @@ from rogue_bot.domain.series import CampaignActivity
 
 def apply_action(series, view, action):
     """Apply the same confirmed transition in live play, restore and offline tools."""
+    if isinstance(series, DailyActivity):
+        series.apply(action, view)
+        return
     if isinstance(series, FishingActivity):
         series.apply(action, view.get("map_name"), view=view)
         return
@@ -69,7 +73,7 @@ class NavigationContext:
 class GameContext:
     """Hints from observations, never authorization for the next input."""
 
-    activity: CampaignActivity | FishingActivity | None = None
+    activity: CampaignActivity | FishingActivity | DailyActivity | None = None
     device: DeviceContext = field(default_factory=DeviceContext)
     player: PlayerContext = field(default_factory=PlayerContext)
     navigation: NavigationContext = field(default_factory=NavigationContext)

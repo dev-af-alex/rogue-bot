@@ -128,7 +128,7 @@ time {
 }
 #choices {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin: 20px 0 14px;
 }
@@ -167,7 +167,7 @@ input:focus-visible {
   position: relative;
   text-align: left;
   background: #202632;
-  padding: 12px;
+  padding: 12px 34px 12px 12px;
   border-radius: 14px;
   align-content: start;
 }
@@ -176,7 +176,9 @@ input:focus-visible {
 }
 .choice[data-mode='fishing'] {
   --accent: #70ceff;
-
+}
+.choice[data-mode='daily'] {
+  --accent: #c9a7ff;
 }
 .choice[aria-pressed='true'] {
   border-color: var(--accent);
@@ -203,7 +205,8 @@ input:focus-visible {
   height: 30px;
   color: var(--accent);
   display: block;
-  margin-bottom: 13px;
+  float: left;
+  margin: 5px 10px 0 0;
 }
 .choice b,
 .choice small {
@@ -770,9 +773,8 @@ canvas.interactive { cursor: crosshair; touch-action: none; }
   }
 }
 @media (max-width: 490px), (min-width: 821px) and (max-width: 940px) {
-  #choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .choice[data-mode='fishing'] { grid-column: 1/-1; }
-  .choice[data-mode='fishing'] svg { float: left; margin: 5px 12px 0 0; }
+  .choice { padding-right: 12px; }
+  .choice svg { float: none; margin: 0 0 8px; }
   .choice b { font-size: 15px; }
 }
 

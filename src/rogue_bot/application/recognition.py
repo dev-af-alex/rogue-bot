@@ -9,6 +9,7 @@ from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.adapters.vision.minigames import treasure_miner
 from rogue_bot.adapters.vision.screens import local
 from rogue_bot.adapters.vision.verification import changed
+from rogue_bot.application.daily import DailyRoutine
 from rogue_bot.application.fishing import recognize_fishing
 
 MAX_CODEX_PER_SCREEN = 2
@@ -19,6 +20,7 @@ class RecognitionService:
         self.game = game
         self.recorder = recorder
         self.db = db
+        self.daily = DailyRoutine(game) if game.activity.mode == "daily" else None
         self.allow_codex = allow_codex
         self.codex_settings = Settings.load() if allow_codex else None
         self.reset()
@@ -30,6 +32,11 @@ class RecognitionService:
     def recognize(self, frame, *, path, snapshot, timing, clock, previous_action, last_action):
         activity = self.game.activity
         start = time.monotonic()
+        if self.daily:
+            view = self.daily.recognize(frame)
+            timing.local = time.monotonic() - start
+            timing.details["daily"] = timing.local
+            return view
         if activity.mode == "fishing":
             view = recognize_fishing(
                 activity,

@@ -31,7 +31,9 @@ def saved_options(folder):
             row = db.execute("""
                 SELECT mode,level,requested,EXISTS(SELECT 1 FROM log WHERE action='join')
                 FROM settings CROSS JOIN launches
-                WHERE (SELECT action FROM log WHERE action IN
+                WHERE (mode='daily' AND EXISTS(SELECT 1 FROM log WHERE action IS NOT NULL)
+                    AND NOT EXISTS(SELECT 1 FROM log WHERE action='done'))
+                    OR (SELECT action FROM log WHERE action IN
                     ('home','join','victory','defeat','interrupted','aim','cast','caught','escaped','done') ORDER BY rowid DESC LIMIT 1)
                     IN ('join','home','victory','defeat','interrupted','aim','cast','caught','escaped')
                 ORDER BY launches.ts DESC LIMIT 1

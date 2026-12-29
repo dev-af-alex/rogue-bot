@@ -5,6 +5,7 @@ import numpy as np
 
 from rogue_bot.adapters.vision import (
     combat,
+    daily,
     events,
     fishing,
     minigames,
@@ -59,6 +60,8 @@ def verified_cast_delay(latest, view, elapsed):
 
 def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile(), metrics=None):
     screen = view["screen"]
+    if series.mode == "daily":
+        return daily.stale(latest, view, series)
     if series.mode == "fishing":
         current = fishing.detect(latest, series.phase)
         if not current or current["screen"] != screen:

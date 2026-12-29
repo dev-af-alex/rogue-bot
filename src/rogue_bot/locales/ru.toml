@@ -52,6 +52,9 @@ available = "На GitHub {version}"
 failed = "Не удалось выполнить проверку. Перезапусти Rogue Bot или обнови страницу."
 
 [form]
+patrol = "Награды патруля"
+daily = "Бот заберёт награды, если Patrol time больше 2 часов. Максимум накопления — 8 часов."
+daily_help = "Начни с главного экрана. При красной точке бот использует все Quick Patrol. Сначала за рекламу, затем по 10 энергии за каждый."
 advanced = "Хранение кадров"
 resume_options = "Настройки продолжения"
 back = "Вернуться к прежней серии"
@@ -90,6 +93,8 @@ decisions = "Решения, спорные кадры и кадр сбоя. Б�
 all = "Каждый проверенный кадр. Может занять несколько гигабайт."
 
 [controls]
+start_daily = "Запустить Daily Routine"
+resume_daily = "Продолжить Daily Routine"
 resume_fishing = "Продолжить рыбалку до последней приманки"
 start = "Запустить серию"
 join = "Подключиться к забегу"
@@ -160,6 +165,16 @@ cell = "Столбец {column} · строка {row}"
 points = "Очки {points} / 21"
 
 [actions]
+open_patrol = "Открыть патруль"
+claim_patrol = "Нажать Claim"
+collect_patrol = "Забрать награду патруля"
+patrol_reset = "Таймер патруля сброшен"
+open_quick = "Открыть Quick Patrol"
+quick_ad = "Quick Patrol за рекламу"
+quick_energy = "Quick Patrol за энергию"
+collect_quick = "Забрать награду Quick Patrol"
+close_quick = "Закрыть Quick Patrol"
+close_patrol = "Закрыть патруль"
 open_pass = "Открыть Pass"
 claim_pass = "Забрать все награды Pass"
 close_pass = "Закрыть Pass"
@@ -246,6 +261,9 @@ elite = "Награда Elite"
 retry = "Повторная проверка"
 
 [activity]
+patrol = "Проверка патруля"
+quick_patrol = "Проверка Quick Patrol"
+patrol_ad = "Ожидание награды за рекламу"
 release_rare = "Отпускаю Rare для обмена"
 bite = "Жду поклёвку или награду"
 release = "Ослабляю леску"
@@ -275,6 +293,7 @@ moving = "Движение по карте"
 "notice opening" = "Открытие уведомления"
 
 [reason]
+patrol_early = "Награды патруля пока рано забирать"
 "Free heal" = "Бесплатное лечение"
 "tap anywhere to claim" = "Нажать в любом месте для получения награды"
 "open chest" = "Открыть сундук"

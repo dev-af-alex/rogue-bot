@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 
+from rogue_bot.domain.daily import DailyActivity
 from rogue_bot.domain.encounters import EncounterContext
 from rogue_bot.domain.fishing import Exchange, FishingActivity
 from rogue_bot.domain.modes import DEFAULT_LEVEL, SCROLL
@@ -88,6 +89,8 @@ class CampaignActivity:
 def create_activity(
     limit, *, mode="adventure", level=DEFAULT_LEVEL, release_rare=False, **state
 ):
+    if mode == "daily":
+        return DailyActivity(**state)
     if mode == "fishing":
         activity = FishingActivity(**state)
         if release_rare:

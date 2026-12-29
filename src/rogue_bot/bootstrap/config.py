@@ -65,7 +65,9 @@ class Options(SeriesDefaults):
     local_only: bool = True
 
     @model_validator(mode="after")
-    def fishing_options(self):
+    def activity_options(self):
+        if self.mode == "daily" and (self.join or not self.local_only or self.runs != 1):
+            raise ValueError("Daily Routine requires one local pass from home")
         if self.release_rare and self.mode != "fishing":
             raise ValueError("Rare release requires Fishing Journey")
         if self.mode == "fishing" and (self.join or not self.local_only):

@@ -6,6 +6,7 @@ import time
 from rogue_bot.adapters.device import capture
 from rogue_bot.adapters.device.managed import SERIAL
 from rogue_bot.adapters.storage import journal
+from rogue_bot.adapters.vision import daily
 from rogue_bot.adapters.vision.entry import entry_screen, new_update
 from rogue_bot.adapters.vision.screens import local
 from rogue_bot.bootstrap.messages import Message, error_message
@@ -69,6 +70,9 @@ class Autonomy:
                 if self.update(phone):
                     deadline = time.monotonic() + self.device.game_screen_timeout
                 continue
+            if run and run.series.mode == "daily" and run.series.phase == "patrol":
+                if daily.detect(frame, run.series):
+                    return
             menu = entry_screen(frame, level)
             if playing and run and menu and menu["screen"] == "notice":
                 # Close only a verified overlay. Keep looking for the board underneath.

@@ -7,7 +7,7 @@ export function renderHistory(s, modes) {
   const active = s.active;
   $('journal').hidden = !s.stats && !s.history?.length;
   $('historyMode').textContent = modes[s.stats?.mode]?.title || '';
-  $('runMetrics').hidden = active;
+  $('runMetrics').hidden = active || s.stats?.mode === 'daily';
   const fishing = (s.options?.mode ?? s.stats?.mode) === 'fishing';
   bind('startsLabel', fishing ? 'form.casts' : 'form.runs');
   $('starts').textContent = s.stats ? (fishing ? s.stats.starts : s.stats.starts + ' / ' + s.stats.limit) : '—';
@@ -35,6 +35,9 @@ function drawHistory() {
       body.textContent = label(action) + (action === 'stat' ? ' ' + v.stat : '');
       detail.textContent =
         v.skills?.filter(Boolean).join(' · ') || t('reason.' + v.reason, {}, v.reason || '');
+      if (v.screen === 'patrol' && Number.isInteger(v.seconds))
+        detail.textContent = new Date(v.seconds * 1000).toISOString().slice(11, 19);
+      if (action === 'quick_energy') detail.textContent = t('form.energy', { value: v.cost });
       if (action === 'ready')
         detail.textContent = ['Elite', t('history.chapter', { level: v.level }), v.map_name]
           .filter(Boolean)

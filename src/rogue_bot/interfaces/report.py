@@ -44,6 +44,7 @@ def step_details(db, selected):
             "recheck",
             "fallback_diff",
             "fishing",
+            "daily",
             "recording",
         ):
             if key in details:

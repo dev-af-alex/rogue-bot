@@ -14,6 +14,7 @@ Use the row for the area you are changing. For detectors, see the [order and mod
 | Game layout, attempt and event state | `domain/layout.py`, `domain/series.py`, `domain/encounters.py`, `application/context.py`, `application/session.py` | `test_context.py`, `test_local.py`, `test_autonomy.py` |
 | Time limits and automatic play | `application/run_budget.py`, `application/session.py`, `adapters/vision/combat.py` | `test_run_budget.py`, `test_combat.py`, `test_autonomy.py` |
 | Player observations, task selection | `domain/player.py`, `application/context.py`, `application/scheduler.py` | `test_player.py`, `test_scheduler.py` |
+| Daily Routine and Patrol Rewards | `domain/daily.py`, `application/daily.py`, `application/scheduler.py`, `adapters/vision/daily.py`, `adapters/storage/daily.py` | `test_daily.py`, `test_scheduler.py`, `test_activity_launch.py` |
 | Fishing Journey | `domain/fishing.py`, `adapters/vision/fishing.py`, `application/fishing.py`, `adapters/device/phone.py` | `test_fishing.py`, `test_fishing_exchange.py`, `test_fishing_rewards.py`, `test_activity_launch.py` |
 | Detector order, OCR and cancellation | `adapters/vision/screens.py`, `ocr.py`, `pixels.py`, `verification.py` | `test_local.py`, `test_ocr_events.py`, `test_contracts.py` |
 | Skills, events and shops | `adapters/vision/skill_cards.py`, `events.py`, `shops.py`, `domain/events.py`, `domain/encounters.py` | `test_skill_cards.py`, `test_event_choices.py`, `test_shop_paths.py` |

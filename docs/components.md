@@ -58,6 +58,7 @@ flowchart TB
 | [skill_cards.py](../src/rogue_bot/adapters/vision/skill_cards.py) | Слоты, навыки и этапы POWER UP | [test_skill_cards.py](../tests/test_skill_cards.py) |
 | [events.py](../src/rogue_bot/adapters/vision/events.py) | Карточки событий, подтверждения потерь и проклятия | [test_event_choices.py](../tests/test_event_choices.py) |
 | [minigames.py](../src/rogue_bot/adapters/vision/minigames.py) | Dice Battle, сундуки, награды, вход в шахту и вращение | [test_lucky_treasure.py](../tests/test_lucky_treasure.py) · [test_miner.py](../tests/test_miner.py) |
+| [daily.py](../src/rogue_bot/adapters/vision/daily.py) | Daily Routine, таймер Patrol, метка и счётчики Quick Patrol, валюта и стоимость | [test_daily.py](../tests/test_daily.py) |
 | [fishing.py](../src/rogue_bot/adapters/vision/fishing.py) | Заброс, натяжение, озёра, обмен и награды | [test_fishing.py](../tests/test_fishing.py) · [обмен](../tests/test_fishing_exchange.py) · [награды](../tests/test_fishing_rewards.py) |
 
 Общие операции с пикселями находятся в [pixels.py](../src/rogue_bot/adapters/vision/pixels.py), чтение текста — в [ocr.py](../src/rogue_bot/adapters/vision/ocr.py). Для каждого нового действия проверьте условия отмены в [verification.py](../src/rogue_bot/adapters/vision/verification.py) и взаимодействие детекторов в [test_local.py](../tests/test_local.py).

@@ -160,6 +160,10 @@ def plan(view, series, owned, skills, continue_button=None) -> Decision:
 
 
 def select_action(view, series, owned, skills, continue_button):
+    if series.mode == "daily":
+        if view["screen"] == "notice" and series.phase in {"initial", "returning"}:
+            return OverlayHandler.close_notice(view)
+        return series.plan(view)
     if series.mode == "fishing":
         return fishing.plan(view, series)
     screen = view["screen"]

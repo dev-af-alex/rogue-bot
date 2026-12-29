@@ -52,6 +52,9 @@ available = "On GitHub {version}"
 failed = "Check failed. Restart Rogue Bot or reload the page."
 
 [form]
+patrol = "Patrol rewards"
+daily = "Collect rewards when Patrol time exceeds 2 hours. Rewards accumulate for up to 8 hours."
+daily_help = "Start on the home screen. A red dot triggers all available Quick Patrols, first for ads and then for 10 energy each."
 advanced = "Frame storage"
 resume_options = "Resume settings"
 back = "Back to previous series"
@@ -90,6 +93,8 @@ decisions = "Decisions, uncertain frames and the failure frame. No prior context
 all = "Every analyzed frame. May use several gigabytes."
 
 [controls]
+start_daily = "Start Daily Routine"
+resume_daily = "Resume Daily Routine"
 resume_fishing = "Resume fishing until bait runs out"
 start = "Start series"
 join = "Join run"
@@ -160,6 +165,16 @@ cell = "Column {column} · row {row}"
 points = "Score {points} / 21"
 
 [actions]
+open_patrol = "Open Patrol"
+claim_patrol = "Press Claim"
+collect_patrol = "Collect patrol reward"
+patrol_reset = "Patrol timer reset"
+open_quick = "Open Quick Patrol"
+quick_ad = "Quick Patrol for an ad"
+quick_energy = "Quick Patrol for energy"
+collect_quick = "Collect Quick Patrol reward"
+close_quick = "Close Quick Patrol"
+close_patrol = "Close Patrol"
 open_pass = "Open Pass"
 claim_pass = "Claim all Pass rewards"
 close_pass = "Close Pass"
@@ -246,6 +261,9 @@ elite = "Elite reward"
 retry = "Retry"
 
 [activity]
+patrol = "Checking patrol rewards"
+quick_patrol = "Checking Quick Patrol"
+patrol_ad = "Waiting for ad reward"
 release_rare = "Letting Rare escape for an exchange"
 bite = "Waiting for a bite or reward"
 release = "Letting the line slacken"
@@ -275,6 +293,7 @@ moving = "Moving on the map"
 "notice opening" = "Opening event notice"
 
 [reason]
+patrol_early = "Patrol time has not yet exceeded 2 hours"
 "Free heal" = "Free heal"
 "tap anywhere to claim" = "Tap anywhere to claim"
 "open chest" = "Open chest"

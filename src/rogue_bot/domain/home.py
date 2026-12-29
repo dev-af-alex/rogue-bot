@@ -66,6 +66,7 @@ class ScrollableList:
 
 @dataclass(frozen=True)
 class NavigationBar:
+    patrol: tuple[int, int] = (186, 502)
     challenge: tuple[int, int] = (237, 505)
 
 

@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from rogue_bot.application.controller import Controller
 from rogue_bot.application.session import Run
 from rogue_bot.bootstrap.config import Defaults, Options
+from rogue_bot.domain.daily import DailyActivity
 from rogue_bot.domain.fishing import FishingActivity
 from rogue_bot.domain.series import CampaignActivity
 from rogue_bot.interfaces import cli
@@ -19,6 +20,7 @@ class ActivityLaunchTest(unittest.TestCase):
             ("adventure", CampaignActivity),
             ("elite", CampaignActivity),
             ("fishing", FishingActivity),
+            ("daily", DailyActivity),
         ):
             phone = Mock(mode="grpc-rgb", serial="emulator-5554")
             observed = []

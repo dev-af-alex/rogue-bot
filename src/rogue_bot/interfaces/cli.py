@@ -31,6 +31,8 @@ def main():
     parser.add_argument("--context-seconds", type=int)
     parser.add_argument("--level", type=int)
     args = parser.parse_args()
+    if args.mode == "daily" and args.runs is not None:
+        parser.error("Daily Routine runs once. Omit --runs.")
     if args.mode == "fishing" and args.runs is not None:
         parser.error("Fishing Journey uses all available bait. Omit --runs.")
     config = defaults(
@@ -39,6 +41,8 @@ def main():
             for k in ("runs", "level", "capture", "frames", "context_seconds")
         }
     )
+    if args.mode == "daily":
+        config.runs = 1
     options = Options(
         mode=args.mode,
         join=args.join,

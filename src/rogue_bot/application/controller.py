@@ -251,7 +251,7 @@ class Controller:
                     or not (options := saved_options(folder))
                 ):
                     raise SessionConflict(Message("no_saved"))
-                options.local_only = options.mode == "fishing" or local_only
+                options.local_only = options.mode in {"daily", "fishing"} or local_only
                 if frames is not None:
                     options.frames = frames
                 if context_seconds is not None:

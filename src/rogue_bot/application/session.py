@@ -169,6 +169,8 @@ class Run:
         self.history.record(self.path, self.series, view, action, self.timing)
         if action:
             self.apply(view, action, observed=True)
+            if self.recognition.daily:
+                self.recognition.daily.confirm(view, action)
 
     def stale(self, view, point):
         stale = self.verifier.stale(
@@ -333,7 +335,7 @@ class Run:
                 self.previous and same_screen(self.previous[2], view)
             ):
                 raise RuntimeError(Message("chapter_unavailable", level=self.series.level))
-        elif action == "done":
+        elif action in {"done", "patrol_reset"}:
             self.record(view, action)
             return
         elif action == "ready" and self.ready_attempts:

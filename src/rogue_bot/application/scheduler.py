@@ -2,10 +2,8 @@
 
 from dataclasses import dataclass, replace
 
+from rogue_bot.domain.daily import PATROL_CAP, PATROL_INTERVAL
 from rogue_bot.domain.series import CampaignActivity
-
-PATROL_INTERVAL = 2 * 3600
-PATROL_CAP = 8 * 3600
 
 
 @dataclass(frozen=True)
@@ -59,12 +57,17 @@ class Scheduler:
                 or activity.selected
             ):
                 return None
+        self.pending = self.next_due(now)
+        return self.pending
+
+    def next_due(self, now, *, finished=()):
         for task in self.tasks:
+            if task.name in finished:
+                continue
             if task.due_at > now:
                 continue
             if task.cost > self.budgets.get((task.name, task.currency), 0):
                 continue
-            self.pending = task
             return task
         return None
 

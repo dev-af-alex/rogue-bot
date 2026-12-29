@@ -77,7 +77,12 @@ export function initMonitor(command) {
 function drawProgress(s) {
   const count = s.stats?.starts || 0;
   const fishing = s.options.mode === 'fishing';
-  $('runBar').hidden = fishing;
+  const daily = s.options.mode === 'daily';
+  $('runBar').hidden = fishing || daily;
+  if (daily) {
+    $('runProgress').textContent = t('form.patrol');
+    return;
+  }
   $('runBar').max = s.options.runs;
   if (s.stats?.finished == null) $('runBar').removeAttribute('value');
   else $('runBar').value = s.stats.finished;

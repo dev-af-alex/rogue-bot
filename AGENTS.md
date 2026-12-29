@@ -4,7 +4,7 @@ Run `git status --short --branch` first. Preserve existing changes. Read the rel
 
 | Task | Start here |
 |---|---|
-| Modes, actions, state, OCR, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
+| Modes, actions, state, OCR, Daily Routine, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
 | ADB, video, emulator power, recovery and updates | [Devices and recovery](docs/task-map.md#devices-and-recovery) · [Launch profiles](docs/task-map.md#launch-profiles) · [AVD setup](docs/emulator.md) |
 | Codex, logs, dashboard, CLI, configuration and packaging | [Tools and interfaces](docs/task-map.md#tools-and-interfaces) · [Dashboard](docs/dashboard.md) |
 | Documentation or cross-cutting changes | [Architecture (RU)](docs/architecture.md) · [Developer guide](docs/development.md) |

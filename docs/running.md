@@ -24,6 +24,16 @@ The dashboard shows the action log, starts and Codex calls. Pause and Stop contr
 
 During a series the launch form gives way to progress, current activity and controls. Expand the action log to inspect individual decisions. After 15 seconds of little screen movement or no bot updates, it displays a warning and changes the tab title. For desktop alerts, click **Enable alerts for stalls and errors**, grant browser permission and keep the tab open. Pausing disables alerts. Warnings alone never trigger taps or stop the series.
 
+## Daily Routine
+
+Start from the game's home screen. Choose **Daily Routine** and click **Start Daily Routine**, or run `uv run --locked rogue-bot --mode daily`. This is a single local pass. It never starts a campaign or schedules a background run.
+
+- The bot opens Patrol and presses **Claim** only when **Patrol time** is strictly greater than 2 hours. Accumulation stops at 8 hours. A reward dialog or a reset timer confirms the claim.
+- A red dot on **Quick Patrol** triggers the left **Free** ad offers first, then the right offers at **10 energy each**, while the balance permits. The bot waits for the game to return from ads. It checks the currency, price and remaining uses before spending and requires a smaller counter before repeating.
+- The next launch can skip Patrol based on the last confirmed collection or a more recent timer reading. The first launch on a new local date checks for fresh Quick Patrol offers. The cache in `daily.db` uses the device serial and assumes one player per device.
+
+The active Quick Patrol offers and reward dialogs still need in-game verification. If recognition stops, check the last saved screen before resuming.
+
 ## Live view
 
 In Chrome or Edge, click **Start stream**. You can watch without starting a series. **The entire phone screen is visible, including notifications.** The button on the right opens full screen. Click **Stop stream** or close the tab to stop viewing. Stopping a series leaves live view on.
