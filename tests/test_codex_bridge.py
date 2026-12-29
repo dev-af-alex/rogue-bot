@@ -70,9 +70,11 @@ class CodexBoundaryTest(unittest.TestCase):
             cv2.imwrite(str(original), frame)
             prepare_image(original, copy)
             masked = cv2.imread(str(copy))
+            if masked is None:
+                self.fail("Cannot read the masked image")
             self.assertFalse(masked[:144].any())
             self.assertTrue((masked[220:] == 255).all())
-            self.assertTrue((cv2.imread(str(original)) == frame).all())
+            np.testing.assert_array_equal(cv2.imread(str(original)), frame)
 
     def test_expected_fields_only(self):
         self.assertEqual(

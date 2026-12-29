@@ -165,6 +165,8 @@ def run_cli(command, prompt, folder, timeout, stats):
         message = None
         completed = False
         try:
+            if process.stdin is None or process.stdout is None:
+                raise RuntimeError("Codex CLI pipes are unavailable")
             process.stdin.write(prompt)
             process.stdin.close()
             for line in process.stdout:

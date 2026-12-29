@@ -1,12 +1,12 @@
 """Reproducible inputs for the portable build. Only run on the build host."""
 
-import hashlib
 import json
 import shutil
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zipfile import Path as ZipPath
 
 from rogue_bot.adapters.device import scrcpy
 from rogue_bot.adapters.installer import digest, download
@@ -107,9 +107,7 @@ def verify_tools(bundle, expected):
         if set(names) != expected or len(names) != len(expected):
             raise RuntimeError("Unexpected, missing or duplicate tool in tools.zip")
         for name in names:
-            with archive.open(name) as stream:
-                checksum = hashlib.file_digest(stream, "sha256").hexdigest()
-            if checksum != manifest[name]:
+            if digest(ZipPath(archive, name)) != manifest[name]:
                 raise RuntimeError(f"Portable tool checksum mismatch: {name}")
 
 
@@ -131,18 +129,25 @@ def check_public_file(path, name):
         raise RuntimeError(f"Unexpected private file: {name}")
 
 
-def release():
+def license_text(package: str, *paths: str) -> str:
     from importlib.metadata import distribution
 
+    dist = distribution(package)
+    for path in paths:
+        if text := dist.read_text(path):
+            return text
+    raise RuntimeError(f"Missing license for {package}")
+
+
+def release():
     licenses = DIST / "licenses"
     shutil.copytree(BUILD / "ocr/licenses", licenses / "ocr", dirs_exist_ok=True)
     (licenses / "PyAV-LICENSE.txt").write_text(
-        distribution("av").read_text("licenses/LICENSE.txt"), encoding="utf-8"
+        license_text("av", "licenses/LICENSE.txt"), encoding="utf-8"
     )
     for package in ("grpcio", "protobuf", "psutil"):
-        dist = distribution(package)
-        license_text = dist.read_text("licenses/LICENSE") or dist.read_text("LICENSE")
-        (licenses / f"{package}-LICENSE.txt").write_text(license_text, encoding="utf-8")
+        text = license_text(package, "licenses/LICENSE", "LICENSE")
+        (licenses / f"{package}-LICENSE.txt").write_text(text, encoding="utf-8")
     for name in ("LICENSE", "NOTICE", "ENG-LICENSE", "rg-LICENSE", "scrcpy-LICENSE"):
         shutil.copyfile(BUILD / "downloads" / name, licenses / name)
     shutil.copyfile("WINDOWS.md", DIST / "WINDOWS.md")

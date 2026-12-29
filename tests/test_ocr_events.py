@@ -250,8 +250,8 @@ class EventLoopTest(unittest.TestCase):
         self.enterContext(patch("rogue_bot.application.session.lock_phone"))
         self.phone = simulated_phone()
         self.phone.frame.return_value = self.image
-        self.run = self.enterContext(closing(Run(self.path, False, phone=self.phone)))
-        self.run.series.phase = "playing"
+        self.session = self.enterContext(closing(Run(self.path, False, phone=self.phone)))
+        self.session.series.phase = "playing"
 
     def test_post_input_waits_for_stable_change(self):
         before = VideoFrame(self.image, 1, 1, 1)
@@ -294,7 +294,7 @@ class EventLoopTest(unittest.TestCase):
         from tests.support import Clock
 
         clock = Clock()
-        self.run.clock = clock
+        self.session.clock = clock
         self.phone.mode = "grpc"
         self.phone.before_input = VideoFrame(self.image, 1, 0, 1)
         self.phone.after_input = 0.15
@@ -324,10 +324,10 @@ class EventLoopTest(unittest.TestCase):
         self.phone.source.frames.wait_update.side_effect = sample
         with (
             patch("rogue_bot.adapters.device.phone.time.monotonic", clock),
-            patch.object(self.run, "recognize", recognize),
+            patch.object(self.session, "recognize", recognize),
             patch("rogue_bot.adapters.vision.verification.local", return_value=offer),
         ):
-            self.run.play()
+            self.session.play()
         self.phone.tap.assert_called_once()
         return clock()
 
@@ -347,8 +347,10 @@ class EventLoopTest(unittest.TestCase):
         badge[:] = (70, 45, 55)
         badge[:20] = (155, 210, 230)
         self.phone.mode = "grpc"
-        self.run.step()
-        probe = self.run.watch
+        self.session.step()
+        probe = self.session.watch
+        if probe is None:
+            self.fail("Combat did not install a video probe")
         with patch.object(ocr, "read") as read:
             self.assertFalse(probe(self.image))
             for box, color in [
@@ -375,8 +377,8 @@ class EventLoopTest(unittest.TestCase):
         p.after_input = 0
         p.verify = Mock()
         p.tap = Mock(return_value=True)
-        self.run.phone = p
-        self.run.clock = clock
+        self.session.phone = p
+        self.session.clock = clock
         badge = ocr.crop(self.image, (15, 646, 68, 672))
         badge[:] = (70, 45, 55)
         badge[:20] = (155, 210, 230)
@@ -396,7 +398,7 @@ class EventLoopTest(unittest.TestCase):
             patch("rogue_bot.adapters.device.phone.time.monotonic", clock),
             patch.object(ocr, "read", return_value="x4") as read,
         ):
-            self.run.play()
+            self.session.play()
         self.assertAlmostEqual(clock(), 0.6)
         self.assertEqual(p.verify.call_count, 2)
         self.assertEqual(
@@ -433,9 +435,9 @@ class EventLoopTest(unittest.TestCase):
             frames.wait_update(0, 0)
 
     def test_miner_waits_for_reward_animation_and_rechecks_cell(self):
-        self.run.clock = Mock(return_value=100)
-        self.run.budget.last_action = 99
-        self.run.previous = ("dismiss", None, {"screen": "dismiss"})
+        self.session.clock = Mock(return_value=100)
+        self.session.budget.last_action = 99
+        self.session.previous = ("dismiss", None, {"screen": "dismiss"})
         view = {"screen": "miner", "picks": 6, "cell": [6, 3]}
         with (
             patch("rogue_bot.application.recognition.local", return_value=view),
@@ -443,19 +445,19 @@ class EventLoopTest(unittest.TestCase):
                 "rogue_bot.adapters.vision.minigames.treasure_miner", return_value=view
             ) as verify,
         ):
-            self.run.step()
+            self.session.step()
             self.phone.tap.assert_not_called()
-            self.run.clock.return_value = 101
-            self.run.step()
+            self.session.clock.return_value = 101
+            self.session.step()
             verify.assert_called_once()
             self.phone.tap.assert_called_once()
 
     def test_completed_treasure_delays_next_dig(self):
         from rogue_bot.domain.miner import Board
 
-        self.run.clock = Mock(return_value=101.2)
-        self.run.budget.last_action = 100
-        self.run.previous = (
+        self.session.clock = Mock(return_value=101.2)
+        self.session.budget.last_action = 100
+        self.session.previous = (
             "dig",
             None,
             {"screen": "miner", "picks": 2, "cell": [0, 2]},
@@ -467,41 +469,47 @@ class EventLoopTest(unittest.TestCase):
             patch("rogue_bot.adapters.vision.miner.scan", return_value=(board, 1)),
             patch("rogue_bot.adapters.vision.minigames.treasure_miner", return_value=view),
         ):
-            self.run.step()
+            self.session.step()
             self.phone.tap.assert_not_called()
-            self.run.clock.return_value = 103.5
-            self.run.step()
+            self.session.clock.return_value = 103.5
+            self.session.step()
             self.phone.tap.assert_called_once()
 
     def test_no_repeat_when_button_lingers(self):
-        self.run.clock = Mock(return_value=100)
+        self.session.clock = Mock(return_value=100)
         with patch("rogue_bot.application.recognition.local", return_value={"screen": "camp"}):
-            self.run.step()
-            self.run.step()
+            self.session.step()
+            self.session.step()
         self.phone.tap.assert_called_once()
         self.assertEqual(
-            self.run.db.execute("SELECT COUNT(*) FROM ocr_timing").fetchone()[0], 2
+            self.session.db.execute("SELECT COUNT(*) FROM ocr_timing").fetchone()[0], 2
         )
 
     def test_unknown_deadline_is_independent_of_fps(self):
-        self.run.clock = Mock(return_value=0)
+        self.session.clock = Mock(return_value=0)
         with patch(
             "rogue_bot.application.recognition.local", return_value={"screen": "unknown"}
         ):
             for _ in range(6):
-                self.run.step()
-            self.run.clock.return_value = UNKNOWN_SECONDS
+                self.session.step()
+            self.session.clock.return_value = UNKNOWN_SECONDS
             with self.assertRaisesRegex(RuntimeError, "No confident decision"):
-                self.run.step()
+                self.session.step()
         self.phone.tap.assert_not_called()
 
     def test_pause_does_not_spend_time_budget(self):
         flag = self.path / "pause"
         flag.touch()
-        self.run.clock = Mock(side_effect=[0, 1, 2001, 2002])
-        self.run.step = Mock(side_effect=lambda: setattr(self.run.series, "phase", "done"))
-        with patch(
-            "rogue_bot.application.session.time.sleep", side_effect=lambda _: flag.unlink()
+        self.session.clock = Mock(side_effect=[0, 1, 2001, 2002])
+        with (
+            patch.object(
+                self.session,
+                "step",
+                side_effect=lambda: setattr(self.session.series, "phase", "done"),
+            ) as step,
+            patch(
+                "rogue_bot.application.session.time.sleep", side_effect=lambda _: flag.unlink()
+            ),
         ):
-            self.run.play()
-        self.run.step.assert_called_once()
+            self.session.play()
+        step.assert_called_once()

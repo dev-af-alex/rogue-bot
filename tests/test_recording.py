@@ -116,7 +116,10 @@ class RecordingTest(unittest.TestCase):
             finally:
                 release.set()
             r.flush()
-        self.assertFalse(cv2.imread(str(first)).any())
+        first_frame = cv2.imread(str(first))
+        if first_frame is None:
+            self.fail(f"Cannot read recorded frame {first}")
+        self.assertFalse(first_frame.any())
         self.assertEqual(r.pending_bytes, 0)
 
     def test_previous_encode_failure_cannot_leave_an_unconfirmed_tap(self):
@@ -245,7 +248,7 @@ class RecordingTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "test"):
             run.play()
         self.assertTrue(pending.exists())
-        self.assertTrue(np.array_equal(cv2.imread(str(current)), self.img))
+        np.testing.assert_array_equal(cv2.imread(str(current)), self.img)
 
     def test_settings_validation(self):
         for opts in (
@@ -253,14 +256,21 @@ class RecordingTest(unittest.TestCase):
             dict(context_seconds=0),
             dict(context_seconds=61),
         ):
-            with self.assertRaises(ValidationError):
-                Options(mode="elite", **opts)
+            with self.subTest(options=opts), self.assertRaises(ValidationError):
+                Options.model_validate({"mode": "elite", **opts})
 
     def test_dashboard_remembers_retention_on_resume(self):
         from rogue_bot.adapters.storage.history import saved_options
         from rogue_bot.application.controller import Controller
 
         control = Controller(self.root)
+
+        def wait_for_failure():
+            if control.thread is None:
+                self.fail("Controller did not start a worker")
+            control.thread.join(3)
+            self.assertEqual(control.status, "error")
+
         with (
             patch("rogue_bot.application.controller.Phone"),
             patch("rogue_bot.application.controller.check_components"),
@@ -273,11 +283,13 @@ class RecordingTest(unittest.TestCase):
             control.start(
                 Options(mode="elite", join=True, frames="context", context_seconds=18)
             )
-            control.thread.join(3)
-            self.assertEqual(control.status, "error")
+            wait_for_failure()
+            if control.folder is None:
+                self.fail("Failed run did not retain its folder")
             self.assertEqual(saved_options(control.folder).context_seconds, 18)
             control.resume(control.folder.name, frames="decisions")
-            control.thread.join(3)
-            self.assertEqual(control.status, "error")
+            wait_for_failure()
             self.assertEqual(saved_options(control.folder).frames, "decisions")
+            if control.options is None:
+                self.fail("Resumed run did not retain its options")
             self.assertTrue(control.options.local_only)

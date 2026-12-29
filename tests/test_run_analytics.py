@@ -136,7 +136,7 @@ class AnalyticsTest(unittest.TestCase):
         from rogue_bot.application.context import GameContext
         from rogue_bot.application.replay import replay
         from rogue_bot.application.session_journal import SessionJournal
-        from rogue_bot.domain.series import create_activity
+        from rogue_bot.domain.series import CampaignActivity, create_activity
         from rogue_bot.interfaces.benchmark import samples
 
         folder = self.root / "night"
@@ -145,6 +145,8 @@ class AnalyticsTest(unittest.TestCase):
         self.logged_offer(11, "first.png", ["Corrosion", "Cleave", "Fire Weapon"], "Corrosion")
         restored = GameContext(activity=create_activity(1))
         SessionJournal(self.db).restore(restored)
+        if not isinstance(restored.activity, CampaignActivity):
+            self.fail("Expected a restored campaign")
         self.assertEqual(restored.activity.owned_skills, {"Corrosion"})
 
         # Without Corrosion the second offer would select Critical Throw.

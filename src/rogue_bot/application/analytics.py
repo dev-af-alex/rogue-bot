@@ -67,8 +67,13 @@ class AttemptLog:
         self.attempts.append(self.current)
         self.clock_changed = False
 
+    def _active_attempt(self) -> dict:
+        if self.current is None:
+            raise RuntimeError("No active attempt in the journal")
+        return self.current
+
     def record(self, view, action, times):
-        current = self.current
+        current = self._active_attempt()
         screen = "stale" if "stale" in view else view.get("screen", "unknown")
         current["frames"].append((screen, times))
         if action:
@@ -79,10 +84,11 @@ class AttemptLog:
                 current["stats"][view.get("stat") or "?"] += 1
 
     def finish(self, result, stamp):
-        self.current["result"] = result
-        self.current["end"] = stamp
+        current = self._active_attempt()
+        current["result"] = result
+        current["end"] = stamp
         if not self.clock_changed:
-            self.current["seconds"] = round(stamp - self.current["start"], 1)
+            current["seconds"] = round(stamp - current["start"], 1)
         self.current = None
 
 
