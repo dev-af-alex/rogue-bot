@@ -16,6 +16,7 @@ from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.application.autonomy import Autonomy, PreparationCancelled
 from rogue_bot.application.build import ScanCancelled, scan
+from rogue_bot.application.inventory import scan_inventory
 from rogue_bot.application.launch import activate_run, close_on_failure, owned
 from rogue_bot.application.manual import ManualControl, SessionConflict
 from rogue_bot.application.session import Run, log_failure
@@ -99,6 +100,7 @@ class Controller:
         self.builds = BuildHistory(root.parent / "builds.db")
         self.build_error = None
         self.build_revision = 0
+        self.inventory_count = 0
         self.wizard = None
         if is_portable():
             if device is not None and not hasattr(device, "check_installation"):
@@ -131,27 +133,37 @@ class Controller:
             raise SessionConflict(Message("no_active"))
         return self.folder
 
-    def refresh_build(self):
+    def refresh_build(self, *, inventory=False):
         with self.lock:
             self._require_idle(False)
             self.cancel_open.clear()
             self.build_error = None
-            self.device_action = "stats"
+            self.inventory_count = 0
+            self.device_action = "inventory" if inventory else "stats"
             try:
-                self.thread = Thread(target=self._build_worker, daemon=True)
+                self.thread = Thread(target=self._build_worker, args=(inventory,), daemon=True)
                 self.thread.start()
             except Exception:
                 self.device_action = None
                 raise
 
-    def _build_worker(self):
+    def _count_inventory(self):
+        with self.lock:
+            self.inventory_count += 1
+
+    def _build_worker(self, inventory):
         error = None
         try:
             # Lossless ADB frames keep small decimal points and adjacent digits separate.
             with closing(lock_phone(data_dir() / "phone.lock")), closing(Phone("adb")) as phone:
-                rows = scan(phone, self.cancel_open)
-                if not self.cancel_open.is_set():
-                    self.builds.save(phone.serial, "Shuriken", rows)
+                if inventory:
+                    result = scan_inventory(phone, self.cancel_open, self._count_inventory)
+                    if not self.cancel_open.is_set():
+                        self.builds.save_inventory(phone.serial, "Shuriken", result)
+                else:
+                    rows = scan(phone, self.cancel_open)
+                    if not self.cancel_open.is_set():
+                        self.builds.save(phone.serial, "Shuriken", rows)
         except ScanCancelled:
             pass
         except Exception as exc:
@@ -448,7 +460,7 @@ class Controller:
 
     def stop(self):
         with self.lock:
-            if self.device_action in {"checking", "updating", "stats"}:
+            if self.device_action in {"checking", "updating", "stats", "inventory"}:
                 self.cancel_open.set()
                 return
             if self.active and self.status != "powering_off":
@@ -480,6 +492,7 @@ class Controller:
                     device_action=self.device_action,
                     build_error=self.build_error,
                     build_revision=self.build_revision,
+                    inventory_count=self.inventory_count,
                     device_error=self.device_error,
                     shutdown=self.shutdown_after,
                     recoveries=self.recoveries,

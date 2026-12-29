@@ -151,10 +151,24 @@
         <div class="row">
           <h2 data-i18n="build.heading"></h2>
           <button id="scan" data-i18n="build.refresh" disabled></button>
+          <button id="scanInventory" data-i18n="inventory.refresh" disabled></button>
           <button id="cancelScan" data-i18n="build.cancel" hidden></button>
         </div>
         <p id="buildHint" class="hint" role="status" data-i18n="build.help"></p>
         <p id="buildError" role="alert" hidden></p>
+        <p id="inventoryInfo" role="status"></p>
+        <div id="inventoryResults" hidden>
+          <h3 id="equippedTitle"></h3>
+          <div class="equipmentGrid" id="equipped"></div>
+          <details>
+            <summary id="sparesTitle"></summary>
+            <div class="equipmentGrid" id="spares"></div>
+          </details>
+          <details>
+            <summary id="runesTitle"></summary>
+            <ul id="looseRunes"></ul>
+          </details>
+        </div>
         <p id="buildInfo" role="status"></p>
         <div id="buildResults" hidden>
           <div id="buildSummary"></div>

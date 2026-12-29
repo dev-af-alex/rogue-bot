@@ -1,13 +1,16 @@
 import { $, bind, locale, showError, t } from './i18n.js';
 
-let revision, data, request = 0;
+let revision, data, inventory, request = 0;
 
 export function renderBuild(state) {
-  const running = state.device_action === 'stats';
+  const reading = state.device_action === 'inventory';
+  const running = reading || state.device_action === 'stats';
   $('scan').disabled = state.active || !!state.manual || !!state.device_action;
-  $('scan').hidden = running;
+  $('scanInventory').disabled = $('scan').disabled;
+  $('scanInventory').hidden = $('scan').hidden = running;
   $('cancelScan').hidden = !running;
-  bind('buildHint', running ? 'build.running' : $('scan').disabled ? 'build.busy' : 'build.help');
+  if (reading) bind('buildHint', 'inventory.running', { count: state.inventory_count });
+  else bind('buildHint', running ? 'build.running' : $('scan').disabled ? 'build.busy' : 'build.help');
   showError('buildError', state.build_error);
   if (state.build_revision !== revision) {
     revision = state.build_revision;
@@ -55,17 +58,99 @@ function draw() {
   }));
 }
 
+function node(tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+function runeLabel(rune) {
+  const line = node('li', rune.rarity + ' · ' + rune.text);
+  line.dataset.rarity = rune.rarity;
+  if (!rune.key) line.append(node('small', t('inventory.unknown')));
+  return line;
+}
+
+function itemCard(item) {
+  const card = document.createElement('article');
+  const rank = item.rank ? ' +' + item.rank : '';
+  const name = node('strong', item.name + rank);
+  name.dataset.rarity = item.rarity;
+  card.append(
+    node('small', t('inventory.' + (item.position || item.slot))),
+    name,
+    node('span', item.rarity + ' · ' + t('inventory.level', item)),
+    node('small', item.basic.join(' · ')),
+  );
+  if (item.infusion)
+    card.append(node('small', [t('inventory.infusion', { level: item.infusion }), ...item.bonuses].join(' · ')));
+  const sockets = document.createElement('ol');
+  let locked = 0;
+  for (const [index, rune] of item.sockets.entries()) {
+    if (rune === 'locked') {
+      locked++;
+      continue;
+    }
+    const row = rune === 'empty' ? node('li', t('inventory.empty_socket')) : runeLabel(rune);
+    row.value = index + 1;
+    sockets.append(row);
+  }
+  if (sockets.childElementCount) card.append(sockets);
+  if (locked) card.append(node('small', t('inventory.locked', { count: locked })));
+  return card;
+}
+
+function drawInventory() {
+  $('inventoryResults').hidden = !inventory;
+  if (!inventory) return bind('inventoryInfo', 'inventory.empty');
+  const date = new Date(inventory.observed_at * 1000).toLocaleString(locale);
+  bind('inventoryInfo', 'inventory.updated', { date, device: inventory.serial });
+  const worn = inventory.items.filter(item => item.position);
+  const spares = inventory.items.filter(item => !item.position);
+  const installed = worn.flatMap(item => item.sockets).filter(rune => rune.text);
+  bind('equippedTitle', 'inventory.equipped', { items: worn.length, runes: installed.length });
+  bind('sparesTitle', 'inventory.spares', { count: spares.length });
+  const count = inventory.runes.reduce((sum, rune) => sum + rune.quantity, 0);
+  bind('runesTitle', 'inventory.runes', { count });
+  $('equipped').replaceChildren(...worn.map(itemCard));
+  const groups = new Map();
+  for (const item of spares) {
+    const key = JSON.stringify(item);
+    const group = groups.get(key);
+    if (group) group.count++;
+    else groups.set(key, { item, count: 1 });
+  }
+  $('spares').replaceChildren(...Array.from(groups.values(), ({ item, count }) => {
+    const card = itemCard(item);
+    if (count > 1) card.querySelector('strong').prepend(count + ' × ');
+    return card;
+  }));
+  $('looseRunes').replaceChildren(...inventory.runes.map(rune => {
+    const row = runeLabel(rune);
+    row.prepend(node('strong', rune.quantity + ' × ' + t('inventory.' + rune.slot) + ' · '));
+    return row;
+  }));
+}
+
 export async function loadBuild() {
   const id = ++request;
-  try {
-    const response = await fetch('/build', { cache: 'no-store' });
-    if (!response.ok) throw Error();
-    const result = await response.json();
-    if (id !== request) return;
-    data = result;
-    draw();
-  } catch {
-    if (id === request) bind('buildInfo', 'errors.build_storage');
+  async function load(path, target, render) {
+    try {
+      const response = await fetch(path, { cache: 'no-store' });
+      if (!response.ok) throw Error();
+      const result = await response.json();
+      if (id === request) render(result);
+    } catch {
+      if (id === request) bind(target, 'errors.build_storage');
+    }
   }
+  await Promise.all([
+    load('/build', 'buildInfo', result => { data = result; draw(); }),
+    load('/inventory', 'inventoryInfo', result => { inventory = result; drawInventory(); }),
+  ]);
 }
-document.addEventListener('localechange', () => { if (data) draw(); });
+
+document.addEventListener('localechange', () => {
+  if (data) draw();
+  if (inventory) drawInventory();
+});

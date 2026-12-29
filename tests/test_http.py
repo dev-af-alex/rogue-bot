@@ -113,6 +113,57 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("Final ATK", snapshot["unobserved"])
             self.assertIsNone(controller.folder)
 
+    async def test_inventory_is_exclusive_cancellable_and_independent_of_stats(self):
+        from threading import Event
+
+        from tests.test_inventory import example
+
+        headers = {"origin": "http://localhost:8765"}
+        self.assertIsNone((await self.client.get("/inventory")).json())
+        self.assertEqual((await self.client.post("/inventory")).status_code, 403)
+        started = Event()
+        result = example()
+
+        def wait(phone, cancel, progress):
+            progress()
+            started.set()
+            cancel.wait(5)
+            return result
+
+        controller = self.controller
+        with (
+            patch("rogue_bot.application.controller.Phone") as device,
+            patch(
+                "rogue_bot.application.controller.data_dir", return_value=controller.root.parent
+            ),
+            patch("rogue_bot.application.controller.scan_inventory", side_effect=wait) as scan,
+        ):
+            device.return_value.serial = "sim"
+            self.assertEqual(
+                (await self.client.post("/inventory", headers=headers)).status_code, 200
+            )
+            self.assertTrue(started.wait(2))
+            state = (await self.client.get("/state")).json()
+            self.assertEqual(
+                (state["device_action"], state["inventory_count"]), ("inventory", 1)
+            )
+            self.assertEqual(
+                (await self.client.post("/build", headers=headers)).status_code, 409
+            )
+            await self.client.post("/build/cancel", headers=headers)
+            assert controller.thread
+            controller.thread.join(2)
+            self.assertIsNone((await self.client.get("/inventory")).json())
+            scan.side_effect = None
+            scan.return_value = result
+            await self.client.post("/inventory", headers=headers)
+            assert controller.thread
+            controller.thread.join(2)
+            inventory = (await self.client.get("/inventory")).json()
+            self.assertEqual(inventory["serial"], "sim")
+            self.assertEqual(len(inventory["items"]), 8)
+            self.assertIsNone((await self.client.get("/build")).json())
+
     async def test_events_reject_foreign_origin(self):
         response = await self.client.get("/events", headers={"Origin": "http://example.org"})
         self.assertEqual(response.status_code, 403)

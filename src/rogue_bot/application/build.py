@@ -1,4 +1,4 @@
-"""Read-only equipment visit. No series, purchases, inventory taps or model calls."""
+"""Shared device visit and read-only Stats Details scan."""
 
 from rogue_bot.adapters.vision.entry import home_screen
 from rogue_bot.adapters.vision.stats import details, equipment, parse_page, same_table
@@ -10,37 +10,47 @@ class ScanCancelled(Exception):
     pass
 
 
-def scan(phone, cancel):
-    def frame():
-        if cancel.is_set():
+def home(image):
+    return home_screen(image, include_energy=False)
+
+
+class Visit:
+    def __init__(self, phone, cancel):
+        self.phone = phone
+        self.cancel = cancel
+
+    def frame(self):
+        if self.cancel.is_set():
             raise ScanCancelled
-        return phone.frame()
+        return self.phone.frame()
+
+    def tap(self, point):
+        sent = self.phone.tap(point, False, cancelled=self.cancel.is_set)
+        if not sent or self.cancel.wait(0.45):
+            raise ScanCancelled
+
+
+def scan(phone, cancel):
+    visit = Visit(phone, cancel)
 
     def verify(detector, expected, error):
-        fresh = frame()
+        fresh = visit.frame()
         if detector(fresh) != expected:
             raise RuntimeError(Message(error))
         return fresh
 
     def wait_for(detector, error):
         for _ in range(5):
-            if found := detector(frame()):
+            if found := detector(visit.frame()):
                 return found
         raise RuntimeError(Message(error))
 
-    def tap(point):
-        if not phone.tap(point, False, cancelled=cancel.is_set) or cancel.wait(0.45):
-            raise ScanCancelled
-
-    def home(image):
-        return home_screen(image, include_energy=False)
-
     start = wait_for(home, "build_home")
     verify(home, start, "build_home")
-    tap((85, 650))
+    visit.tap((85, 650))
     gear = wait_for(equipment, "build_gear")
     verify(equipment, gear, "build_gear")
-    tap((209, 278 - gear.center))
+    visit.tap((209, 278 - gear.center))
     layout = wait_for(details, "build_stats")
     rows = []
     for _ in range(16):
@@ -61,10 +71,10 @@ def scan(phone, cancel):
         if not same_table(before, fresh, layout):
             raise RuntimeError(Message("build_stats"))
         if complete(rows):
-            tap((159, 578 - layout.center))
+            visit.tap((159, 578 - layout.center))
             wait_for(equipment, "build_gear")
             verify(equipment, gear, "build_gear")
-            tap((159, 650))
+            visit.tap((159, 650))
             wait_for(home, "build_home")
             return rows
         if not phone.scroll_stats(cancelled=cancel.is_set) or cancel.wait(2.8):

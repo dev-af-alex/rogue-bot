@@ -1,12 +1,14 @@
 """Append-only snapshots, independent of series log retention."""
 
+import json
 import sqlite3
 import time
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from rogue_bot.domain.build import Stat, complete
+from rogue_bot.domain.inventory import Inventory, validate
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,8 @@ class BuildHistory:
             return None
         with closing(sqlite3.connect(self.path)) as db:
             db.row_factory = sqlite3.Row
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='snapshots'").fetchone():
+                return None
             snapshot = db.execute(
                 """
                 SELECT * FROM snapshots WHERE (? IS NULL OR serial=?) AND (? IS NULL OR build=?)
@@ -63,3 +67,41 @@ class BuildHistory:
                 (snapshot["id"],),
             )
             return {**snapshot, "stats": [dict(r) for r in rows]}
+
+    def save_inventory(self, serial: str, build: str, inventory: Inventory):
+        validate(inventory)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS inventories(
+                    id INTEGER PRIMARY KEY, serial TEXT NOT NULL, build TEXT NOT NULL,
+                    observed_at REAL NOT NULL, payload TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS inventory_profile ON inventories(serial,build,id);
+            """)
+            db.execute(
+                "INSERT INTO inventories(serial,build,observed_at,payload) VALUES (?,?,?,?)",
+                (serial, build, time.time(), json.dumps(asdict(inventory), ensure_ascii=False)),
+            )
+
+    def latest_inventory(self, serial=None, build=None):
+        if not self.path.is_file():
+            return None
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='inventories'"
+            ).fetchone():
+                return None
+            snapshot = db.execute(
+                """
+                SELECT * FROM inventories WHERE (? IS NULL OR serial=?) AND (? IS NULL OR build=?)
+                ORDER BY id DESC LIMIT 1
+            """,
+                (serial, serial, build, build),
+            ).fetchone()
+            if snapshot is None:
+                return None
+            data = dict(snapshot)
+            data.update(json.loads(data.pop("payload")))
+            return data

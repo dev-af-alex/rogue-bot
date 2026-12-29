@@ -112,6 +112,7 @@ for (const tab of ['overview', 'reports', 'character']) {
     if (tab === 'character') loadBuild();
   };
 }
+$('scanInventory').onclick = () => command('/inventory');
 $('scan').onclick = () => command('/build');
 $('cancelScan').onclick = () => command('/build/cancel');
 document.addEventListener('controlchange', refresh);

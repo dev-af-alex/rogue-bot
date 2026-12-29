@@ -26,7 +26,7 @@ Open the [phone dashboard](http://127.0.0.1:8765) or [emulator dashboard](http:/
 
 ## Character stats
 
-With the Shuriken preset selected and the game on its home screen, choose **Character → Refresh stats**. The bot visits Stats Details, reads the full table locally and returns home. The panel shows the last complete snapshot and an estimated ordinary Shuriken hit. [Build reference and storage (RU)](docs/build.md).
+With the Shuriken preset selected and the game on its home screen, choose **Character → Refresh stats**. The bot visits Stats Details, reads the full table locally and returns home. The panel shows the last complete snapshot and an estimated ordinary Shuriken hit. **Refresh inventory** reads the six equipped items, their sockets, spare gear and loose rune stacks. Opening item cards can clear NEW badges. [Build reference and storage (RU)](docs/build.md).
 
 ## How it works
 

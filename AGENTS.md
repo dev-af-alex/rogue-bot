@@ -5,7 +5,7 @@ Run `git status --short --branch` first. Preserve existing changes. Read the rel
 | Task | Start here |
 |---|---|
 | Modes, actions, state, OCR, Daily Routine, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
-| Character stats, equipment, runes and damage | [Build (RU)](docs/build.md) · [Task map](docs/task-map.md#game-and-recognition) |
+| Character stats, inventory scans, equipment, runes and damage | [Build (RU)](docs/build.md) · [Task map](docs/task-map.md#game-and-recognition) |
 | ADB, video, emulator power, recovery and updates | [Devices and recovery](docs/task-map.md#devices-and-recovery) · [Launch profiles](docs/task-map.md#launch-profiles) · [AVD setup](docs/emulator.md) |
 | Codex, logs, dashboard, CLI, configuration and packaging | [Tools and interfaces](docs/task-map.md#tools-and-interfaces) · [Dashboard](docs/dashboard.md) |
 | Documentation or cross-cutting changes | [Architecture (RU)](docs/architecture.md) · [Review (RU)](docs/clean-code-review.md) · [Refactoring results (RU)](docs/refactoring.md) · [Developer guide](docs/development.md) |

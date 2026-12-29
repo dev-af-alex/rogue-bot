@@ -891,3 +891,29 @@ canvas.interactive { cursor: crosshair; touch-action: none; }
 #buildStats dd { margin-left: 10px; font-variant-numeric: tabular-nums; color: var(--mint); }
 #build details { margin-top: 20px; }
 #unobserved { columns: 2 300px; color: var(--soft); }
+#inventoryResults { border-bottom: 1px solid var(--line); padding-bottom: 20px; }
+.equipmentGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.equipmentGrid article {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: #222b38;
+  border-radius: 12px;
+  padding: 14px;
+}
+.equipmentGrid strong { font-size: 17px; }
+.equipmentGrid ol, #looseRunes { padding-left: 22px; margin: 8px 0; }
+#inventoryResults li { padding: 4px 0; overflow-wrap: anywhere; }
+#inventoryResults li small { display: block; color: #ffa798; }
+#looseRunes { columns: 2 320px; }
+#looseRunes li { break-inside: avoid; }
+#inventoryResults [data-rarity="Mythic"] { color: #ff909e; }
+#inventoryResults [data-rarity="Legendary"] { color: #ffce75; }
+#inventoryResults [data-rarity="Epic"] { color: #d3afff; }
+#inventoryResults [data-rarity="Rare"] { color: #8bd6ff; }
+#inventoryResults [data-rarity="Great"] { color: #aff1a5; }

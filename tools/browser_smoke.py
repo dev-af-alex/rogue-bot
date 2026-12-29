@@ -134,14 +134,48 @@ def check_translated_data(browser, url):
             }
         ),
     )
+    stack = dict(slot="weapon", rarity="Rare", text="Fire DMG +5%", key="fire", quantity=2)
+    item = dict(
+        name="Katana",
+        slot="weapon",
+        rank=1,
+        rarity="Epic",
+        level=12,
+        limit=20,
+        basic=["ATK +100"],
+        infusion=0,
+        sockets=[dict(stack, quantity=1), "locked"],
+    )
+    page.route(
+        "**/inventory",
+        lambda route: route.fulfill(
+            json={
+                "serial": "simulator",
+                "observed_at": 1,
+                "runes": [stack],
+                "items": [
+                    dict(item, position="weapon"),
+                    dict(item, position=None, sockets=["empty"]),
+                ],
+            }
+        ),
+    )
     page.locator("#character").click()
+    expect(page.locator("#equipped")).to_contain_text("Katana +1")
+    expect(page.locator("#equipped")).to_contain_text("Fire DMG +5%")
+    page.locator("#sparesTitle").click()
+    expect(page.locator("#spares")).to_contain_text("Свободное гнездо")
+    page.locator("#runesTitle").click()
+    expect(page.locator("#looseRunes")).to_contain_text("2 × Оружие")
     expect(page.locator("#buildStats")).to_contain_text("+25%")
     expect(page.locator("#buildSummary")).to_contain_text("Урон сюрикена")
-    page.locator("#build summary").click()
+    page.locator("#buildResults summary").click()
     expect(page.locator("#unobserved")).to_contain_text("Parry Rate")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator("#language").select_option("en")
     expect(page.locator("#scan")).to_have_text("Refresh stats")
+    expect(page.locator("#scanInventory")).to_have_text("Refresh inventory")
+    expect(page.locator("#looseRunes")).to_contain_text("2 × Weapon")
     expect(page.locator("#buildSummary")).to_contain_text("Shuriken hit")
     page.close()
 

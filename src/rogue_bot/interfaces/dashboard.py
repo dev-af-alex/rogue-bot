@@ -187,11 +187,25 @@ def refresh_build(request: Request):
     return {"ok": True}
 
 
+@router.get("/inventory")
+def current_inventory(request: Request):
+    try:
+        return request.app.state.control.builds.latest_inventory(build="Shuriken")
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        raise HTTPException(503, Message("build_storage").payload()) from exc
+
+
+@commands.post("/inventory")
+def refresh_inventory(request: Request):
+    request.app.state.control.refresh_build(inventory=True)
+    return {"ok": True}
+
+
 @commands.post("/build/cancel")
 def cancel_build(request: Request):
     control = request.app.state.control
     with control.lock:
-        if control.device_action == "stats":
+        if control.device_action in ("stats", "inventory"):
             control.cancel_open.set()
     return {"ok": True}
 
