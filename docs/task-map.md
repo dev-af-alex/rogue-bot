@@ -1,6 +1,6 @@
 # Task map
 
-[Agent guide](../AGENTS.md) · [Development checks](development.md) · [Architecture (RU)](architecture.md)
+[Agent guide](../AGENTS.md) · [Development checks](development.md) · [Architecture (RU)](architecture.md) · [Package review and refactoring plan (RU)](clean-code-review.md)
 
 Use the row for the area you are changing. For detectors, see the [order and module links (RU)](components.md#распознавание). Adjacent filenames in a row share the preceding directory.
 
