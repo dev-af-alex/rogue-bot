@@ -194,12 +194,10 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
     async def test_analytics_uses_separate_process_and_closes_it_with_the_panel(self):
         import os
 
-        from rogue_bot.application.analytics import AnalyticsCache
+        from rogue_bot.application import analytics
 
         async with self.app.router.lifespan_context(self.app):
-            with patch.object(
-                AnalyticsCache, "summarize", side_effect=AssertionError("inline")
-            ):
+            with patch.object(analytics, "read_attempts", side_effect=AssertionError("inline")):
                 first = await self.client.get("/analytics")
                 self.assertEqual(first.status_code, 200)
                 self.assertEqual(first.json()["attempts"], [])
@@ -209,6 +207,46 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(second.json(), first.json())
                 self.assertIs(worker, self.app.state.analytics.pool)
         self.assertIsNone(self.app.state.analytics.pool)
+
+    async def test_analytics_snapshot_changes_once_per_result(self):
+        from contextlib import closing
+
+        from rogue_bot.adapters.storage import journal
+
+        folder = self.controller.folder = self.controller.root / "one"
+        folder.mkdir(parents=True)
+        with closing(journal.open_journal(folder / "run.db")) as db:
+            journal.bind_series(db, "adventure", 82, 2)
+            journal.launch(db, 2, False)
+            db.executescript("""
+                INSERT INTO log VALUES (1,'a','{"chapter":"A"}','home',0);
+                INSERT INTO timing VALUES ('a',1,'initial',1,0,0,0,1);
+            """)
+            first = await self.client.get("/analytics?views=true")
+            self.assertEqual(first.json()[""]["finished"], 0)
+            pool = self.app.state.analytics.pool
+            with patch.object(pool, "submit", wraps=pool.submit) as submit:
+                db.executescript("""
+                    INSERT INTO log VALUES (2,'b','{}',NULL,0);
+                    INSERT INTO timing VALUES ('b',1,'playing',1,0,0,0,1);
+                """)
+                unchanged = await self.client.get("/analytics?views=true")
+                self.assertEqual(unchanged.content, first.content)
+                submit.assert_not_called()
+                db.executescript("""
+                    INSERT INTO log VALUES (3,'c','{}','victory',0);
+                    INSERT INTO timing VALUES ('c',1,'playing',1,0,0,0,1);
+                """)
+                results = await self.client.get("/analytics?views=true")
+                self.assertEqual(results.json()[""]["finished"], 1)
+                for key in ("one", "chapter:Adventure · A", ""):
+                    single = await self.client.get("/analytics", params={"run": key})
+                    self.assertEqual(single.json(), results.json()[key])
+                    self.assertEqual(
+                        single.headers["X-Analytics-Updated"],
+                        results.headers["X-Analytics-Updated"],
+                    )
+                submit.assert_called_once()
 
     async def test_defaults_and_assets(self):
         for url in (

@@ -24,7 +24,7 @@ Each SSE message has a process-local version in `id` and a JSON payload. A conne
 
 ### Analytics and video capture
 
-`GET /analytics` starts a single [analytics worker](../src/rogue_bot/interfaces/analytics.py) on demand. It reads journals, aggregates statistics and serializes JSON in a spawned process. This isolates capture from long interpreter stalls during the dashboard's 15-second analytics refresh. The worker keeps the existing bounded analytics cache and exits with the panel. Keep `freeze_support()` in the launcher for the frozen Windows build. Test with `tests.test_http`, `tests.test_run_analytics`, `tests.test_emulator` and the browser smoke test.
+`GET /analytics` starts a single [analytics worker](../src/rogue_bot/interfaces/analytics.py) on demand. It reads journals once per snapshot, aggregates statistics for each filter and serializes JSON in a spawned process. The browser requests `?views=true` on first use and after a result or interruption, using the same state updates as the dashboard. A hidden tab defers the request. Filtering, changing language and reopening an unchanged snapshot use browser memory. `?run=...` remains available for single views. The worker keeps the existing bounded analytics cache and exits with the panel. Keep `freeze_support()` in the launcher for the frozen Windows build. Test with `tests.test_http`, `tests.test_run_analytics`, `tests.test_emulator` and the browser smoke test.
 
 ## Android Emulator capture
 

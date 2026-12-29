@@ -4,7 +4,7 @@ import { initMonitor, renderMonitor } from './monitor.js';
 import { initDevice, renderDevice } from './device.js';
 import { renderHistory } from './history.js';
 import { renderManual } from './manual.js';
-import { loadAnalytics } from './analytics.js';
+import { analyticsState, loadAnalytics } from './analytics.js';
 import { stopVideo } from './video.js';
 import { initSetup } from './setup.js';
 import { watchState } from './events.js';
@@ -23,6 +23,7 @@ function render(s) {
   $('recovery').hidden = !s.error && $('resume').hidden;
   showError('error', s.error);
   renderHistory(s, modes);
+  analyticsState(s);
 }
 let pendingRefresh, refreshAgain = false, stateVersion = 0;
 

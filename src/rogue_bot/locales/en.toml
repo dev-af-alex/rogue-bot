@@ -326,7 +326,7 @@ stage = "Stage"
 screen = "Screen"
 response = "Response"
 pending = "Calls without a recorded response · {count}"
-retry = "Could not refresh analytics. Retrying in 15 seconds."
+retry = "Could not refresh analytics. Reopen this tab to retry."
 
 [analytics.skipped]
 one = "Skipped {count} unreadable series"

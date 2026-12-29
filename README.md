@@ -170,7 +170,7 @@ To resume an interrupted series, reopen the same run on your device. If the bot 
 
 ## Run analytics
 
-Open **Run analytics** to review the 30 latest series directories sorted by name. Data refreshes every 15 seconds while this tab is open. Filter by chapter to compare builds under similar conditions or select one series to review bot changes. The dashboard and CLI share the series directory by default.
+Open **Run analytics** to review the 30 latest series directories sorted by name. The tab loads a snapshot on first open and refreshes it when a run ends. When hidden, it defers the update until you reopen it. Filters use the same snapshot in the browser without polling the server. Filter by chapter to compare builds under similar conditions or select one series to review bot changes. The dashboard and CLI share the series directory by default.
 
 The run table shows logged skills, shop stat purchases and time from start to result, including pauses. It skips entries without a start. Unfinished runs contribute to frame timings. Win rate and median duration require completed runs.
 

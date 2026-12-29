@@ -11,6 +11,18 @@ def latest_folder(root):
     return latest.parent if latest else None
 
 
+def analytics_revision(folder, status):
+    if not folder or not (folder / "run.db").is_file():
+        return None
+    with reader(folder) as db:
+        result = db.execute("""
+            SELECT rowid,frame FROM log
+            WHERE action IN ('victory','defeat','caught','escaped')
+            ORDER BY rowid DESC LIMIT 1
+        """).fetchone()
+    return folder, result, status in {"error", "stopped"}
+
+
 def saved_options(folder):
     try:
         with reader(folder) as db:
@@ -64,7 +76,7 @@ def recent(folder, *, cache=None):
             """
             SELECT count(*) FILTER (WHERE action IN ('home','join','cast')),
                    count(*) FILTER (WHERE action='victory'),
-                   count(*) FILTER (WHERE action IN ('victory','defeat'))
+                   count(*) FILTER (WHERE action IN ('victory','defeat','caught','escaped'))
             FROM log WHERE rowid > ?
         """,
             (offset,),

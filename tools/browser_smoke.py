@@ -40,15 +40,29 @@ def check_language_fallback(browser, url):
 def check_translated_data(browser, url):
     page = browser.new_page(locale="ru-RU", viewport={"width": 360, "height": 800})
 
+    requests = []
+    finished = 0
+
     def analytics(route):
-        data = route.fetch().json()
+        requests.append(route.request.url)
+        data = route.fetch().json()[""]
+        data["chapters"] = ["A"]
+        data["series"] = ["one"]
         data["skipped"] = 2
         data["stages"]["total"] = dict(total=1.5, count=1, median=1.5, p95=1.5)
-        route.fulfill(json=data)
+        route.fulfill(
+            json={
+                "": data,
+                "chapter:A": dict(data, skipped=3),
+                "one": dict(data, skipped=4),
+            }
+        )
 
     def state(route):
         data = route.fetch().json()
         data.update(
+            run="one",
+            stats=dict(starts=1, finished=finished),
             history=[
                 ["12:00:00", {"cell": [2, 4]}, "dig"],
                 ["12:00:01", {"grade": "Perfect"}, None],
@@ -89,7 +103,20 @@ def check_translated_data(browser, url):
     expect(page.locator("#history")).to_contain_text("Прогноз Epic")
     expect(page.locator("#history")).to_contain_text("упор 34%")
     expect(page.locator("#stageTable")).to_contain_text("1,50")
-    expect(page.locator("#analysisStatus")).to_contain_text("Пропущены 2 серии")
+    status = page.locator("#analysisStatus")
+    expect(status).to_contain_text("Пропущены 2 серии")
+    page.locator("#scope").select_option("chapter:A")
+    expect(status).to_contain_text("Пропущены 3 серии")
+    page.locator("#scope").select_option("one")
+    expect(status).to_contain_text("Пропущены 4 серии")
+    page.locator("#overview").click()
+    page.locator("#reports").click()
+    expect(status).to_contain_text("Пропущены 4 серии")
+    assert len(requests) == 1
+    with page.expect_response("**/analytics?*"):
+        finished = 1
+    expect(page.locator("#scope")).to_have_value("one")
+    assert len(requests) == 2
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator("#overview").click()
     expect(page.locator("#workspace")).to_be_visible()

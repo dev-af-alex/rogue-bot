@@ -136,11 +136,12 @@ class AnalyticsCache:
         with self.lock:
             return summarize(root, run, cache=self.logs)
 
+    def reports(self, root):
+        with self.lock:
+            return reports(root, cache=self.logs)
 
-def summarize(root, run="", *, cache=None):
-    chapter = ""
-    if run.startswith("chapter:"):
-        chapter, run = run[8:], ""
+
+def collect(root, run="", *, cache=None):
     series = sorted((p.parent.name for p in root.glob("*/run.db")), reverse=True)[:30]
     attempts = []
     skipped = 0
@@ -184,9 +185,33 @@ def summarize(root, run="", *, cache=None):
                 del cache[name]
             else:
                 remaining -= rows
-    chapters = sorted(chapters)
+    return attempts, series, sorted(chapters), skipped
+
+
+def summarize(root, run="", *, cache=None):
+    chapter = ""
+    if run.startswith("chapter:"):
+        chapter, run = run[8:], ""
+    attempts, series, chapters, skipped = collect(root, run, cache=cache)
     if chapter:
         attempts = [r for r in attempts if r["chapter"] == chapter]
+    return aggregate(attempts, series, chapters, skipped)
+
+
+def reports(root, *, cache=None):
+    """Prepare every selectable view from the same journal snapshot."""
+    attempts, series, chapters, skipped = collect(root, cache=cache)
+    groups = {name: [] for name in series}
+    groups.update({"chapter:" + chapter: [] for chapter in chapters})
+    for item in attempts:
+        groups[item["series"]].append(item)
+        groups["chapter:" + item["chapter"]].append(item)
+    groups[""] = attempts
+    return {scope: aggregate(rows, series, chapters, skipped) for scope, rows in groups.items()}
+
+
+def aggregate(attempts, series, chapters, skipped):
+    attempts = [item.copy() for item in attempts]
     stages = defaultdict(list)
     screens = defaultdict(list)
     model = defaultdict(list)

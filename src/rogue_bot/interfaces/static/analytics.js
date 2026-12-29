@@ -67,15 +67,8 @@ function drawAnalytics(a) {
     ...a.chapters.map((c) => new Option(c, 'chapter:' + c)),
     ...a.series.map((s) => new Option(t('analytics.series', { name: s }), s)),
   ];
-  if (!selected || options.some((o) => o.value === selected)) {
-    if (document.activeElement !== scope) {
-      scope.replaceChildren(...options);
-      scope.value = selected;
-    }
-  } else {
-    scope.value = '';
-    return loadAnalytics();
-  }
+  scope.replaceChildren(...options);
+  scope.value = selected;
   const status = a.attempts.length
     ? t('analytics.updated', { time: time.format(updated) })
     : t('analytics.no_runs');
@@ -174,26 +167,46 @@ function drawAnalytics(a) {
   $('pending').textContent = t('analytics.pending', { count: a.pending });
   speedTable('modelTable', t('analytics.response'), a.model);
 }
-let analysisRequest = 0;
+let revision, views, pending;
+export function analyticsState(s) {
+  if (!s.stats || (s.active && !s.stats.finished)) return;
+  const key = JSON.stringify([s.run, s.stats.finished, ['stopped', 'error'].includes(s.status)]);
+  if (revision === key) return;
+  revision = key;
+  pending?.abort();
+  pending = views = latest = null;
+  loadAnalytics();
+}
+
 export async function loadAnalytics() {
-  if ($('game').hidden || $('analytics').hidden) return;
-  const request = ++analysisRequest;
-  try {
-    const response = await fetch('/analytics?run=' + encodeURIComponent($('scope').value), {
-      cache: 'no-store',
-    });
-    if (!response.ok) throw Error();
-    const data = await response.json();
-    if (request !== analysisRequest) return;
-    latest = data;
-    updated = Date.now();
-    failed = false;
-    drawAnalytics(data);
-  } catch {
-    if (request !== analysisRequest) return;
-    failed = true;
-    $('analysisStatus').textContent = t('analytics.retry');
+  if ($('game').hidden || $('analytics').hidden || pending) return;
+  if (!views) {
+    const request = new AbortController();
+    pending = request;
+    try {
+      const response = await fetch('/analytics?views=true', {
+        cache: 'no-store',
+        signal: request.signal,
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (request !== pending) return;
+      if (!data['']) throw Error();
+      views = data;
+      updated = Number(response.headers.get('X-Analytics-Updated')) || Date.now();
+      failed = false;
+    } catch {
+      if (request !== pending) return;
+      failed = true;
+      $('analysisStatus').textContent = t('analytics.retry');
+      return;
+    } finally {
+      if (request === pending) pending = null;
+    }
   }
+  const scope = $('scope');
+  if (!Object.hasOwn(views, scope.value)) scope.value = '';
+  latest = views[scope.value];
+  drawAnalytics(latest);
 }
 $('scope').onchange = loadAnalytics;
-setInterval(loadAnalytics, 15000);

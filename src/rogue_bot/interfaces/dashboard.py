@@ -13,7 +13,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from rogue_bot.adapters.device import managed
-from rogue_bot.adapters.storage.history import latest_folder, recent, saved_options
+from rogue_bot.adapters.storage.history import (
+    analytics_revision,
+    latest_folder,
+    recent,
+    saved_options,
+)
 from rogue_bot.application.controller import Controller, SessionConflict
 from rogue_bot.application.manual import Gesture
 from rogue_bot.bootstrap.config import Options, Retention, defaults, series_root
@@ -50,8 +55,15 @@ def modes():
 
 
 @router.get("/analytics")
-def analytics(request: Request, run: str = ""):
-    return request.app.state.analytics.response(request.app.state.control.root, run)
+def analytics(request: Request, run: str = "", views: bool = False):
+    control = request.app.state.control
+    snapshot, folder = control.snapshot()
+    try:
+        revision = analytics_revision(folder or latest_folder(control.root), snapshot["status"])
+    except sqlite3.Error, ValueError, OSError:
+        # The worker can skip a broken journal and still show the other series.
+        revision = object()
+    return request.app.state.analytics.response(control.root, run, revision, views=views)
 
 
 @router.get("/state")

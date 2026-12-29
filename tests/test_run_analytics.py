@@ -54,6 +54,25 @@ class AnalyticsTest(unittest.TestCase):
         self.assertEqual(summarize(self.root, "chapter:Adventure · B")["wins"], 0)
         self.assertEqual(summarize(self.root, "night")["finished"], 2)
 
+    def test_views_match_separate_reports_with_one_journal_scan(self):
+        from unittest.mock import patch
+
+        from rogue_bot.application import analytics
+
+        self.event(1, "home", phase="initial", chapter="A")
+        self.event(2, "Corrosion")
+        self.event(3, "victory")
+        self.event(4, "home", 2, "returning", chapter="B")
+        self.event(6, "defeat", 2)
+        with patch.object(analytics, "read_attempts", wraps=analytics.read_attempts) as read:
+            views = analytics.reports(self.root)
+        read.assert_called_once()
+        self.assertEqual(
+            set(views), {"", "night", "chapter:Adventure · A", "chapter:Adventure · B"}
+        )
+        for key, result in views.items():
+            self.assertEqual(result, summarize(self.root, key))
+
     def test_calls_and_live_snapshot(self):
         self.event(1, "home", phase="initial")
         self.event(2, None, stale={"screen": "skills"})
