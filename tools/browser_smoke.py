@@ -122,6 +122,27 @@ def check_translated_data(browser, url):
     page.locator("#overview").click()
     expect(page.locator("#workspace")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.route(
+        "**/build",
+        lambda route: route.fulfill(
+            json={
+                "serial": "simulator",
+                "observed_at": 1,
+                "hit": 12345,
+                "stats": [{"name": "Shuriken DMG", "display": "+25%"}],
+                "unobserved": ["Parry Rate"],
+            }
+        ),
+    )
+    page.locator("#character").click()
+    expect(page.locator("#buildStats")).to_contain_text("+25%")
+    expect(page.locator("#buildSummary")).to_contain_text("Урон сюрикена")
+    page.locator("#build summary").click()
+    expect(page.locator("#unobserved")).to_contain_text("Parry Rate")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#language").select_option("en")
+    expect(page.locator("#scan")).to_have_text("Refresh stats")
+    expect(page.locator("#buildSummary")).to_contain_text("Shuriken hit")
     page.close()
 
 

@@ -26,6 +26,7 @@ class AssetTest(unittest.TestCase):
         shutil.copyfile(PACKAGE / "interfaces/index.html", self.index)
         (self.root / "domain").mkdir()
         shutil.copyfile(PACKAGE / "domain/skills.json", self.root / "domain/skills.json")
+        shutil.copyfile(PACKAGE / "domain/build.json", self.root / "domain/build.json")
 
     def test_self_test_rejects_missing_events_script(self):
         (self.root / "interfaces/static/events.js").unlink()

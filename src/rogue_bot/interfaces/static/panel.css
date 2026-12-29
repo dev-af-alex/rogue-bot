@@ -863,3 +863,31 @@ canvas.interactive { cursor: crosshair; touch-action: none; }
     width: min(100%, max(178px, calc((100dvh - 294px) * 318 / 693)));
   }
 }
+
+.tabs, #build .row { flex-wrap: wrap; }
+#buildHint, #buildInfo { margin: 12px 0; }
+#buildError { color: #ffa798; }
+#buildSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 10px;
+  margin: 18px 0 10px;
+}
+#buildSummary div {
+  padding: 14px;
+  border-radius: 12px;
+  background: #222b38;
+}
+#buildSummary strong { display: block; font-size: 21px; }
+#buildSummary div:last-child { background: #19322e; color: var(--mint); }
+#buildStats { columns: 2 350px; column-gap: 36px; margin: 0; }
+#buildStats div {
+  display: flex;
+  break-inside: avoid;
+  justify-content: space-between;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+#buildStats dd { margin-left: 10px; font-variant-numeric: tabular-nums; color: var(--mint); }
+#build details { margin-top: 20px; }
+#unobserved { columns: 2 300px; color: var(--soft); }

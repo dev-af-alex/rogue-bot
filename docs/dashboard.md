@@ -12,6 +12,10 @@ Each SSE message has a process-local version in `id` and a JSON payload. A conne
 
 The launch form uses `supports_runs`, `supports_join` and `supports_codex` from `GET /modes`. The server validates each submission. When `saved` is available, a `resume_issue` of `missing_recording` or `invalid_recording` triggers a warning separate from the last run error. The dashboard rechecks saved options under the device lock before resuming.
 
+### Character stats
+
+[Character](build.md) loads the most recent Shuriken snapshot with `GET /build`. The origin-checked `POST /build` starts a local ADB scan on the connected device from the game home screen. `POST /build/cancel` cancels only this operation. State updates expose `device_action=stats`, `build_error` and `build_revision`. The tab fetches the snapshot again after completion. The scan shares the user device lock and cannot run alongside a series or manual input. It never starts the emulator or a series.
+
 ### Analytics and video capture
 
 `GET /analytics` starts a single [analytics worker](../src/rogue_bot/interfaces/analytics.py) on demand. It reads journals once per snapshot, aggregates statistics for each filter and serializes JSON in a spawned process. The browser requests `?views=true` on first use and after a result or interruption, using the same state updates as the dashboard. A hidden tab defers the request. Filtering, changing language and reopening an unchanged snapshot use browser memory. `?run=...` remains available for single views. The worker keeps the existing bounded analytics cache and exits with the panel. Keep `freeze_support()` in the launcher for the frozen Windows build. Test with `tests.test_http`, `tests.test_run_analytics`, `tests.test_emulator` and the browser smoke test.

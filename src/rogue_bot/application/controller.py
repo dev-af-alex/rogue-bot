@@ -9,11 +9,13 @@ from threading import Event, Lock, Thread
 from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.device.managed import BaseAVD
 from rogue_bot.adapters.device.phone import Phone
+from rogue_bot.adapters.storage.build import BuildHistory
 from rogue_bot.adapters.storage.history import ResumeCheck, check_resume, latest_folder
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import fishing
 from rogue_bot.adapters.vision.entry import entry_screen
 from rogue_bot.application.autonomy import Autonomy, PreparationCancelled
+from rogue_bot.application.build import ScanCancelled, scan
 from rogue_bot.application.launch import activate_run, close_on_failure, owned
 from rogue_bot.application.manual import ManualControl, SessionConflict
 from rogue_bot.application.session import Run, log_failure
@@ -94,6 +96,9 @@ def failure_message(exc):
 class Controller:
     def __init__(self, root: Path, *, device: BaseAVD | None = None):
         self.root = root
+        self.builds = BuildHistory(root.parent / "builds.db")
+        self.build_error = None
+        self.build_revision = 0
         self.wizard = None
         if is_portable():
             if device is not None and not hasattr(device, "check_installation"):
@@ -125,6 +130,37 @@ class Controller:
         if self.folder is None:
             raise SessionConflict(Message("no_active"))
         return self.folder
+
+    def refresh_build(self):
+        with self.lock:
+            self._require_idle(False)
+            self.cancel_open.clear()
+            self.build_error = None
+            self.device_action = "stats"
+            try:
+                self.thread = Thread(target=self._build_worker, daemon=True)
+                self.thread.start()
+            except Exception:
+                self.device_action = None
+                raise
+
+    def _build_worker(self):
+        error = None
+        try:
+            # Lossless ADB frames keep small decimal points and adjacent digits separate.
+            with closing(lock_phone(data_dir() / "phone.lock")), closing(Phone("adb")) as phone:
+                rows = scan(phone, self.cancel_open)
+                if not self.cancel_open.is_set():
+                    self.builds.save(phone.serial, "Shuriken", rows)
+        except ScanCancelled:
+            pass
+        except Exception as exc:
+            error = failure_message(exc)
+        finally:
+            with self.lock:
+                self.build_error = error
+                self.build_revision += 1
+                self.device_action = None
 
     def device_command(self, action):
         with self.lock:
@@ -412,7 +448,7 @@ class Controller:
 
     def stop(self):
         with self.lock:
-            if self.device_action in {"checking", "updating"}:
+            if self.device_action in {"checking", "updating", "stats"}:
                 self.cancel_open.set()
                 return
             if self.active and self.status != "powering_off":
@@ -442,6 +478,8 @@ class Controller:
                     managed=bool(self.device),
                     viewing=self.input_control.view is not None,
                     device_action=self.device_action,
+                    build_error=self.build_error,
+                    build_revision=self.build_revision,
                     device_error=self.device_error,
                     shutdown=self.shutdown_after,
                     recoveries=self.recoveries,

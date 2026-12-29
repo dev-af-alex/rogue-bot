@@ -15,6 +15,8 @@ Tests use synthetic frames and temporary SQLite databases. To run one module, re
 
 Edit dependencies in [pyproject.toml](../pyproject.toml) and run `uv lock` to update `uv.lock`. Refresh the skill catalog from [Rogue HQ Run Skills](https://rogue.desoware.nl/guide/skills) and [Status Effects](https://rogue.desoware.nl/guide/status-effects) with `uv run --locked python tools/import_skills.py`. Review the diff and run the strategy tests before committing the catalog.
 
+Refresh the [build reference](build.md) with `uv run --locked python tools/import_build.py`. For an offline import, append a directory containing the source files named in `domain/build.json` under `sources`. Check the recorded version and curated rules, review the data diff and run `uv run --locked python -m unittest tests.test_build tests.test_http`.
+
 ## Static type checks
 
 Run `uv run --locked --group browser ty check --error-on-warning` from the repository root. CI checks the application, tests, packaging and tools on Linux and Windows. Warnings fail the check. The browser group supplies the Playwright Python API for `tools/browser_smoke.py`. Type checking requires no browser binary or device.

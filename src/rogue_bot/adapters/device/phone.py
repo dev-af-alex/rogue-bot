@@ -293,3 +293,8 @@ class Phone:
         return self.send_input(
             "swipe", "264", str(start * 4), "264", str(end * 4), "600", cancelled=cancelled
         )
+
+    def scroll_stats(self, *, cancelled):
+        return self.send_input(
+            "swipe", "700", "1950", "700", "1190", "850", cancelled=cancelled
+        )

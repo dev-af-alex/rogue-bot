@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from rogue_bot.adapters.catalog import build_catalog
 from rogue_bot.adapters.device import managed
 from rogue_bot.adapters.storage.history import (
     analytics_revision,
@@ -23,6 +24,7 @@ from rogue_bot.application.controller import Controller, SessionConflict
 from rogue_bot.application.manual import Gesture
 from rogue_bot.bootstrap.config import Options, Retention, defaults, series_root
 from rogue_bot.bootstrap.messages import CATALOGS, Message, panel_error
+from rogue_bot.domain.build import shuriken_hit, stat_names
 from rogue_bot.domain.modes import MODES
 from rogue_bot.interfaces import live
 from rogue_bot.interfaces.analytics import AnalyticsWorker
@@ -166,6 +168,34 @@ def gesture(action: Gesture, request: Request, x_rogue_view: str = Header()):
     return {"ok": True}
 
 
+@router.get("/build")
+def current_build(request: Request):
+    try:
+        snapshot = request.app.state.control.builds.latest(build="Shuriken")
+    except (sqlite3.Error, OSError) as exc:
+        raise HTTPException(503, Message("build_storage").payload()) from exc
+    if snapshot:
+        stats = {row["name"]: row["value"] for row in snapshot["stats"]}
+        snapshot["hit"] = shuriken_hit(stats, build_catalog())
+        snapshot["unobserved"] = sorted(stat_names(build_catalog()) - stats.keys())
+    return snapshot
+
+
+@commands.post("/build")
+def refresh_build(request: Request):
+    request.app.state.control.refresh_build()
+    return {"ok": True}
+
+
+@commands.post("/build/cancel")
+def cancel_build(request: Request):
+    control = request.app.state.control
+    with control.lock:
+        if control.device_action == "stats":
+            control.cancel_open.set()
+    return {"ok": True}
+
+
 @commands.post("/start")
 def start(options: Options, request: Request, shutdown: bool = False):
     request.app.state.control.start(options, shutdown=shutdown)
@@ -221,7 +251,7 @@ def setup_action(action: str, request: Request):
             "update",
         }:
             raise HTTPException(404)
-        if control.active:
+        if control.active or control.device_action:
             raise HTTPException(409, Message("wait").payload())
         try:
             if action == "finish":

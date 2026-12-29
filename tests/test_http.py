@@ -62,6 +62,57 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual((await other.post("/stop")).status_code, 403)
 
+    async def test_build_snapshot_and_exclusive_refresh(self):
+        from threading import Event
+
+        from rogue_bot.domain.build import BASE, FINAL, reading
+
+        controller = self.controller
+        headers = {"origin": "http://localhost:8765"}
+        self.assertIsNone((await self.client.get("/build")).json())
+        self.assertEqual((await self.client.post("/build")).status_code, 403)
+        rows = [reading(name, "1m") for name in BASE + FINAL]
+        started = Event()
+
+        def wait(phone, cancel):
+            started.set()
+            cancel.wait(5)
+            return rows
+
+        with (
+            patch("rogue_bot.application.controller.Phone") as device,
+            patch(
+                "rogue_bot.application.controller.data_dir", return_value=controller.root.parent
+            ),
+            patch("rogue_bot.application.controller.scan", side_effect=wait) as scan,
+        ):
+            device.return_value.serial = "sim"
+            self.assertEqual(
+                (await self.client.post("/build", headers=headers)).status_code, 200
+            )
+            self.assertTrue(started.wait(2))
+            self.assertEqual((await self.client.get("/state")).json()["device_action"], "stats")
+            self.assertEqual(
+                (await self.client.post("/build", headers=headers)).status_code, 409
+            )
+            result = await self.client.post("/start", headers=headers, json={"mode": "elite"})
+            self.assertEqual(result.status_code, 409)
+            await self.client.post("/build/cancel", headers=headers)
+            assert controller.thread
+            controller.thread.join(2)
+            self.assertIsNone((await self.client.get("/build")).json())
+            scan.side_effect = None
+            scan.return_value = rows
+            await self.client.post("/build", headers=headers)
+            assert controller.thread
+            controller.thread.join(2)
+            snapshot = (await self.client.get("/build")).json()
+            self.assertEqual(snapshot["serial"], "sim")
+            self.assertEqual(snapshot["hit"], 500000)
+            self.assertIn("Shuriken Crit Rate", snapshot["unobserved"])
+            self.assertNotIn("Final ATK", snapshot["unobserved"])
+            self.assertIsNone(controller.folder)
+
     async def test_events_reject_foreign_origin(self):
         response = await self.client.get("/events", headers={"Origin": "http://example.org"})
         self.assertEqual(response.status_code, 403)

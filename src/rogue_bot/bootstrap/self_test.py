@@ -4,6 +4,7 @@ from rogue_bot.bootstrap.config import is_portable
 
 DASHBOARD_ASSETS = (
     "analytics.js",
+    "build.js",
     "device.js",
     "events.js",
     "history.js",
@@ -19,6 +20,7 @@ DASHBOARD_ASSETS = (
 
 REQUIRED_RESOURCES = (
     "domain/skills.json",
+    "domain/build.json",
     "interfaces/index.html",
     "locales/en.toml",
     "locales/ru.toml",

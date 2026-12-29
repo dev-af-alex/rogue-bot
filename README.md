@@ -24,6 +24,10 @@ Open the [phone dashboard](http://127.0.0.1:8765) or [emulator dashboard](http:/
 | [Fishing Journey](docs/fishing.md) | Fish at ×1 until bait and eligible refills run out. | 1 bait per cast |
 | [Daily Routine](docs/running.md#daily-routine) | Check Patrol rewards once and use available Quick Patrols. | Free Claim, then ads and 10 energy per paid Quick Patrol |
 
+## Character stats
+
+With the Shuriken preset selected and the game on its home screen, choose **Character → Refresh stats**. The bot visits Stats Details, reads the full table locally and returns home. The panel shows the last complete snapshot and an estimated ordinary Shuriken hit. [Build reference and storage (RU)](docs/build.md).
+
 ## How it works
 
 The bot checks that the game is in front, reads a fresh frame with OpenCV and Tesseract and chooses an action from the current screen and run history. Before sending input through ADB it checks a second frame. A changed offer can cancel the tap. If the last command has an unknown outcome, the bot blocks automatic resume.

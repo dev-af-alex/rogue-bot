@@ -7,6 +7,7 @@ import { renderManual } from './manual.js';
 import { analyticsState, loadAnalytics } from './analytics.js';
 import { stopVideo } from './video.js';
 import { initSetup } from './setup.js';
+import { loadBuild, renderBuild } from './build.js';
 import { watchState } from './events.js';
 
 let modes, active = false, busy = false;
@@ -14,12 +15,13 @@ let modes, active = false, busy = false;
 function render(s) {
   if (active !== s.active) $('logDetails').open = s.active;
   active = s.active;
-  $('settings').disabled = active;
+  $('settings').disabled = active || !!s.device_action;
   $('workspace').classList.toggle('running', active);
   renderManual(s);
   renderLaunch(s);
   renderMonitor(s, modes);
   renderDevice(s);
+  renderBuild(s);
   $('recovery').hidden = !s.error && $('resume').hidden;
   showError('error', s.error);
   renderHistory(s, modes);
@@ -83,6 +85,10 @@ async function command(url, payload) {
   if (error) {
     // The server may have received a command even if its response was lost.
     await refresh();
+    if (!$('build').hidden) {
+      showError('buildError', error);
+      return;
+    }
     $('recovery').hidden = false;
     showError('error', error);
     return;
@@ -93,18 +99,21 @@ async function command(url, payload) {
   }
   await refresh();
 }
-function reports(show) {
-  $('workspace').hidden = show;
-  $('analytics').hidden = !show;
-  $('overview').setAttribute('aria-pressed', String(!show));
-  $('reports').setAttribute('aria-pressed', String(show));
-  if (show) {
-    stopVideo();
-    loadAnalytics();
-  }
+for (const tab of ['overview', 'reports', 'character']) {
+  $(tab).onclick = () => {
+    for (const button of document.querySelectorAll('.tabs button')) {
+      button.setAttribute('aria-pressed', String(button.id === tab));
+    }
+    $('workspace').hidden = tab !== 'overview';
+    $('analytics').hidden = tab !== 'reports';
+    $('build').hidden = tab !== 'character';
+    if (tab !== 'overview') stopVideo();
+    if (tab === 'reports') loadAnalytics();
+    if (tab === 'character') loadBuild();
+  };
 }
-$('overview').onclick = () => reports(false);
-$('reports').onclick = () => reports(true);
+$('scan').onclick = () => command('/build');
+$('cancelScan').onclick = () => command('/build/cancel');
 document.addEventListener('controlchange', refresh);
 
 async function init() {

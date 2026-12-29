@@ -144,8 +144,30 @@
     <div id="game" hidden>
       <nav class="tabs">
         <button id="overview" aria-pressed="true" aria-controls="workspace" data-i18n="form.overview"></button>
+        <button id="character" aria-pressed="false" aria-controls="build" data-i18n="build.title"></button>
         <button id="reports" aria-pressed="false" aria-controls="analytics" data-i18n="analytics.title"></button>
       </nav>
+      <section id="build" class="panel" hidden>
+        <div class="row">
+          <h2 data-i18n="build.heading"></h2>
+          <button id="scan" data-i18n="build.refresh" disabled></button>
+          <button id="cancelScan" data-i18n="build.cancel" hidden></button>
+        </div>
+        <p id="buildHint" class="hint" role="status" data-i18n="build.help"></p>
+        <p id="buildError" role="alert" hidden></p>
+        <p id="buildInfo" role="status"></p>
+        <div id="buildResults" hidden>
+          <div id="buildSummary"></div>
+          <small data-i18n="build.model"></small>
+          <h3 data-i18n="build.stats"></h3>
+          <dl id="buildStats"></dl>
+          <details>
+            <summary data-i18n="build.reference"></summary>
+            <small data-i18n="build.unobserved"></small>
+            <ul id="unobserved"></ul>
+          </details>
+        </div>
+      </section>
       <div id="workspace" class="layout">
         <section class="panel" id="series">
           <div id="recovery" hidden>

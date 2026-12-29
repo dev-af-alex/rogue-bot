@@ -10,6 +10,7 @@ datas += copy_metadata("rogue-bot")
 datas += [
     (str(package / "locales"), "rogue_bot/locales"),
     (str(package / "domain/skills.json"), "rogue_bot/domain"),
+    (str(package / "domain/build.json"), "rogue_bot/domain"),
     (str(package / "interfaces/index.html"), "rogue_bot/interfaces"),
     (str(package / "interfaces/static"), "rogue_bot/interfaces/static"),
     (str(root / "build/portable"), "rogue_bot/bootstrap/portable"),

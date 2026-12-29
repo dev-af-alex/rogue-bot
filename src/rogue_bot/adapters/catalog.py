@@ -15,3 +15,10 @@ def policy():
 
 def canonical(text):
     return policy().vocabulary.canonical(text)
+
+
+@cache
+def build_catalog():
+    return json.loads(
+        files("rogue_bot.domain").joinpath("build.json").read_text(encoding="utf-8")
+    )
