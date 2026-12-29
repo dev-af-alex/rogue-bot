@@ -184,6 +184,13 @@ def receive(channel, token, frames, shared):
     raise TransportInterrupted(Message("stream_lost"))
 
 
+def rpc_status(error: grpc.RpcError) -> grpc.StatusCode:
+    # Not every RpcError is also a Call. Only trusted status names may reach logs.
+    code = getattr(error, "code", None)
+    status = code() if callable(code) else None
+    return status if isinstance(status, grpc.StatusCode) else grpc.StatusCode.UNKNOWN
+
+
 def produce(source):
     port, token = endpoint(source.serial)
     with grpc.insecure_channel(
@@ -202,7 +209,7 @@ def produce(source):
             try:
                 return receive(channel, token, source.frames, shared)
             except grpc.RpcError as exc:
-                status = exc.code()
+                status = rpc_status(exc)
                 if not shared or status not in (
                     grpc.StatusCode.INVALID_ARGUMENT,
                     grpc.StatusCode.FAILED_PRECONDITION,

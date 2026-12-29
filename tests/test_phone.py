@@ -9,14 +9,14 @@ class CaptureTest(unittest.TestCase):
     def setUp(self):
         self.phone = Phone.__new__(Phone)
         self.phone.compress = True
-        self.phone.verify = Mock()
-        self.phone.adb = Mock()
+        self.verify = self.enterContext(patch.object(self.phone, "verify"))
+        self.adb = self.enterContext(patch.object(self.phone, "adb"))
 
     def test_lossless(self):
         raw = bytes(1272 * 2772 * 4 + 16)
-        self.phone.adb.return_value = gzip.compress(raw, 1)
+        self.adb.return_value = gzip.compress(raw, 1)
         self.assertEqual(self.phone.raw_capture(), raw)
-        self.phone.adb.assert_called_once_with("exec-out", "screencap | gzip -1")
+        self.adb.assert_called_once_with("exec-out", "screencap | gzip -1")
 
     def test_truncated_or_unsupported(self):
         for data in (b"not found", gzip.compress(b"partial"), gzip.compress(b"test")[:-2]):
@@ -34,7 +34,7 @@ class CaptureTest(unittest.TestCase):
         self.phone.source = Mock(frames=FrameBuffer())
         self.phone.last = None
         self.assertFalse(self.phone.tap((156, 348), False, cancelled=lambda: False))
-        self.phone.adb.assert_not_called()
+        self.adb.assert_not_called()
         with self.assertRaises(RuntimeError):
             self.phone.tap((156, 348), False)
 
@@ -45,23 +45,23 @@ class CaptureTest(unittest.TestCase):
         phone.source.frames.read.return_value.transport = "grpc-mmap"
         phone.after_input = 0
         for elapsed in (0.499, 0.5, 0.501):
-            phone.verify.reset_mock()
+            self.verify.reset_mock()
             with patch("time.monotonic", side_effect=[0, 0.01, elapsed, elapsed + 0.02]):
                 phone.frame()
-            self.assertEqual(phone.verify.call_count, 1 + (elapsed > 0.5))
+            self.assertEqual(self.verify.call_count, 1 + (elapsed > 0.5))
             self.assertEqual("refocus" in phone.frame_metrics, elapsed > 0.5)
             self.assertAlmostEqual(phone.frame_metrics["frame_wait"], elapsed - 0.01)
             self.assertEqual(phone.frame_metrics["transport"], "grpc-mmap")
-        phone.verify.side_effect = [None, RuntimeError("foreground")]
+        self.verify.side_effect = [None, RuntimeError("foreground")]
         with (
             patch("time.monotonic", side_effect=[0, 0.01, 0.501]),
             self.assertRaises(RuntimeError),
         ):
             phone.frame()
-        phone.adb.assert_not_called()
+        self.adb.assert_not_called()
 
     def test_focus_lost(self):
-        self.phone.verify.side_effect = RuntimeError("foreground")
+        self.verify.side_effect = RuntimeError("foreground")
         with self.assertRaises(RuntimeError):
             self.phone.frame()
-        self.phone.adb.assert_not_called()
+        self.adb.assert_not_called()

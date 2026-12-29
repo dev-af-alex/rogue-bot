@@ -10,7 +10,7 @@ from typing import get_args
 import cv2
 import numpy as np
 
-from rogue_bot.adapters.device.capture import StaleFrame
+from rogue_bot.adapters.device.capture import FrameBuffer, StaleFrame, VideoFrame
 from rogue_bot.application.device_errors import InputNotStarted, TransportInterrupted
 from rogue_bot.bootstrap.config import Capture, defaults
 from rogue_bot.bootstrap.messages import Message
@@ -169,10 +169,14 @@ class Phone:
         except subprocess.SubprocessError as exc:
             raise InputNotStarted(Message("connection")) from exc
 
-    def _guard_input_frame(self):
-        if self.source is None:
+    def _guard_input_frame(self) -> tuple[FrameBuffer, VideoFrame]:
+        source, decision = self.source, self.last
+        if source is None:
             raise InputNotStarted(Message("no_stream"))
-        self.source.frames.guard(self.last)
+        if decision is None:
+            raise StaleFrame(Message("stale_frame"))
+        source.frames.guard(decision)
+        return source.frames, decision
 
     def send_input(self, *args, at=None, cancelled=None):
         if at is not None:
@@ -232,13 +236,13 @@ class Phone:
         """Keep a single touch down while fresh video confirms safe tension."""
         self._verify_input_focus()
         try:
-            self._guard_input_frame()
+            frames, decision = self._guard_input_frame()
         except StaleFrame:
             return None
         if cancelled():
             # None means no touch was sent. An empty list means no samples after DOWN.
             return None
-        generation = self.last.generation
+        generation = decision.generation
         x, y = (int(n * 4) for n in point)
         # Run both events in the same Android shell. EOF, newline or the
         # on-device timeout releases the finger even if capture stops.
@@ -250,7 +254,7 @@ class Phone:
         start = time.monotonic()
         process = subprocess.Popen(args, stdin=subprocess.PIPE)
         try:
-            samples = self._watch_line(generation, start, rates, sample, cancelled)
+            samples = self._watch_line(frames, generation, start, rates, sample, cancelled)
         finally:
             try:
                 process.communicate(input=b"up\n", timeout=6)
@@ -265,11 +269,12 @@ class Phone:
             raise subprocess.CalledProcessError(process.returncode, args)
         return samples
 
-    def _watch_line(self, generation, start, rates, sample, cancelled):
+    @staticmethod
+    def _watch_line(frames: FrameBuffer, generation, start, rates, sample, cancelled):
         samples = []
         after = start
         while time.monotonic() - start < 15 and not cancelled():
-            frame = self.source.frames.wait_update(after, 0.16)
+            frame = frames.wait_update(after, 0.16)
             if (
                 frame is None
                 or frame.generation != generation

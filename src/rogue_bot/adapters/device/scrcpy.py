@@ -56,7 +56,7 @@ async def adb(*args):
             await process.wait()
 
 
-async def connect(port, process):
+async def connect(port, process) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     # ADB accepts TCP before the Android server starts. Wait for its dummy byte.
     async with asyncio.timeout(10):
         while process.returncode is None:
@@ -114,6 +114,8 @@ async def session(path, serial):
                 stdout=asyncio.subprocess.DEVNULL,
             )
             reader, writer = await connect(port, process)
+        if writer is None:
+            raise OSError("scrcpy connection cancelled")
         yield Connection(reader, writer)
     finally:
         with anyio.CancelScope(shield=True):

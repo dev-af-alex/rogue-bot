@@ -1,5 +1,5 @@
 import mmap
-import os
+import sys
 import tempfile
 import time
 import unittest
@@ -14,9 +14,25 @@ from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.device.screenshot_pb2 import Image, ImageFormat
 
 
+class RpcFailure(grpc.RpcError):
+    def __init__(self, status: grpc.StatusCode):
+        super().__init__("private test token")
+        self.status = status
+
+    def code(self) -> grpc.StatusCode:
+        return self.status
+
+
 class EmulatorTest(unittest.TestCase):
-    @unittest.skipUnless(os.name == "nt", "Windows named mappings")
+    def latest_frame(self, frames: capture.FrameBuffer) -> capture.VideoFrame:
+        frame = frames.latest
+        if frame is None:
+            self.fail("Expected a published frame")
+        return frame
+
     def test_windows_emulator_can_write_to_shared_buffer(self):
+        if sys.platform != "win32":
+            self.skipTest("Windows named mappings")
         size = emulator.WIDTH * emulator.HEIGHT * 4
         with emulator.shared_buffer() as (request, buffer):
             handle = request.transport.handle
@@ -139,12 +155,13 @@ class EmulatorTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Video stream lost"):
             self.receive_shared(frames, [b"first", b"second", pixel, pixel] * 2)
         self.assertEqual(frames.sequence, 3)
-        self.assertEqual(frames.latest.image.tolist(), [[[30, 20, 10]]])
-        self.assertAlmostEqual(frames.latest.timestamp, 19.900003)
+        current = self.latest_frame(frames)
+        self.assertEqual(current.image.tolist(), [[[30, 20, 10]]])
+        self.assertAlmostEqual(current.timestamp, 19.900003)
         self.assertEqual(frames.generation, 2)
         self.assertEqual(frames.diagnostics()["overwrites"], 2)
         with patch("time.monotonic", return_value=20):
-            frames.guard(frames.latest)
+            frames.guard(current)
             with self.assertRaises(capture.StaleFrame):
                 frames.guard(old)
 
@@ -157,10 +174,11 @@ class EmulatorTest(unittest.TestCase):
             self.receive_shared(frames, [b"first", b"second"] * 2 + [pixel, pixel])
         self.assertEqual(frames.overwrites, 2)
         self.assertEqual(frames.sequence, 2)
-        self.assertEqual(frames.latest.transport, "grpc-mmap")
-        self.assertAlmostEqual(frames.latest.timestamp, 19.900002)
+        current = self.latest_frame(frames)
+        self.assertEqual(current.transport, "grpc-mmap")
+        self.assertAlmostEqual(current.timestamp, 19.900002)
         with patch("time.monotonic", return_value=20):
-            frames.guard(frames.latest)
+            frames.guard(current)
             with self.assertRaises(capture.StaleFrame):
                 frames.guard(old)
 
@@ -248,7 +266,7 @@ class EmulatorTest(unittest.TestCase):
         ):
             emulator.produce(source)
         self.assertEqual([c.args[3] for c in calls.call_args_list], [True, False])
-        self.assertEqual(source.frames.latest.transport, "grpc-rgb")
+        self.assertEqual(self.latest_frame(source.frames).transport, "grpc-rgb")
         info = source.frames.diagnostics()
         self.assertEqual(
             (info["transport"], info["resets"], info["fallbacks"]), ("grpc-rgb", 1, 1)
@@ -268,8 +286,7 @@ class EmulatorTest(unittest.TestCase):
             (grpc.StatusCode.PERMISSION_DENIED, False),
         ):
             source = capture.Source("emulator-5554", "grpc")
-            failure = grpc.RpcError("private test token")
-            failure.code = Mock(return_value=status)
+            failure = RpcFailure(status)
             with (
                 self.subTest(status=status),
                 patch.object(emulator, "endpoint", return_value=(8554, "test")),
@@ -287,10 +304,22 @@ class EmulatorTest(unittest.TestCase):
                         {"key": "errors.grpc_error", "params": {"error": status.name}},
                     )
 
+    def test_unclassified_rpc_error_never_exposes_server_details_or_retries(self):
+        source = capture.Source("emulator-5554", "grpc")
+        with (
+            patch.object(emulator, "endpoint", return_value=(8554, "test")),
+            patch.object(emulator.grpc, "insecure_channel", return_value=MagicMock()),
+            patch.object(
+                emulator, "receive", side_effect=grpc.RpcError("private test token")
+            ) as calls,
+            self.assertRaisesRegex(RuntimeError, "^UNKNOWN$"),
+        ):
+            emulator.produce(source)
+        calls.assert_called_once()
+
     def test_failed_auth_does_not_change_transport(self):
         source = capture.Source("emulator-5554", "grpc")
-        failure = grpc.RpcError("private test token")
-        failure.code = Mock(return_value=grpc.StatusCode.UNAUTHENTICATED)
+        failure = RpcFailure(grpc.StatusCode.UNAUTHENTICATED)
         with (
             patch.object(emulator, "endpoint", return_value=(8554, "test")),
             patch.object(emulator.grpc, "insecure_channel", return_value=MagicMock()),
@@ -321,12 +350,9 @@ class EmulatorTest(unittest.TestCase):
         run.phone.mode = "grpc"
         run.verify_and_execute = Mock()
         run.record = Mock()
-        view = dict(
-            screen="skills",
-            skills=["Wound Shuriken", "Affliction Affection", "Enraged Recovery"],
-            reroll=True,
-        )
-        changed = dict(view, skills=list(reversed(view["skills"])))
+        skills = ["Wound Shuriken", "Affliction Affection", "Enraged Recovery"]
+        view = dict(screen="skills", skills=skills, reroll=True)
+        changed = dict(view, skills=list(reversed(skills)))
         run.clock = Mock(return_value=10)
         run.process_observation(None, view)
         run.verify_and_execute.assert_not_called()

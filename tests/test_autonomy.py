@@ -206,7 +206,7 @@ class RecoveryTest(unittest.TestCase):
             patch("rogue_bot.application.session.Run.step", interrupted),
         ):
             controller._worker(controller.folder, Options(mode="adventure"))
-        self.assertEqual(controller.error["key"], "errors.input_unknown")
+        self.assertEqual(controller.error, Message("input_unknown").payload())
         self.assertEqual(self.device.ensure.call_count, 1)
         self.device.shutdown.assert_not_called()
         with lock_phone(root / "phone.lock"), journal.reader(controller.folder) as db:

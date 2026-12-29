@@ -3,16 +3,23 @@
 import ctypes
 import logging
 import subprocess
+import sys
 import time
 from ctypes import wintypes
 from pathlib import Path
 from typing import override
 
-import psutil
-
 from rogue_bot.adapters.device.managed import AVD, GRPC_PORT, PORT, BaseAVD
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import android_sdk
+
+if sys.platform == "win32":
+    from ctypes import WinDLL, WinError, get_last_error
+    from subprocess import CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW
+
+    import psutil
+else:
+    raise ImportError("Managed Windows AVDs require Windows")
 
 PORTS = {PORT, PORT + 1, GRPC_PORT}
 log = logging.getLogger(__name__)
@@ -31,7 +38,7 @@ class PowerThrottlingState(ctypes.Structure):
     ]
 
 
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32 = WinDLL("kernel32", use_last_error=True)
 kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -50,18 +57,18 @@ def request_high_qos(child):
     )
     try:
         if not handle:
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise WinError(get_last_error())
         # Verify process identity again after opening the handle in case of PID reuse.
         if not child.is_running():
             return
         policy = PowerThrottlingState(Version=1)
         args = (handle, PROCESS_POWER_THROTTLING, ctypes.byref(policy), ctypes.sizeof(policy))
         if not kernel32.GetProcessInformation(*args):
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise WinError(get_last_error())
         policy.ControlMask |= EXECUTION_SPEED
         policy.StateMask &= ~EXECUTION_SPEED
         if not kernel32.SetProcessInformation(*args):
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise WinError(get_last_error())
     except OSError, psutil.Error:
         log.warning("Could not request HighQoS for QEMU", exc_info=True)
     finally:
@@ -97,7 +104,7 @@ class WindowsAVD(BaseAVD):
                 [str(self.emulator), "-list-avds"],
                 timeout=15,
                 stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW,
             )
         except OSError, subprocess.SubprocessError:
             raise RuntimeError(Message("avd_sdk")) from None
@@ -114,7 +121,8 @@ class WindowsAVD(BaseAVD):
     def owned(self):
         # emulator.exe stays alive while its QEMU child owns all three ports.
         # Do not adopt a process on a subsequent panel launch.
-        if not self.running():
+        launcher = self.launcher
+        if launcher is None or not self.running():
             return False
         try:
             sockets = listeners()
@@ -128,7 +136,7 @@ class WindowsAVD(BaseAVD):
             expected = (
                 self.emulator.parent / "qemu/windows-x86_64/qemu-system-x86_64-headless.exe"
             )
-            if child.ppid() != self.launcher.pid or Path(child.exe()) != expected:
+            if child.ppid() != launcher.pid or Path(child.exe()) != expected:
                 return False
             args = child.cmdline()
             for flag, value in (("-avd", AVD), ("-port", str(PORT)), ("-grpc", str(GRPC_PORT))):
@@ -182,7 +190,7 @@ class WindowsAVD(BaseAVD):
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+            creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
         )
         deadline = time.monotonic() + 300
         while not cancelled() and time.monotonic() < deadline:

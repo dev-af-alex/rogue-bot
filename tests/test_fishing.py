@@ -253,12 +253,15 @@ class FishingTest(unittest.TestCase):
         controller = Controller(root)
         with patch("rogue_bot.application.controller.Thread"):
             controller.resume("sample", local_only=False)
+        if controller.options is None:
+            self.fail("Resume did not set launch options")
         self.assertTrue(controller.options.local_only)
 
     def test_only_local_streaming_capture(self):
-        for config in [dict(join=True), dict(local_only=False)]:
-            with self.assertRaises(ValueError):
-                Options(mode="fishing", **config)
+        with self.assertRaises(ValueError):
+            Options(mode="fishing", join=True)
+        with self.assertRaises(ValueError):
+            Options(mode="fishing", local_only=False)
         with self.assertRaisesRegex(RuntimeError, "scrcpy"):
             create_run(None, Options(mode="fishing"), Mock(mode="adb"), None, resume=False)
         for mode in ("scrcpy", "grpc", "grpc-rgb"):

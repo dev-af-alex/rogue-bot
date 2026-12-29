@@ -152,7 +152,6 @@ def tap_verified(device, activity, button, cancelled):
         point = button(root) if root is not None else None
         if activity == GRANT and root is not None and not point:
             raise RuntimeError(error)
-        confirmed = point and point == previous
         verified = correct_activity(device, activity)
         if not device.matches_avd():
             raise RuntimeError(error)
@@ -165,7 +164,7 @@ def tap_verified(device, activity, button, cancelled):
             continue
         if current != window or not verified:
             raise RuntimeError(error)
-        if confirmed:
+        if point and point == previous:
             if not cancelled():
                 device.adb("shell", "input", "tap", *map(str, point))
             return
