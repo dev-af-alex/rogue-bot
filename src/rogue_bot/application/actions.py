@@ -12,6 +12,7 @@ from rogue_bot.application.device_errors import InputNotStarted
 from rogue_bot.application.repetition import PreviousStep, Transition, same_screen
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.domain.layout import layout_of
+from rogue_bot.domain.series import CampaignActivity
 
 
 @dataclass(frozen=True)
@@ -30,11 +31,14 @@ class ActionVerifier:
     dialog_seen: tuple[str, float] | None = None
 
     def verify(self, phone, snapshot, view, point) -> Verified | Rejected:
+        activity = self.game.activity
+        if activity is None:
+            return Rejected("activity")
         streaming = phone.mode != "adb"
         first = phone.last if streaming else None
         latest = phone.frame()
         current = phone.last if streaming else None
-        cast = self.game.activity.mode == "fishing" and view["screen"] == "aim"
+        cast = activity.mode == "fishing" and view["screen"] == "aim"
         if streaming or cast:
             if first is None or current is None or first.generation != current.generation:
                 return Rejected("generation")
@@ -44,7 +48,7 @@ class ActionVerifier:
             latest,
             view,
             point,
-            self.game.activity,
+            activity,
             snapshot,
             profile=self.game.device.profile,
         )
@@ -58,6 +62,12 @@ class ActionVerifier:
         if delay is None:
             return Rejected("aim")
         return Verified(cast_at=current.timestamp + delay)
+
+    def _campaign_encounter(self):
+        activity = self.game.activity
+        if not isinstance(activity, CampaignActivity):
+            raise ValueError("A campaign is required for this animation")
+        return activity.attempt.encounter
 
     def animation_wait(
         self, frame, view, *, capture, previous, clock, last_action
@@ -79,9 +89,7 @@ class ActionVerifier:
         self.dialog_seen = None
         # On the emulator the names become legible before cards accept taps.
         if screen == "skills" and capture in ("grpc", "grpc-rgb"):
-            if not self.game.activity.attempt.encounter.selection.accepting_input(
-                view, clock()
-            ):
+            if not self._campaign_encounter().selection.accepting_input(view, clock()):
                 return Wait("dealing")
         if screen == "miner" and previous:
             if self._miner_animation(frame, view, previous, clock() - last_action):
@@ -101,7 +109,7 @@ class ActionVerifier:
             return age < 1.4
         if previous.action != "dig":
             return False
-        event = self.game.activity.attempt.encounter
+        event = self._campaign_encounter()
         if not event.miner:
             # Restore only the last confirmed dig, never a board from before a pause.
             event.confirmed(previous.view, previous.action)

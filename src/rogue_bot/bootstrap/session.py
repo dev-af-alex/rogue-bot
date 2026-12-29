@@ -1,7 +1,7 @@
 """Assemble the live adapters that do not participate in offline decision replay."""
 
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -21,7 +21,7 @@ def series_limit(options: Options) -> int | None:
 
 
 @contextmanager
-def open_history(folder: Path, options: Options) -> Iterator[SessionJournal]:
+def open_history(folder: Path, options: Options) -> Generator[SessionJournal]:
     with closing(journal.open_journal(folder / "run.db")) as db:
         journal.bind_series(db, options.mode, options.level, series_limit(options))
         yield SessionJournal(db)

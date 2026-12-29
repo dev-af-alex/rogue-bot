@@ -38,7 +38,7 @@ def probabilities(board):
     total = last_counts.sum()
     if not total:
         return {}
-    counts = {
+    counts: dict[str, np.typing.NDArray[np.float64] | np.typing.NDArray[np.int64]] = {
         color: np.bincount(indices, weights=matches, minlength=len(masks[color]))
         for color, indices in layouts.items()
     }

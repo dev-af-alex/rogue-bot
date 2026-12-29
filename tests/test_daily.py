@@ -50,7 +50,7 @@ class DailyTest(unittest.TestCase):
             dict(release_rare=True),
         ]:
             with self.assertRaises(ValueError):
-                Options(mode="daily", **options)
+                Options.model_validate({"mode": "daily", **options})
         self.check(HOME, None)
         self.check(dict(HOME, task="patrol", bag=False), None)
         self.check(dict(screen="challenge", task="patrol", bag=True), None)

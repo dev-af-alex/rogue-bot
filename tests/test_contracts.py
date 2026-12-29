@@ -90,6 +90,8 @@ class Contracts(unittest.TestCase):
         phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
 
         def disconnect(*args, **kwargs):
+            if run.path is None:
+                self.fail("Input started without a frame")
             history.begin_input.assert_called_once_with(run.path.name, "camp")
             raise TimeoutError("no response")
 
@@ -250,6 +252,8 @@ class Contracts(unittest.TestCase):
                 run.step()
             self.assertIsNotNone(run.db.execute("SELECT completed FROM inputs").fetchone()[0])
             image = run.path
+            if image is None:
+                self.fail("Missing path after the confirmed step")
         image.write_bytes(b"damaged")
         counts = replay(self.root, check_ocr=True)
         self.assertEqual((counts["damaged"], counts["matched"]), (1, 1))

@@ -97,7 +97,7 @@ class HomeScreen:
     def view(self):
         """Keep the original journal and replay format."""
         panel = self.campaign
-        result = dict(screen="home", mode=panel.mode)
+        result: dict[str, str | int | None] = dict(screen="home", mode=panel.mode)
         if panel.chapter:
             result.update(chapter=panel.chapter, map_name=panel.map_name)
         if panel.shifted:

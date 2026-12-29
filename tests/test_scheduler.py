@@ -27,9 +27,9 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.patrol.accumulated(11 * HOUR), 8 * HOUR)
 
     def test_defer_until_home_and_block_unknown_receipts_or_cancellation(self):
-        self.game.activity.phase = "playing"
+        self.game.confirm({"screen": "join"}, "join")
         self.assertIsNone(self.reserve(8 * HOUR))
-        self.game.activity.apply("victory")
+        self.game.confirm({"screen": "victory"}, "victory")
         self.game.navigation.observe("notice")
         self.assertIsNone(self.reserve(8 * HOUR))
         self.game.navigation.observe("home")

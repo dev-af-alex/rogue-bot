@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from rogue_bot.application.context import DeviceContext, GameContext
 from rogue_bot.application.session import Run
+from rogue_bot.domain.player import ObservedValue
 
 HOME = dict(screen="home", mode="adventure", chapter="2-100. Atlantis XXV", energy=40)
 
@@ -19,8 +20,7 @@ class PlayerTest(unittest.TestCase):
         self.assertIsNone(game.player.energy)
         game.connect(DeviceContext("other", "grpc"))
         self.assertEqual(game.player.chapters, {"2": 100})
-        self.assertEqual(game.player.last_energy.observed_at, 100)
-        self.assertEqual(game.player.last_energy.source, "home")
+        self.assertEqual(game.player.last_energy, ObservedValue(40, 100, "home"))
         game.observe(dict(screen="challenge", energy=0), observed_at=105)
         self.assertEqual(game.player.energy, 0)
         self.assertIsNone(GameContext().player.last_energy)
@@ -69,5 +69,4 @@ class PlayerTest(unittest.TestCase):
             with closing(Run(self.root, False, phone=Mock(), game=game)) as resumed:
                 self.assertEqual(resumed.series.phase, "playing")
                 self.assertIsNone(game.player.energy)
-                self.assertEqual(game.player.last_energy.value, 5)
-                self.assertEqual(game.player.last_energy.observed_at, 123)
+                self.assertEqual(game.player.last_energy, ObservedValue(5, 123, "home"))

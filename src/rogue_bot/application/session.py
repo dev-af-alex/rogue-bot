@@ -4,6 +4,7 @@ import subprocess
 import time
 import traceback
 from contextlib import ExitStack, closing
+from pathlib import Path
 
 from rogue_bot.adapters.device.gestures import send_gesture
 from rogue_bot.adapters.device.lock import lock_phone
@@ -111,7 +112,8 @@ class Run:
         self.series = create_activity(
             count, mode=mode, level=level, release_rare=options.release_rare
         )
-        self.snap = self.path = None
+        self.snap = None
+        self.path: Path | None = None
         self.budget = RunBudget()
         with ExitStack() as stack:
             if device_lock is None:
@@ -366,6 +368,8 @@ class Run:
         return now - nav.home_seen < delay
 
     def verify_and_execute(self, view, action, point):
+        if self.path is None:
+            raise RuntimeError("Start an observation before verifying input")
         # Resolve earlier encoding failures before opening an input receipt.
         self.recorder.drain()
         checked = self._verify(view, point)

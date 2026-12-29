@@ -15,6 +15,7 @@ from rogue_bot.application.context import GameContext
 from rogue_bot.application.planning import policy_for
 from rogue_bot.application.replay import replay
 from rogue_bot.application.session_journal import SessionJournal
+from rogue_bot.domain.policies import View
 from rogue_bot.domain.series import create_activity
 from rogue_bot.domain.strategy import SkillPolicy
 
@@ -72,7 +73,7 @@ assert not {"cv2", "fastapi", "sqlite3", "rogue_bot.adapters"} & sys.modules.key
         self.assertEqual(view["verified_continue"], [99, 500])
 
     def test_live_and_replayed_steps_reach_same_activity_state(self):
-        for mode, views in {
+        scenarios: dict[str, list[View]] = {
             "daily": [
                 dict(screen="notice", footer_y=665),
                 dict(screen="home", task="patrol", bag=True),
@@ -95,7 +96,8 @@ assert not {"cv2", "fastapi", "sqlite3", "rogue_bot.adapters"} & sys.modules.key
                 dict(screen="elite", cost=15),
                 dict(screen="camp"),
             ],
-        }.items():
+        }
+        for mode, views in scenarios.items():
             live = GameContext(activity=create_activity(1, mode=mode))
             restored = create_activity(1, mode=mode)
             policy = policy_for(restored)
@@ -119,7 +121,7 @@ assert not {"cv2", "fastapi", "sqlite3", "rogue_bot.adapters"} & sys.modules.key
                         )
                     resumed = GameContext(activity=create_activity(1, mode=mode))
                     SessionJournal(db).restore(resumed)
-                    expected = deepcopy(live.activity)
+                    expected = deepcopy(live.policy.activity)
                     expected.reset_observation()
                     self.assertEqual(resumed.activity, expected)
             self.assertEqual(replay(folder)["matched"], len(views))
@@ -147,7 +149,7 @@ assert not {"cv2", "fastapi", "sqlite3", "rogue_bot.adapters"} & sys.modules.key
         policy = policy_for(create_activity(1, phase="playing"), skills=skills)
         for score in (69, 70, 71):
             with self.subTest(score=score):
-                event = dict(screen="event", learn="A", learn_side="left", side="right")
+                event: View = dict(screen="event", learn="A", learn_side="left", side="right")
                 self.assertEqual(policy.plan(event).action, "left" if score >= 70 else "right")
                 offer = dict(skills=["A", "B", "C"], reroll=True)
                 self.assertEqual(

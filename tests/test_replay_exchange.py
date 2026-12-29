@@ -12,12 +12,17 @@ from rogue_bot.adapters.storage import journal
 from rogue_bot.application.context import GameContext
 from rogue_bot.application.replay import replay
 from rogue_bot.application.session_journal import SessionJournal
-from rogue_bot.domain.fishing import Exchange
+from rogue_bot.domain.fishing import Exchange, FishingActivity
 from rogue_bot.domain.policies import FishingPolicy
 from rogue_bot.domain.series import create_activity
 
 
 class ExchangeReplayTest(unittest.TestCase):
+    def fishing(self, game: GameContext) -> FishingActivity:
+        if not isinstance(game.activity, FishingActivity):
+            self.fail("Expected a fishing session")
+        return game.activity
+
     def test_in_progress_purchase_and_fresh_balance_after_resume(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         db = self.enterContext(closing(journal.open_journal(folder / "run.db")))
@@ -37,7 +42,9 @@ class ExchangeReplayTest(unittest.TestCase):
             (dict(shop, stock=0, used=20), "leave_exchange"),
         )
         for index, (screen, action) in enumerate(steps):
-            exchange = live.activity.context.exchange
+            exchange = self.fishing(live).context.exchange
+            if exchange is None:
+                self.fail(f"Exchange disabled before {action}")
             snapshots.append(deepcopy(exchange))
             view = dict(screen, exchange=exchange.record())
             self.assertEqual(live.plan(view, None).action, action)
@@ -53,14 +60,16 @@ class ExchangeReplayTest(unittest.TestCase):
             history.restore(resumed)
             # Once inside a purchase we must remember the exact stock, debit and stage.
             # Outside it a fresh reading of the bait balance is mandatory.
-            expected = live.activity.context.exchange
+            expected = self.fishing(live).context.exchange
+            if expected is None:
+                self.fail(f"Exchange disabled after {action}")
             self.assertEqual(
-                resumed.activity.context.exchange,
+                self.fishing(resumed).context.exchange,
                 expected if expected.used is not None else Exchange(),
             )
             denied = GameContext(activity=create_activity(None, mode="fishing"))
             history.restore(denied)
-            self.assertIsNone(denied.activity.context.exchange)
+            self.assertIsNone(self.fishing(denied).context.exchange)
 
         observed = []
         original = FishingPolicy.plan

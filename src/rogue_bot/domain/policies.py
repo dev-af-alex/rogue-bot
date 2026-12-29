@@ -66,9 +66,11 @@ class CampaignPolicy:
                 attempt.chapter = entry.chapter
                 attempt.world_id = entry.world_id
         if view.get("screen") == "speed":
-            attempt.speed = view.get("multiplier")
+            multiplier = view.get("multiplier")
+            attempt.speed = multiplier if type(multiplier) is int else None
         if view.get("screen") == "path" or "tokens" in view:
-            attempt.tokens = view.get("tokens")
+            tokens = view.get("tokens")
+            attempt.tokens = tokens if type(tokens) is int else None
         elif view.get("screen") == "shop":
             balance = view.get("balance_label")
             attempt.tokens = (

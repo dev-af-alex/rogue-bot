@@ -4,6 +4,17 @@ from tests.support import make_session
 
 
 class ContextTest(unittest.TestCase):
+    def test_invalid_campaign_counters_are_not_treated_as_readings(self):
+        run = make_session(self)
+        run.apply({"screen": "speed", "multiplier": 2}, "speed")
+        run.apply({"screen": "path", "tokens": 0}, "left")
+        attempt = run.series.attempt
+        self.assertEqual((attempt.speed, attempt.tokens), (2, 0))
+        run.apply({"screen": "speed", "multiplier": True}, "speed")
+        run.apply({"screen": "path", "tokens": "invalid"}, "left")
+        self.assertIsNone(attempt.speed)
+        self.assertIsNone(attempt.tokens)
+
     def test_activity_selection_separates_campaign_and_cast_state(self):
         from rogue_bot.application.context import apply_action
         from rogue_bot.domain.fishing import FishingActivity
@@ -36,6 +47,8 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(game.device.profile.layout, STANDARD)
         self.assertIsNone(game.navigation.screen)
         self.assertIsNone(game.player.energy)
+        if game.player.last_energy is None:
+            self.fail("Changing devices erased the last energy reading")
         self.assertEqual(game.player.last_energy.value, 5)
 
     def test_layout_change_on_either_device_cancels_an_identical_offer(self):

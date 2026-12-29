@@ -60,19 +60,23 @@ class EventNoticeTest(unittest.TestCase):
         run.verify_and_execute.assert_called_once_with(home, "home", (141, 573))
 
     def test_notice_during_start_verification_restarts_home_wait(self):
+        import numpy as np
+
         run = make_session(self)
+        run.phone.frame.return_value = np.zeros((2772, 1272, 3), dtype=np.uint8)
         run.clock = Mock(return_value=0)
         run.record = Mock()
         home = dict(screen="home", mode="adventure", chapter="2-100. Atlantis XXV")
+        run.recognize = Mock(return_value=home)
         notice = dict(screen="notice", footer_y=637)
         with patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=notice):
-            run.process_observation(None, home)
+            run.step()
             run.clock.return_value = 2
-            run.process_observation(None, home)
+            run.step()
             run.record.assert_called_with({"stale": home})
         run.verify_and_execute = Mock()
         run.clock.return_value = 2.2
-        run.process_observation(None, home)
+        run.step()
         run.verify_and_execute.assert_not_called()
         run.phone.tap.assert_not_called()
 

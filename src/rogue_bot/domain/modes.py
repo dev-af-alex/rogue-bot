@@ -1,4 +1,5 @@
 from dataclasses import KW_ONLY, dataclass
+from typing import Final
 
 
 @dataclass(frozen=True)
@@ -31,4 +32,4 @@ MODES = {
     "daily": Mode("Daily Routine", 0),
 }
 ENTRY_SCREENS = {"home", "challenge", "elite", "notice"}
-SCROLL = {"earlier", "later"}
+SCROLL: Final = ("earlier", "later")

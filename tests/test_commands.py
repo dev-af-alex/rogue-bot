@@ -37,6 +37,33 @@ from tests.support import make_session, simulated_phone
 
 
 class CommandTest(unittest.TestCase):
+    def test_verification_without_an_activity_rejects_before_capture(self):
+        phone = Mock()
+        result = ActionVerifier(GameContext()).verify(
+            phone, None, {"screen": "camp"}, (150, 500)
+        )
+        self.assertEqual(result, Rejected("activity"))
+        phone.frame.assert_not_called()
+
+    def test_cannot_execute_without_a_frame(self):
+        run = make_session(self)
+        with self.assertRaisesRegex(RuntimeError, "observation"):
+            run.verify_and_execute({"screen": "camp"}, "camp", (150, 500))
+        run.phone.tap.assert_not_called()
+        run.phone.frame.assert_not_called()
+
+    def test_campaign_animation_requires_a_campaign(self):
+        game = GameContext(activity=Series(None, mode="fishing"))
+        with self.assertRaisesRegex(ValueError, "campaign"):
+            ActionVerifier(game).animation_wait(
+                None,
+                {"screen": "skills"},
+                capture="grpc",
+                previous=None,
+                clock=lambda: 0,
+                last_action=0,
+            )
+
     def test_only_explicit_non_taps_allow_missing_coordinates(self):
         campaign = Series(1)
         for action in ("done", "patrol_reset"):
@@ -53,6 +80,8 @@ class CommandTest(unittest.TestCase):
         campaign = Series(1)
         point = (150, 500)
         hold = command_for(Decision("roll", point), campaign)
+        if not isinstance(hold, Hold):
+            self.fail(f"Expected a hold, got {hold!r}")
         self.assertEqual(hold, Hold(point, 1250))
         phone = simulated_phone()
         stop = Mock(return_value=False)
@@ -78,6 +107,8 @@ class CommandTest(unittest.TestCase):
         ):
             first = verifier.verify(phone, None, view, REEL)
             second = verifier.verify(phone, None, view, REEL)
+        if not isinstance(first, Verified):
+            self.fail(f"Expected a verified cast, got {first!r}")
         self.assertEqual(first, Verified(cast_at=1.3))
         self.assertEqual(second, Rejected("generation"))
         self.assertEqual(command_for(decision, series, first.cast_at), Cast(REEL, 1.3))

@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -118,7 +120,8 @@ class LaunchTest(unittest.TestCase):
     def test_view_stays_read_only_until_check_finishes(self):
         from rogue_bot.application.controller import Controller, SessionConflict
 
-        control = Controller(None, device=self.device)
+        root = Path(self.enterContext(TemporaryDirectory()))
+        control = Controller(root, device=self.device)
         control.device_action = "updating"
         view = Mock(manual=False)
         control.attach(view)
@@ -132,7 +135,8 @@ class LaunchTest(unittest.TestCase):
     def test_device_only_launch_checks_for_updates_without_a_run(self):
         from rogue_bot.application.controller import Controller
 
-        control = Controller(None, device=self.device)
+        root = Path(self.enterContext(TemporaryDirectory()))
+        control = Controller(root, device=self.device)
         self.phone.frame.side_effect = [self.dialog, self.dialog, self.home]
 
         def installing(version, cancelled):
