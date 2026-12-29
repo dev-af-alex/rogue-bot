@@ -211,6 +211,17 @@ class RecordingTest(unittest.TestCase):
         r.reset()
         self.assertIsNone(r.snapshot()["warning"])
 
+    def test_recorder_accepts_an_independent_progress_clock(self):
+        from tests.support import Clock
+
+        clock = Clock()
+        recorder = Recorder(clock=clock)
+        self.addCleanup(recorder.close)
+        clock.advance(15)
+        self.assertEqual(recorder.snapshot()["warning"], "heartbeat")
+        recorder.update("codex")
+        self.assertIsNone(recorder.snapshot()["warning"])
+
     def test_motion_without_actions_and_animation_sampling(self):
         r = Recorder()
         for t in range(90):
@@ -246,24 +257,27 @@ class RecordingTest(unittest.TestCase):
                 Options(mode="elite", **opts)
 
     def test_dashboard_remembers_retention_on_resume(self):
-        from rogue_bot.application.controller import Controller, saved_options
+        from rogue_bot.adapters.storage.history import saved_options
+        from rogue_bot.application.controller import Controller
 
-        c = Controller(self.root)
+        control = Controller(self.root)
         with (
-            patch("rogue_bot.application.controller.Thread"),
-            patch("rogue_bot.application.session.lock_phone"),
+            patch("rogue_bot.application.controller.Phone"),
+            patch("rogue_bot.application.controller.check_components"),
+            patch("rogue_bot.application.controller.entry_screen", return_value=None),
+            patch("rogue_bot.application.controller.data_dir", return_value=self.root),
+            patch("rogue_bot.application.session.data_dir", return_value=self.root),
             patch("rogue_bot.application.session.entry_screen", return_value=None),
+            patch.object(Run, "_play", side_effect=RuntimeError("test failure")),
         ):
-            c.start(Options(mode="elite", join=True, frames="context", context_seconds=18))
-            with self.assertRaisesRegex(RuntimeError, "test failure"):
-                run = Run(c.folder, False, join=True, mode="elite", phone=Mock())
-                try:
-                    run._play = Mock(side_effect=RuntimeError("test failure"))
-                    run.play()
-                finally:
-                    run.close()
-            self.assertEqual(saved_options(c.folder).context_seconds, 18)
-            c.status = "error"
-            c.start(None, resume_id=c.folder.name, frames="decisions")
-            self.assertEqual(saved_options(c.folder).frames, "decisions")
-            self.assertTrue(c.options.local_only)
+            control.start(
+                Options(mode="elite", join=True, frames="context", context_seconds=18)
+            )
+            control.thread.join(3)
+            self.assertEqual(control.status, "error")
+            self.assertEqual(saved_options(control.folder).context_seconds, 18)
+            control.resume(control.folder.name, frames="decisions")
+            control.thread.join(3)
+            self.assertEqual(control.status, "error")
+            self.assertEqual(saved_options(control.folder).frames, "decisions")
+            self.assertTrue(control.options.local_only)

@@ -5,6 +5,7 @@ from enum import Enum, auto
 from statistics import median
 
 REEL = (159, 572)
+EXCHANGE_SCREENS = {"lake", "fishing_event", "exchange_shop", "exchange_bait", "bait_reward"}
 RESULTS = {"caught", "escaped"}
 FALL_PER_SECOND = 50
 # Initial growth in percentage points/s during holds on Peaceful Lake.

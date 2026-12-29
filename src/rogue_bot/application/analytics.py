@@ -1,12 +1,13 @@
 """Read consistent snapshots of local series, without touching phone or images."""
 
-import json
 import math
 import sqlite3
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from threading import Lock
 
+from rogue_bot.adapters.storage import queries
 from rogue_bot.adapters.storage.journal import can_extend, journal_key, reader
 from rogue_bot.application.skills import update_skills
 from rogue_bot.domain.fishing import RESULTS
@@ -34,11 +35,8 @@ def chapter_name(mode, level, view):
 
 
 def chapter_index(db):
-    mode, level = db.execute("SELECT mode,level FROM settings").fetchone()
-    return {
-        chapter_name(mode, level, json.loads(raw))
-        for (raw,) in db.execute("SELECT view FROM log WHERE action IN ('home','join','cast')")
-    }
+    mode, level = queries.settings(db)
+    return {chapter_name(mode, level, view) for view in queries.starting_views(db)}
 
 
 @dataclass
@@ -49,49 +47,28 @@ class AttemptLog:
     current: dict | None = None
     last_row: int = 0
     last_time: float = float("-inf")
+    clock_changed: bool = False
 
+    def start(self, series, chapter, number, stamp, *, partial):
+        self.current = {
+            "series": series,
+            "number": 1 if partial else number,
+            "partial": partial,
+            "chapter": chapter,
+            "start": stamp,
+            "result": None,
+            "seconds": None,
+            "skills": set(),
+            "picks": [],
+            "stats": Counter(),
+            "frames": [],
+            "calls": [],
+        }
+        self.attempts.append(self.current)
+        self.clock_changed = False
 
-def call_rows(db):
-    return db.execute("SELECT started,duration,screen FROM calls ORDER BY started,rowid")
-
-
-def read_attempts(db, name, log=None, *, calls=None):
-    log = log or AttemptLog()
-    mode, level = db.execute("SELECT mode,level FROM settings").fetchone()
-    attempts = log.attempts
-    current = log.current
-    for ts, raw, action, number, phase, *times in db.execute(
-        """
-        SELECT ts,view,action,attempt,phase,capture,local,codex,verify,total
-        FROM log LEFT JOIN timing USING(frame)
-        WHERE log.rowid>? AND (action IN ('home','join','cast') OR phase='playing')
-        ORDER BY ts,log.rowid
-    """,
-        (log.last_row,),
-    ):
-        log.last_time = max(log.last_time, ts)
-        view = json.loads(raw)
-        if action in {"home", "join", "cast"}:
-            chapter = chapter_name(mode, level, view)
-            current = {
-                "series": name,
-                "number": 1 if action == "join" else number,
-                "partial": action == "join",
-                "chapter": chapter,
-                "start": ts,
-                "result": None,
-                "seconds": None,
-                "skills": set(),
-                "picks": [],
-                "stats": Counter(),
-                "frames": [],
-                "calls": [],
-            }
-            attempts.append(current)
-            if action == "join":
-                continue
-        if current is None or current["number"] != number:
-            continue
+    def record(self, view, action, times):
+        current = self.current
         screen = "stale" if "stale" in view else view.get("screen", "unknown")
         current["frames"].append((screen, times))
         if action:
@@ -100,29 +77,59 @@ def read_attempts(db, name, log=None, *, calls=None):
             current["picks"].extend(sorted(current["skills"] - before))
             if action == "stat":
                 current["stats"][view.get("stat") or "?"] += 1
-            if action in FINISH or (mode == "fishing" and action in RESULTS):
-                current["result"] = action
-                current["seconds"] = round(ts - current["start"], 1)
-                current["end"] = ts
-                current = None
-    log.current = current
-    latest = db.execute("SELECT rowid,ts FROM log ORDER BY rowid DESC LIMIT 1").fetchone()
-    if latest:
-        log.last_row, stamp = latest
-        log.last_time = max(log.last_time, stamp)
-    # Read calls once. A call exactly at the next start belongs to that attempt.
-    calls = iter(call_rows(db) if calls is None else calls)
-    call = next(calls, None)
-    for i, item in enumerate(attempts):
-        following = attempts[i + 1]["start"] if i + 1 < len(attempts) else float("inf")
-        end = item.get("end", following)
-        item["calls"] = []
-        while call and call[0] < following:
-            started, duration, screen = call
-            if item["start"] <= started <= end:
-                item["calls"].append((duration, screen))
-            call = next(calls, None)
-    return attempts
+
+    def finish(self, result, stamp):
+        self.current["result"] = result
+        self.current["end"] = stamp
+        if not self.clock_changed:
+            self.current["seconds"] = round(stamp - self.current["start"], 1)
+        self.current = None
+
+
+def attach_calls(attempts, calls):
+    # Link by frame whenever possible. A call interrupted before the log write
+    # has only a wall-clock timestamp. Never guess across reversed start times.
+    indexed = {attempt["number"]: attempt for attempt in attempts}
+    starts = [attempt["start"] for attempt in attempts]
+    ordered = all(a <= b for a, b in zip(starts, starts[1:]))
+    for attempt in attempts:
+        attempt["calls"] = []
+    for call in calls:
+        if call.phase not in (None, "playing"):
+            continue
+        attempt = indexed.get(call.attempt)
+        if call.attempt is None and ordered:
+            position = bisect_right(starts, call.started) - 1
+            if position >= 0:
+                candidate = attempts[position]
+                if call.started <= candidate.get("end", float("inf")):
+                    attempt = candidate
+        if attempt:
+            attempt["calls"].append((call.duration, call.screen))
+
+
+def read_attempts(db, name, log=None, *, calls=None):
+    log = log or AttemptLog()
+    mode, level = queries.settings(db)
+    results = RESULTS if mode == "fishing" else FINISH
+    for stamp, view, action, number, times in queries.attempt_rows(db, log.last_row):
+        if stamp < log.last_time:
+            log.clock_changed = True
+        log.last_time = stamp
+        if action in {"home", "join", "cast"}:
+            chapter = chapter_name(mode, level, view)
+            log.start(name, chapter, number, stamp, partial=action == "join")
+            if action == "join":
+                continue
+        if log.current is None or log.current["number"] != number:
+            continue
+        log.record(view, action, times)
+        if action in results:
+            log.finish(action, stamp)
+    if latest := queries.latest_row(db):
+        log.last_row, log.last_time = latest
+    attach_calls(log.attempts, queries.model_calls(db) if calls is None else calls)
+    return log.attempts
 
 
 class AnalyticsCache:
@@ -217,11 +224,13 @@ def aggregate(attempts, series, chapters, skipped):
     model = defaultdict(list)
     played, won = Counter(), Counter()
     durations = []
-    wins = pending = 0
+    finished = wins = pending = 0
     for item in attempts:
         skills = item["skills"] = sorted(item["skills"])
         if item["result"] and not item["partial"]:
-            durations.append(item["seconds"])
+            finished += 1
+            if item["seconds"] is not None:
+                durations.append(item["seconds"])
             played.update(skills)
             if item["result"] in {"victory", "caught"}:
                 wins += 1
@@ -252,7 +261,7 @@ def aggregate(attempts, series, chapters, skipped):
         "skipped": skipped,
         "attempts": attempts,
         "wins": wins,
-        "finished": len(durations),
+        "finished": finished,
         "pending": pending,
         "duration": distribution(durations) if durations else None,
         "skills": [

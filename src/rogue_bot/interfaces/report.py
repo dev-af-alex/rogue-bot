@@ -1,14 +1,15 @@
 """Read-only series timings. Include interrupted model calls without a log row."""
 
 import argparse
-import json
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from math import ceil
 from pathlib import Path
 from statistics import median
 
-from rogue_bot.application.analytics import call_rows, read_attempts
+from rogue_bot.adapters.storage import queries
+from rogue_bot.adapters.storage.journal import reader
+from rogue_bot.application.analytics import read_attempts
 
 
 def call_stats(calls):
@@ -21,23 +22,12 @@ def call_stats(calls):
     return [(key, counts[key], duration) for key, duration in seconds.most_common()]
 
 
-def step_details(db, selected):
-    if not db.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='step_details'"
-    ).fetchone():
-        return
+def step_details(metrics):
     reasons = Counter()
     transports = Counter()
     samples = defaultdict(list)
 
-    for (raw,) in db.execute(
-        """
-        SELECT metrics FROM step_details JOIN timing USING(frame)
-        WHERE ? IS NULL OR attempt=?
-    """,
-        (selected, selected),
-    ):
-        details = json.loads(raw)
+    for details in metrics:
         for key in (
             "entry_screen",
             "local",
@@ -50,11 +40,11 @@ def step_details(db, selected):
             if key in details:
                 samples[key].append(details[key])
         for stage in ("capture", "verification"):
-            for metrics in details.get(stage, []):
-                transports[stage, metrics["transport"]] += 1
+            for reading in details.get(stage, []):
+                transports[stage, reading["transport"]] += 1
                 for key in ("focus", "frame_wait", "refocus"):
-                    if key in metrics:
-                        samples[f"{stage}.{key}"].append(metrics[key])
+                    if key in reading:
+                        samples[f"{stage}.{key}"].append(reading[key])
         if "shop_rejection" in details:
             reasons[details["shop_rejection"]] += 1
     for (stage, transport), count in sorted(transports.items()):
@@ -71,63 +61,56 @@ def step_details(db, selected):
         )
 
 
-def report(db, selected=None):
-    launches = db.execute("SELECT ts,pid,requested FROM launches ORDER BY ts").fetchall()
-    launch_times = [row[0] for row in launches]
-    all_calls = call_rows(db).fetchall()
-    if selected is None:
-        print("Process launches (PID, run limit)")
-        for _, pid, limit in launches:
-            print(pid, limit if limit is not None else "until bait runs out")
-        seconds = sum(duration or 0 for _, duration, _ in all_calls)
-        print(f"Total Codex calls: {len(all_calls)}, {seconds:.1f} s")
-        for screen, count, duration in call_stats((d, s) for _, d, s in all_calls):
-            print(f"  {screen}: {count}, {duration:.1f} s")
-    step_details(db, selected)
-    for frame, raw in db.execute(
-        """
-        SELECT frame,metrics FROM call_details LEFT JOIN timing USING(frame)
-        WHERE ? IS NULL OR attempt=? ORDER BY frame
-    """,
-        (selected, selected),
-    ):
-        stats = json.loads(raw)
+def process_summary(launches, calls):
+    print("Process launches (PID, run limit)")
+    for _, pid, limit in launches:
+        print(pid, limit if limit is not None else "until bait runs out")
+    seconds = sum(call.duration or 0 for call in calls)
+    print(f"Total Codex calls: {len(calls)}, {seconds:.1f} s")
+    for screen, count, duration in call_stats((c.duration, c.screen) for c in calls):
+        print(f"  {screen}: {count}, {duration:.1f} s")
+
+
+def call_details(metrics):
+    for frame, stats in metrics:
         if "turn.started" in stats and "answer" in stats:
             stats["turn_to_answer"] = round(stats["answer"] - stats["turn.started"], 3)
         print("Codex", frame, stats)
+
+
+def stage_timings(rows):
     print(
         "Run | stage | frames | capture | local processing | OCR (overlapping) | Codex | verification | total processing time (s)"
     )
-    for attempt, phase, count, *stats in db.execute(
-        """
-        SELECT attempt, CASE WHEN action IN ('home','cast') THEN 'start' ELSE phase END AS stage,
-            count(*), sum(capture), sum(local), coalesce(sum(ocr_timing.seconds),0), sum(codex), sum(verify), sum(total)
-        FROM timing JOIN log USING(frame) LEFT JOIN ocr_timing USING(frame)
-        WHERE ? IS NULL OR attempt=?
-        GROUP BY attempt, stage ORDER BY min(ts)
-    """,
-        (selected, selected),
-    ):
+    for attempt, phase, count, *stats in rows:
         print(attempt, phase, count, *(round(x, 1) for x in stats))
-    attempts = read_attempts(db, "", calls=all_calls)
+
+
+def restart_count(launch_times, run, following):
+    # Launches lack a log link. Only use timestamps inside a valid interval.
+    start = run["start"]
+    if following < start or ("end" in run and run["seconds"] is None):
+        return "—"
+    stop = bisect_left(launch_times, following)
+    if "end" in run:
+        stop = min(stop, bisect_right(launch_times, run["end"]))
+    return stop - bisect_left(launch_times, start)
+
+
+def attempt_summary(attempts, launches, selected):
+    launch_times = sorted(row[0] for row in launches)
     for i, run in enumerate(attempts):
         attempt = run["number"]
-        start = run["start"]
-        end = run.get("end")
-        result = run["result"]
         if selected is not None and attempt != selected:
             continue
         following = attempts[i + 1]["start"] if i + 1 < len(attempts) else float("inf")
         breakdown = call_stats(run["calls"])
         calls = len(run["calls"])
         duration = sum(row[2] for row in breakdown)
-        stop = bisect_left(launch_times, following)
-        if end is not None:
-            stop = min(stop, bisect_right(launch_times, end))
-        restarts = stop - bisect_left(launch_times, start)
-        elapsed = f"{end - start:.1f} s" if end else "—"
+        restarts = restart_count(launch_times, run, following)
+        elapsed = f"{run['seconds']:.1f} s" if run["seconds"] is not None else "—"
         print(
-            f"Run {attempt} · {result or 'no result'} · {elapsed} · "
+            f"Run {attempt} · {run['result'] or 'no result'} · {elapsed} · "
             f"Restarts {restarts} · Codex {calls} ({duration:.1f} s)"
         )
         if selected is not None:
@@ -135,12 +118,22 @@ def report(db, selected=None):
                 print(f"  {screen}: {count}, {duration:.1f} s")
 
 
+def report(db, selected=None):
+    launches = queries.launches(db)
+    calls = queries.model_calls(db)
+    if selected is None:
+        process_summary(launches, calls)
+    step_details(queries.step_metrics(db, selected))
+    call_details(queries.call_metrics(db, selected))
+    stage_timings(queries.stage_totals(db, selected))
+    attempt_summary(read_attempts(db, "", calls=calls), launches, selected)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("--attempt", type=int)
     args = parser.parse_args()
-    from rogue_bot.adapters.storage.journal import reader
 
     with reader(args.folder) as db:
         report(db, args.attempt)

@@ -6,58 +6,127 @@ import statistics
 import subprocess
 import time
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-
-import cv2
+from typing import NamedTuple
 
 from rogue_bot.adapters.codex import Settings, codex_executable, inspect_game
-from rogue_bot.adapters.storage.journal import reader
+from rogue_bot.adapters.storage.queries import benchmark_snapshot, read_recorded_frame
 from rogue_bot.adapters.vision.screens import local
-from rogue_bot.application.context import apply_action
-from rogue_bot.application.planning import plan
+from rogue_bot.application.planning import observed_view, policy_for
+from rogue_bot.application.recognition import safe_model_view
 from rogue_bot.application.replay import frame_path
-from rogue_bot.domain.series import create_activity
+from rogue_bot.domain.series import CampaignActivity, create_activity
+
+
+class Sample(NamedTuple):
+    row: int
+    image: Path
+    screen: str
+    action: str | None
+    owned: set[str]
+    series: CampaignActivity
+
+
+@dataclass
+class Measurements:
+    durations: list[float] = field(default_factory=list)
+    matched: int = 0
+    failed: int = 0
+    skipped: int = 0
+
+    @property
+    def processed(self):
+        return len(self.durations)
+
+    @property
+    def median(self):
+        return statistics.median(self.durations) if self.durations else None
 
 
 def samples(folder, selected):
     folder = folder.resolve()
-    with reader(folder) as db:
-        rows = db.execute("""
-            SELECT log.rowid, frame, view, action, screen, phase
-            FROM log LEFT JOIN calls USING(frame) LEFT JOIN timing USING(frame)
-            WHERE action IS NOT NULL OR calls.screen IS NOT NULL
-            ORDER BY log.ts, log.rowid
-        """).fetchall()
-        mode, level = db.execute("SELECT mode, level FROM settings WHERE id=1").fetchone()
-        limit = db.execute(
-            "SELECT requested FROM launches ORDER BY ts DESC LIMIT 1"
-        ).fetchone()[0]
+    (mode, level, limit), rows = benchmark_snapshot(folder)
     series = create_activity(limit, mode=mode, level=level)
+    if not isinstance(series, CampaignActivity):
+        return
+    policy = policy_for(series)
     for index, frame, raw, action, screen, phase in rows:
-        if action == "join":
-            series.apply(action)
-            continue
         if screen and frame and (not selected or index in selected):
             image = frame_path(folder, frame)
             snapshot = deepcopy(series)
-            snapshot.phase = phase
-            yield (
-                index,
-                image,
-                screen,
-                action,
-                snapshot.owned_skills,
-                snapshot,
-            )
+            if phase:
+                snapshot.phase = phase
+            yield Sample(index, image, screen, action, snapshot.owned_skills, snapshot)
         if action:
-            view = json.loads(raw)
-            apply_action(series, view, action)
+            policy.confirm(json.loads(raw), action)
+
+
+def recognize(sample, frame, settings, stats):
+    series = sample.series
+    if settings is None:
+        view = local(frame, prefer_shop=series.prefer_shop)
+    else:
+        view = inspect_game(
+            sample.image,
+            sample.owned,
+            series.phase,
+            prefer_shop=series.prefer_shop,
+            settings=settings,
+            stats=stats,
+        )
+    if not view:
+        return None, None
+    # calls.screen stores the original answer before local safety checks.
+    observation = view if settings is None else safe_model_view(view, frame)
+    decision = policy_for(series).plan(observed_view(observation, frame))
+    return view["screen"], decision.action
+
+
+def measure(sample, settings, measurements):
+    frame = read_recorded_frame(sample.image) if sample.image.is_file() else None
+    if frame is None:
+        measurements.skipped += 1
+        return "missing or damaged PNG"
+    stats = {}
+    expected = sample.screen, sample.action
+    start = time.monotonic()
+    try:
+        result = recognize(sample, frame, settings, stats)
+        measurements.matched += result == expected
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        measurements.failed += 1
+        result = type(exc).__name__
+    elapsed = time.monotonic() - start
+    measurements.durations.append(elapsed)
+    return f"{result} logged {expected} {round(elapsed, 2)} {stats}"
+
+
+def print_summary(name, measurements):
+    median = measurements.median
+    print(
+        name,
+        "median",
+        round(median, 2) if median is not None else "no measurements",
+        "selected",
+        measurements.processed + measurements.skipped,
+        "processed",
+        measurements.processed,
+        "skipped",
+        measurements.skipped,
+        "matched",
+        measurements.matched,
+        "/",
+        measurements.processed,
+        "errors",
+        measurements.failed,
+        flush=True,
+    )
 
 
 def benchmark(folder, selected, models, repeat):
-    cases = list(samples(folder.resolve(), selected))
-    if not cases or selected - {case[0] for case in cases}:
+    cases = list(samples(folder, selected))
+    if not cases or selected - {case.row for case in cases}:
         raise ValueError("Select logged Codex calls by log.rowid")
     if models:
         print(
@@ -69,67 +138,11 @@ def benchmark(folder, selected, models, repeat):
         settings = (
             replace(Settings.load(), model="" if name == "auto" else name) if models else None
         )
-        durations = []
-        matched = failures = 0
+        measurements = Measurements()
         for _ in range(repeat):
-            for index, image, screen, action, owned, series in cases:
-                stats = {}
-                raw = cv2.imread(str(image)) if image.is_file() else None
-                if raw is None:
-                    print(name, index, "missing or damaged PNG")
-                    failures += 1
-                    continue
-                frame = cv2.resize(raw, (1272, 2772))
-                start = time.monotonic()
-                try:
-                    if models:
-                        view = inspect_game(
-                            image,
-                            owned,
-                            series.phase,
-                            prefer_shop=series.prefer_shop,
-                            settings=settings,
-                            stats=stats,
-                        )
-                    else:
-                        view = local(frame, prefer_shop=series.prefer_shop)
-                    result = (
-                        (view["screen"], plan(view, series, owned, frame)[0])
-                        if view
-                        else (None, None)
-                    )
-                    matched += result == (screen, action)
-                except (
-                    ValueError,
-                    RuntimeError,
-                    OSError,
-                    subprocess.SubprocessError,
-                ) as exc:
-                    failures += 1
-                    result = type(exc).__name__
-                durations.append(time.monotonic() - start)
-                print(
-                    name,
-                    index,
-                    result,
-                    "logged",
-                    (screen, action),
-                    round(durations[-1], 2),
-                    stats,
-                    flush=True,
-                )
-        print(
-            name,
-            "median",
-            round(statistics.median(durations) if durations else None, 2),
-            "matched",
-            matched,
-            "/",
-            len(durations),
-            "errors",
-            failures,
-            flush=True,
-        )
+            for case in cases:
+                print(name, case.row, measure(case, settings, measurements), flush=True)
+        print_summary(name, measurements)
 
 
 def main():

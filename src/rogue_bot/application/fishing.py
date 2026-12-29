@@ -1,7 +1,7 @@
 """Interpret fishing frames with the current cast and exchange state."""
 
 from rogue_bot.adapters.vision import fishing
-from rogue_bot.domain.fishing import RESULTS, FishingActivity, pull_ms
+from rogue_bot.domain.fishing import EXCHANGE_SCREENS, RESULTS, FishingActivity, pull_ms
 
 
 def recognize_fishing(activity: FishingActivity, frame, *, age, previous_action, recorder):
@@ -37,12 +37,7 @@ def recognize_fishing(activity: FishingActivity, frame, *, age, previous_action,
     ):
         return {"screen": "wait", "reason": "transition"}
     view = fishing.detect(frame, activity.phase)
-    if (
-        state.exchange
-        and view
-        and view["screen"]
-        in {"lake", "fishing_event", "exchange_shop", "exchange_bait", "bait_reward"}
-    ):
+    if state.exchange and view and view["screen"] in EXCHANGE_SCREENS:
         view = dict(view, exchange=state.exchange.record())
     if view and view["screen"] == "tension":
         return observe_tension(state, view)

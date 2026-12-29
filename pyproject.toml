@@ -22,7 +22,7 @@ rogue-bot = "rogue_bot.interfaces.cli:main"
 rogue-panel = "rogue_bot.bootstrap.launcher:main"
 rogue-doctor = "rogue_bot.bootstrap.preflight:main"
 rogue-report = "rogue_bot.interfaces.report:main"
-rogue-replay = "rogue_bot.application.replay:main"
+rogue-replay = "rogue_bot.interfaces.replay:main"
 rogue-benchmark = "rogue_bot.interfaces.benchmark:main"
 
 [dependency-groups]

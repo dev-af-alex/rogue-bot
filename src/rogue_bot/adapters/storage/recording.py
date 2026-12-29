@@ -19,8 +19,58 @@ def encode(image):
     return data
 
 
+class Progress:
+    """Track silence and movement independently from retention and PNG encoding."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.reset()
+
+    def reset(self):
+        self.reference = None
+        self.since = self.changed = self.updated = self.clock()
+        self.state = "starting"
+        self.warned = False
+
+    def update(self, state):
+        now = self.clock()
+        if state != self.state:
+            self.since = now
+        self.state = state
+        self.updated = now
+
+    def observe(self, image, view, action):
+        screen = view.get("screen", "stale")
+        state = view.get("reason") if screen == "wait" else screen
+        self.update("spin" if action == "spin" else state or "wait")
+        now = self.updated
+        thumb = cv2.resize(image, (96, 209), interpolation=cv2.INTER_AREA)
+        if action or self.reference is None or cv2.absdiff(thumb, self.reference).mean() >= 1.6:
+            self.reference = thumb
+            self.changed = now
+            self.warned = False
+
+    def needs_context(self):
+        return self.updated - self.changed >= 15 and not self.warned
+
+    def snapshot(self):
+        now = self.clock()
+        warning = None
+        if now - self.updated >= 15:
+            warning = "heartbeat"
+        elif now - self.changed >= 15 and self.state != "codex":
+            warning = "static"
+        return dict(
+            state=self.state,
+            elapsed=int(now - self.since),
+            unchanged=int(now - self.changed),
+            silence=int(now - self.updated),
+            warning=warning,
+        )
+
+
 class Recorder:
-    def __init__(self, mode="context", seconds=12):
+    def __init__(self, mode="context", seconds=12, *, clock=None):
         if mode not in ("context", "decisions", "all") or not 1 <= seconds <= 60:
             raise ValueError("Invalid frame retention")
         self.mode = mode
@@ -31,13 +81,21 @@ class Recorder:
         self.encoding = None
         self.current = None
         self.next_sample = 0
-        self.reset()
+        self.clock = time.monotonic if clock is None else clock
+        self.progress = Progress(self.clock)
 
     def reset(self):
-        self.reference = None
-        self.since = self.changed = self.updated = time.monotonic()
-        self.state = "starting"
-        self.warned = False
+        self.progress.reset()
+
+    @property
+    def state(self):
+        return self.progress.state
+
+    def snapshot(self):
+        return self.progress.snapshot()
+
+    def update(self, state):
+        self.progress.update(state)
 
     def capture(self, path, image):
         self.current = (path, image)
@@ -96,7 +154,7 @@ class Recorder:
 
     def animation(self, folder, frame):
         """Sample long waits at 2 fps without OCR or PNG encoding in context mode."""
-        now = time.monotonic()
+        now = self.clock()
         if self.mode == "decisions" or now < self.next_sample:
             return
         self.next_sample = now + 0.5
@@ -114,32 +172,18 @@ class Recorder:
         ):
             self.pending_bytes -= self.pending.popleft()[2].nbytes
 
-    def update(self, state):
-        now = time.monotonic()
-        if state != self.state:
-            self.since = now
-        self.state = state
-        self.updated = now
-
     def observe(self, image, view, action):
-        screen = view.get("screen", "stale")
-        state = view.get("reason") if screen == "wait" else screen
-        self.update("spin" if action == "spin" else state or "wait")
-        now = self.updated
-        thumb = cv2.resize(image, (96, 209), interpolation=cv2.INTER_AREA)
-        if action or self.reference is None or cv2.absdiff(thumb, self.reference).mean() >= 1.6:
-            self.reference = thumb
-            self.changed = now
-            self.warned = False
-        if screen != "wait" or action:
+        self.progress.observe(image, view, action)
+        now = self.progress.updated
+        if view.get("screen") != "wait" or action:
             self.keep()
         if self.mode == "context":
             # Never enqueue more than one raw preview, even under sustained load.
             self.drain()
             self.expire(now)
-            if now - self.changed >= 15 and not self.warned:
+            if self.progress.needs_context():
                 self.flush()
-                self.warned = True
+                self.progress.warned = True
             if self.current:
                 path, snap = self.current
                 if self.encoder is None:
@@ -149,18 +193,3 @@ class Recorder:
                 image = snap.copy()
                 self.encoding = now, path, image, self.encoder.submit(encode, image)
         self.current = None
-
-    def snapshot(self):
-        now = time.monotonic()
-        warning = None
-        if now - self.updated >= 15:
-            warning = "heartbeat"
-        elif now - self.changed >= 15 and self.state != "codex":
-            warning = "static"
-        return dict(
-            state=self.state,
-            elapsed=int(now - self.since),
-            unchanged=int(now - self.changed),
-            silence=int(now - self.updated),
-            warning=warning,
-        )

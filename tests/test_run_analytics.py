@@ -102,6 +102,13 @@ class AnalyticsTest(unittest.TestCase):
         self.assertIsNone(a["duration"])
         self.assertEqual(summarize(self.root, "../other")["attempts"], [])
 
+    def test_return_menu_call_is_not_attributed_to_finished_attempt(self):
+        self.event(1, "home", phase="initial")
+        self.event(2, "victory")
+        self.event(3, None, phase="returning")
+        self.db.execute("INSERT INTO calls VALUES ('3',2.5,0.2,'popup')")
+        self.assertEqual(summarize(self.root)["attempts"][0]["calls"], 0)
+
     def test_percentiles(self):
         self.assertEqual(
             distribution(range(1, 21)),
@@ -124,6 +131,138 @@ class AnalyticsTest(unittest.TestCase):
         self.assertEqual(case[4], set())
         self.assertEqual(case[5].interrupted, 1)
         self.assertEqual(case[5].phase, "playing")
+
+    def test_clock_rollback_keeps_restored_replayed_and_benchmarked_skills_in_sync(self):
+        from rogue_bot.application.context import GameContext
+        from rogue_bot.application.replay import replay
+        from rogue_bot.application.session_journal import SessionJournal
+        from rogue_bot.domain.series import create_activity
+        from rogue_bot.interfaces.benchmark import samples
+
+        folder = self.root / "night"
+        self.db.execute("INSERT INTO launches VALUES (0,1,1)")
+        self.db.execute("INSERT INTO log VALUES (10,NULL,'{}','join',0)")
+        self.logged_offer(11, "first.png", ["Corrosion", "Cleave", "Fire Weapon"], "Corrosion")
+        restored = GameContext(activity=create_activity(1))
+        SessionJournal(self.db).restore(restored)
+        self.assertEqual(restored.activity.owned_skills, {"Corrosion"})
+
+        # Without Corrosion the second offer would select Critical Throw.
+        self.logged_offer(
+            9, "later.png", ["Critical Throw", "Poison Strike", "Cleave"], "Poison Strike"
+        )
+        self.assertEqual(replay(folder)["matched"], 2)
+        (case,) = samples(folder, {3})
+        self.assertEqual(case[4], restored.activity.owned_skills)
+        self.assertEqual(case[5].phase, restored.activity.phase)
+
+    def logged_offer(self, ts, frame, skills, action):
+        view = json.dumps({"screen": "skills", "skills": skills})
+        self.db.execute("INSERT INTO log VALUES (?,?,?,?,1)", (ts, frame, view, action))
+        self.db.execute("INSERT INTO calls VALUES (?,?,1,'skills')", (frame, ts))
+        self.db.execute("INSERT INTO timing VALUES (?,1,'playing',1,0,0,1,2)", (frame,))
+
+    def test_benchmark_reports_missing_damaged_and_mixed_samples_without_uploads(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        import cv2
+        import numpy as np
+
+        from rogue_bot.interfaces.benchmark import benchmark
+
+        folder = self.root / "night"
+        self.db.execute("INSERT INTO launches VALUES (0,1,1)")
+        self.db.execute("INSERT INTO log VALUES (0,NULL,'{}','join',0)")
+        skills = ["Corrosion", "Cleave", "Fire Weapon"]
+        for ts, filename in enumerate(("missing.png", "damaged.png", "good.png"), 1):
+            self.logged_offer(ts, filename, skills, "Corrosion")
+        (folder / "damaged.png").write_bytes(b"damaged")
+        cv2.imwrite(str(folder / "good.png"), np.zeros((8, 8, 3), np.uint8))
+        with patch(
+            "rogue_bot.interfaces.benchmark.local",
+            return_value={"screen": "skills", "skills": skills},
+        ):
+            for selection in ({2}, {3}, {2, 3}):
+                with self.subTest(selection=selection), redirect_stdout(io.StringIO()) as out:
+                    benchmark(folder, selection, [], 1)
+                    self.assertIn("median no measurements", out.getvalue())
+                    self.assertIn(
+                        f"selected {len(selection)} processed 0 skipped {len(selection)}",
+                        out.getvalue(),
+                    )
+            with redirect_stdout(io.StringIO()) as out:
+                benchmark(folder, set(), [], 1)
+            self.assertIn("matched 1 / 1", out.getvalue())
+            self.assertIn("selected 3 processed 1 skipped 2", out.getvalue())
+
+    def test_opencv_errors_do_not_prevent_comparing_later_frames(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        import cv2
+        import numpy as np
+
+        from rogue_bot.application.replay import replay
+        from rogue_bot.interfaces.benchmark import benchmark
+
+        folder = self.root / "night"
+        self.db.execute("INSERT INTO launches VALUES (0,1,1)")
+        self.db.execute("INSERT INTO log VALUES (0,NULL,'{}','join',0)")
+        skills = ["Corrosion", "Cleave", "Fire Weapon"]
+        image = np.zeros((8, 8, 3), np.uint8)
+        for ts, filename in enumerate(("damaged.png", "good.png"), 1):
+            self.logged_offer(ts, filename, skills, "Corrosion")
+            cv2.imwrite(str(folder / filename), image)
+        view = {"screen": "skills", "skills": skills}
+        for operation in ("imread", "resize"):
+            with (
+                self.subTest(operation=operation, tool="replay"),
+                patch.object(cv2, operation, side_effect=[cv2.error("bad PNG"), image]),
+                patch("rogue_bot.application.replay.recognize_frame", return_value=view),
+            ):
+                counts = replay(folder, check_ocr=True)
+                self.assertEqual(counts["damaged"], 1)
+                self.assertEqual(counts["ocr_matched"], 1)
+                self.assertEqual(counts["matched"], 2)
+            with (
+                self.subTest(operation=operation, tool="benchmark"),
+                patch.object(cv2, operation, side_effect=[cv2.error("bad PNG"), image]),
+                patch("rogue_bot.interfaces.benchmark.local", return_value=view),
+                redirect_stdout(io.StringIO()) as out,
+            ):
+                benchmark(folder, set(), [], 1)
+                self.assertIn("selected 2 processed 1 skipped 1 matched 1 / 1", out.getvalue())
+
+    def test_benchmark_uses_raw_model_screen_but_only_locally_verified_targets(self):
+        from unittest.mock import patch
+
+        from rogue_bot.adapters.codex import Settings
+        from rogue_bot.domain.series import create_activity
+        from rogue_bot.interfaces.benchmark import Sample, recognize
+
+        series = create_activity(1, phase="playing")
+        sample = Sample(1, self.root / "test.png", "miner", "dig", set(), series)
+        frame = object()
+        board = {"screen": "miner", "cell": [1, 2], "picks": 1}
+        with (
+            patch("rogue_bot.interfaces.benchmark.inspect_game") as model,
+            patch(
+                "rogue_bot.application.recognition.treasure_miner", return_value=board
+            ) as scan,
+        ):
+            model.return_value = {"screen": "minigame", "x": 180, "y": 350}
+            with self.subTest(screen="minigame"):
+                self.assertEqual(recognize(sample, frame, Settings(), {}), ("minigame", None))
+            model.return_value = {"screen": "event", "side": "right"}
+            with self.subTest(screen="event"):
+                self.assertEqual(recognize(sample, frame, Settings(), {}), ("event", None))
+            model.return_value = {"screen": "miner"}
+            with self.subTest(screen="miner"):
+                self.assertEqual(recognize(sample, frame, Settings(), {}), ("miner", "dig"))
+                scan.assert_called_once_with(frame)
 
     def test_incremental_summary_matches_fresh_snapshot_after_every_change(self):
         from rogue_bot.application.analytics import AnalyticsCache
@@ -160,6 +299,58 @@ class AnalyticsTest(unittest.TestCase):
             cache.summarize(self.root, "chapter:Adventure · B"),
             summarize(self.root, "chapter:Adventure · B"),
         )
+
+    def test_clock_rollback_keeps_result_and_linked_calls_but_omits_uncertain_duration(self):
+        import io
+        from contextlib import redirect_stdout
+
+        from rogue_bot.application.analytics import AnalyticsCache
+        from rogue_bot.interfaces.report import report
+
+        cache = AnalyticsCache()
+        self.event(10, "home", phase="initial")
+        self.event(11, "Corrosion")
+        cache.summarize(self.root)
+        self.event(9, "victory")
+        self.db.execute("INSERT INTO calls VALUES ('9',8.5,0.25,'victory')")
+        first = cache.summarize(self.root)
+        self.assertEqual(first, summarize(self.root))
+        self.assertEqual((first["wins"], first["finished"]), (1, 1))
+        self.assertIsNone(first["duration"])
+        self.assertEqual(first["model"]["victory"]["count"], 1)
+        self.event(12, "home", 2, "returning")
+        self.event(13, "defeat", 2)
+        both = cache.summarize(self.root)
+        self.assertEqual(both, summarize(self.root))
+        self.assertEqual(both["duration"]["count"], 1)
+        self.assertEqual(both["duration"]["median"], 1)
+        self.assertEqual(both["finished"], 2)
+        with redirect_stdout(io.StringIO()) as out:
+            report(self.db)
+        self.assertIn("Run 1 · victory · —", out.getvalue())
+
+    def test_cache_forgets_replaced_journal_with_reused_row_numbers_and_timestamps(self):
+        from contextlib import closing
+
+        from rogue_bot.adapters.storage import journal
+        from rogue_bot.application.analytics import AnalyticsCache
+
+        cache = AnalyticsCache()
+        self.event(1, "home", phase="initial")
+        self.event(2, "victory")
+        self.assertEqual(cache.summarize(self.root)["wins"], 1)
+        self.db.close()
+        replacement = self.root / "replacement.db"
+        with closing(journal.open_journal(replacement)) as db:
+            db.executescript("""
+                INSERT INTO settings VALUES (1,'adventure',82);
+                INSERT INTO log VALUES (1,'1','{}','home',0),(2,'2','{}','defeat',0);
+                INSERT INTO timing VALUES ('1',1,'initial',1,0,0,1,2),('2',1,'playing',1,0,0,1,2);
+            """)
+        replacement.replace(self.root / "night" / "run.db")
+        updated = cache.summarize(self.root)
+        self.assertEqual(updated, summarize(self.root))
+        self.assertEqual((updated["wins"], updated["finished"]), (0, 1))
 
     def test_filter_reads_only_selected_attempts_and_keeps_other_chapters(self):
         from contextlib import closing
