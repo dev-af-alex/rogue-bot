@@ -267,9 +267,9 @@ def combat_position(frame):
     if not automatic_play(frame):
         return None
     banner = read(frame, (76, 73, 242, 93))
-    match = re.fullmatch(r"Round\s+([1-9]|[12]\d|30)/30\s+Wave\s+([1-3])/3", banner, re.I)
+    match = re.fullmatch(r"Round\s+([1-9]|[12]\d|30)/30(?:\s+Wave\s+([1-3])/3)?", banner, re.I)
     if match:
-        return int(match[1]), int(match[2])
+        return int(match[1]), int(match[2]) if match[2] else None
     return None
 
 

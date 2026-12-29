@@ -3,6 +3,7 @@ import os
 import tempfile
 import time
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
@@ -101,6 +102,57 @@ class EmulatorTest(unittest.TestCase):
         buffer.__getitem__.side_effect = [b"first", b"second"]
         with self.assertRaises(emulator.SharedMemoryError):
             emulator.decode(image, buffer)
+
+    def receive_shared(self, frames, reads):
+        channel = Mock()
+        call = MagicMock()
+        channel.unary_stream.return_value.return_value = call
+        call.__iter__.return_value = [
+            Image(
+                seq=i,
+                timestamp_us=9_900_000 + i,
+                format=ImageFormat(width=1, height=1, format=ImageFormat.RGBA8888),
+            )
+            for i in range(len(reads) // 2)
+        ]
+        buffer = MagicMock()
+        buffer.__getitem__.side_effect = reads
+        self.addCleanup(call.cancel.assert_called_once)
+        with (
+            patch.object(emulator, "WIDTH", 1),
+            patch.object(emulator, "HEIGHT", 1),
+            patch.object(
+                emulator, "shared_buffer", return_value=nullcontext((ImageFormat(), buffer))
+            ),
+            patch("time.time", return_value=10),
+            patch("time.monotonic", return_value=20),
+            self.assertLogs(emulator.log, level="WARNING"),
+        ):
+            emulator.receive(channel, "test", frames, True)
+
+    def test_isolated_overwrites_drop_pending_input_and_keep_shared_stream(self):
+        frames = capture.FrameBuffer()
+        frames.publish("old", 19.85)
+        old = frames.latest
+        pixel = bytes([10, 20, 30, 255])
+        # End of the simulated stream after both valid frames were consumed.
+        with self.assertRaisesRegex(RuntimeError, "Video stream lost"):
+            self.receive_shared(frames, [b"first", b"second", pixel, pixel] * 2)
+        self.assertEqual(frames.sequence, 3)
+        self.assertEqual(frames.latest.image.tolist(), [[[30, 20, 10]]])
+        self.assertAlmostEqual(frames.latest.timestamp, 19.900003)
+        self.assertEqual(frames.generation, 2)
+        with patch("time.monotonic", return_value=20):
+            frames.guard(frames.latest)
+            with self.assertRaises(capture.StaleFrame):
+                frames.guard(old)
+
+    def test_consecutive_overwrites_require_rgb_fallback(self):
+        frames = capture.FrameBuffer()
+        with self.assertRaises(emulator.SharedMemoryError):
+            self.receive_shared(frames, [b"first", b"second"] * 2)
+        self.assertIsNone(frames.latest)
+        self.assertEqual(frames.sequence, 0)
 
     def test_unwritten_shared_memory_is_never_published(self):
         image = Image(

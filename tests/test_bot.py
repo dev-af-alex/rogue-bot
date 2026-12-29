@@ -460,6 +460,30 @@ class RunBudgetTest(unittest.TestCase):
         self.assertEqual(run.last_progress, 116)
         run.phone.tap.assert_not_called()
 
+    def test_round_progress_without_wave_extends_idle_time(self):
+        run = self.make_run()
+        run.series.mode = "adventure"
+        self.play_auto_combat(run, ["Round 2/30"] + ["Round 3/30"] * 3)
+        self.assertEqual(run.last_progress, 116)
+        run.phone.tap.assert_not_called()
+
+    def test_missing_wave_cannot_create_progress_in_same_round(self):
+        for banner in ("Round 3/30 Wave 1/3", "Round 4/30 Wave 7/3", "Round 4/30 | f"):
+            with self.subTest(banner=banner):
+                run = self.make_run()
+                with self.assertRaisesRegex(RuntimeError, "No actions"):
+                    self.play_auto_combat(run, ["Round 3/30"] + [banner] * 3)
+                run.phone.tap.assert_not_called()
+
+    def test_wave_progress_counts_after_round_only_baseline(self):
+        run = self.make_run()
+        self.play_auto_combat(
+            run,
+            ["Round 3/30", "Round 3/30 Wave 1/3", "Round 3/30 Wave 2/3", "Round 3/30"],
+        )
+        self.assertEqual(run.last_progress, 120)
+        run.phone.tap.assert_not_called()
+
     def test_stalled_combat_ignores_flicker_and_invalid_counters(self):
         current = "Round 8/30 Wave 3/3"
         for banner in (

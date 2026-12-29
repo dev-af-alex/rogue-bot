@@ -78,6 +78,10 @@ class SharedMemoryError(Exception):
     """Retry over the same authenticated channel without a shared buffer."""
 
 
+class FrameOverwritten(SharedMemoryError):
+    """The producer started writing another frame during the copy."""
+
+
 @contextmanager
 def shared_buffer():
     size = WIDTH * HEIGHT * 4
@@ -122,7 +126,7 @@ def decode(message, buffer):
     # Publish only a detached copy that matches a second read.
     pixels = buffer[:]
     if pixels != buffer[:]:
-        raise SharedMemoryError
+        raise FrameOverwritten
     rgba = np.frombuffer(pixels, np.uint8).reshape(HEIGHT, WIDTH, 4)
     # Some Windows builds return valid metadata without writing to our mapping.
     # A black display still has an alpha channel.
@@ -141,6 +145,7 @@ def receive(channel, token, frames, shared):
     with shared_buffer() if shared else inline as (request, buffer):
         call = stream(request, metadata=(("authorization", "Bearer " + token),))
         last_seq = None
+        overwritten = False
         try:
             for message in call:
                 # The emulator timestamps frames before copying, in Unix microseconds.
@@ -153,7 +158,19 @@ def receive(channel, token, frames, shared):
                 ):
                     raise RuntimeError(Message("grpc_invalid"))
                 last_seq = message.seq
-                frames.publish(decode(message, buffer), timestamp)
+                try:
+                    image = decode(message, buffer)
+                except FrameOverwritten:
+                    if overwritten:
+                        raise
+                    # Invalidate outstanding decisions. Only a new message can
+                    # supply the sequence and timestamp of the next valid image.
+                    frames.reset()
+                    overwritten = True
+                    log.warning("Discarded overwritten emulator frame; waiting for a fresh one")
+                    continue
+                overwritten = False
+                frames.publish(image, timestamp)
         finally:
             call.cancel()
     raise RuntimeError(Message("stream_lost"))

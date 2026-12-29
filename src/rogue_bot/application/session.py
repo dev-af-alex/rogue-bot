@@ -206,12 +206,21 @@ class Run:
         position = combat_position(frame)
         if position is None:
             return
-        # A first reading or a flickering banner cannot keep a stalled battle alive.
         if self.combat_position is None:
             self.combat_position = position
-        elif position > self.combat_position:
+            return
+        previous_round, previous_wave = self.combat_position
+        current_round, wave = position
+        if current_round > previous_round:
             self.combat_position = position
             self.last_progress = now
+        elif current_round == previous_round and wave is not None:
+            # Some battles show only Round. Establish a wave baseline without
+            # treating the appearance of the label itself as progress.
+            if previous_wave is None or wave > previous_wave:
+                self.combat_position = position
+                if previous_wave is not None:
+                    self.last_progress = now
 
     def process_observation(self, frame, view):
         screen = view["screen"]
