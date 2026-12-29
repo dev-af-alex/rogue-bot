@@ -3,14 +3,12 @@ from unittest.mock import Mock, patch
 
 from rogue_bot.adapters.vision.entry import (
     challenge_move,
-    challenge_screen,
     elite_dialog,
     energy_balance,
-    map_name_from_title,
 )
 from rogue_bot.application.session import plan
 from rogue_bot.domain.modes import MODES
-from rogue_bot.domain.series import AttemptContext, Series
+from rogue_bot.domain.series import Series
 from tests.support import make_session
 
 
@@ -35,7 +33,7 @@ class AdventureEntryTest(unittest.TestCase):
 
         with (
             patch.object(entry, "read", read),
-            patch("rogue_bot.adapters.vision.screens.read", read),
+            patch("rogue_bot.adapters.vision.ocr.read", read),
         ):
             series = Series(2)
             view = entry.entry_screen(image, 82)
@@ -284,7 +282,7 @@ class ChallengeTransitionTest(unittest.TestCase):
                 "read",
                 lambda _, box, *a: "Star Challenge" if box == (89, 77, 229, 107) else "",
             ),
-            patch("rogue_bot.adapters.vision.screens.read", return_value="Loading..."),
+            patch("rogue_bot.adapters.vision.ocr.read", return_value="Loading..."),
             patch.object(entry, "challenge_screen", return_value=scroll) as listing,
         ):
             self.assertEqual(
@@ -374,7 +372,7 @@ class LevelModifiersTest(unittest.TestCase):
         from rogue_bot.adapters.vision.screens import local
 
         with patch(
-            "rogue_bot.adapters.vision.screens.read",
+            "rogue_bot.adapters.vision.ocr.read",
             side_effect=["Level Modifiers", "Continue"],
         ):
             view = local(self.frame)
@@ -390,7 +388,7 @@ class LevelModifiersTest(unittest.TestCase):
             ["Level Modifiers", "×2"],
             ["Level Modifiers", ""],
         ):
-            with patch("rogue_bot.adapters.vision.screens.read", side_effect=labels):
+            with patch("rogue_bot.adapters.vision.ocr.read", side_effect=labels):
                 self.assertFalse(level_modifiers(self.frame))
 
     def test_rechecks_dialog_and_requires_running_elite(self):
@@ -401,270 +399,6 @@ class LevelModifiersTest(unittest.TestCase):
         run.phone = Mock()
         run.phone.frame.return_value = self.frame
         with patch(
-            "rogue_bot.adapters.vision.screens.read", side_effect=["Level Modifiers", "Buy"]
+            "rogue_bot.adapters.vision.ocr.read", side_effect=["Level Modifiers", "Buy"]
         ):
             self.assertTrue(run.stale(view, (159, 542)))
-
-
-class ShopMapTest(unittest.TestCase):
-    def test_takes_shop_on_either_side_without_reading_balance(self):
-        from rogue_bot.adapters.vision.screens import shop_path
-
-        series = Series(
-            1,
-            mode="elite",
-            level=82,
-            phase="playing",
-            attempt=AttemptContext("Ancient Waterway"),
-        )
-        for other in (None, "camp"):
-            for icons, expected in [
-                (["shop", other], ("left", (103, 553))),
-                ([other, "shop"], ("right", (215, 553))),
-            ]:
-                with (
-                    patch("rogue_bot.adapters.vision.screens.path_icon", side_effect=icons),
-                    patch(
-                        "rogue_bot.adapters.vision.screens.read",
-                        side_effect=["Path A", "Path B"],
-                    ),
-                ):
-                    view = shop_path(None, prefer_shop=series.prefer_shop)
-                self.assertEqual(plan(view, series, set(), None), expected)
-
-    def test_shop_priority_follows_name_not_chapter_or_mode(self):
-        view = {"screen": "path", "shop_side": "right", "side": "left", "tokens": 0}
-        for mode, level, name, expected in [
-            ("elite", 18, "Elysium", "right"),
-            ("elite", 99, "Ancient Waterway", "right"),
-            ("elite", 81, "Atlantis", "left"),
-            ("elite", 82, None, "left"),
-            ("adventure", 3, "Elisium", "right"),
-            ("adventure", 4, "ANSIENT   WATERWAY", "right"),
-            ("adventure", 81, "New Elysium", "left"),
-        ]:
-            with self.subTest(mode=mode, level=level, name=name):
-                series = Series(
-                    1, mode=mode, level=level, phase="playing", attempt=AttemptContext(name)
-                )
-                self.assertEqual(plan(view, series, set(), None)[0], expected)
-                self.assertEqual(
-                    plan({"screen": "path", "side": "left"}, series, set(), None)[0],
-                    "left",
-                )
-
-    def test_selected_map_survives_energy_selection_and_resets_after_finish(self):
-        with (
-            patch("rogue_bot.adapters.vision.entry.header_rows", return_value=[133, 302]),
-            patch(
-                "rogue_bot.adapters.vision.entry.read",
-                side_effect=[
-                    "81. Elysium (Elite) XXI",
-                    "82. Ancient Waterway (Elite) XXI",
-                    "READY",
-                    "5793/44",
-                ],
-            ),
-            patch("rogue_bot.adapters.vision.entry.button_color", return_value="yellow"),
-        ):
-            view = challenge_screen(None, 82)
-        self.assertEqual(view["map_name"], "Ancient Waterway")
-        run = make_session(self)
-        run.series = Series(2, mode="elite")
-        run.apply(view, "ready")
-        run.apply({"screen": "elite", "cost": 5}, "increase")
-        run.apply({"screen": "elite", "cost": 10}, "increase")
-        run.apply({"screen": "elite", "cost": 15}, "home")
-        self.assertTrue(run.series.prefer_shop)
-        run.apply({"screen": "victory"}, "victory")
-        self.assertIsNone(run.series.attempt.map_name)
-        run.apply({"screen": "challenge", "map_name": "Atlantis"}, "ready")
-        run.apply({"screen": "elite", "cost": 15}, "home")
-        self.assertFalse(run.series.prefer_shop)
-
-    def test_map_titles_are_cleaned_before_matching(self):
-        for label, name in [
-            ("81. Elysium (Elite) XXI", "Elysium"),
-            ("82. Ancient Waterway (Elite) XXI", "Ancient Waterway"),
-            ("2-81. Elysium XXV", "Elysium"),
-            ("2-34. Ancient Waterway VII", "Ancient Waterway"),
-            ("2-100. Atlantis XXV", "Atlantis"),
-        ]:
-            self.assertEqual(map_name_from_title(label), name)
-
-    def test_adventure_takes_title_of_each_new_chapter(self):
-        series = Series(2)
-        series.apply("home", "Elysium")
-        self.assertTrue(series.prefer_shop)
-        series.apply("victory")
-        series.apply("home", "Atlantis")
-        self.assertFalse(series.prefer_shop)
-
-    def test_elisium_prefers_either_shop_card_even_without_silver(self):
-        series = Series(
-            1, mode="elite", level=81, phase="playing", attempt=AttemptContext("Elysium")
-        )
-        for shop, other in [("left", "right"), ("right", "left")]:
-            for tokens in (None, 0, 189, 190, 700):
-                view = {
-                    "screen": "path",
-                    "shop_side": shop,
-                    "side": other,
-                    "tokens": tokens,
-                }
-                self.assertEqual(plan(view, series, set(), None)[0], shop)
-
-    def test_shop_on_board_without_path_cards_is_not_a_fork(self):
-        from rogue_bot.adapters.vision.screens import shop_path
-
-        with (
-            patch("rogue_bot.adapters.vision.screens.path_icon", side_effect=["shop", None]),
-            patch("rogue_bot.adapters.vision.screens.read", return_value=""),
-            patch("rogue_bot.adapters.vision.screens.resample"),
-        ):
-            self.assertIsNone(shop_path(None, prefer_shop=True))
-
-    def test_path_must_still_show_the_same_shop_before_tapping(self):
-        run = make_session(self)
-        run.series = Series(
-            1,
-            mode="elite",
-            level=82,
-            phase="playing",
-            attempt=AttemptContext("Ancient Waterway"),
-        )
-        run.phone = Mock()
-        view = {"screen": "path", "shop_side": "right"}
-        with patch(
-            "rogue_bot.adapters.vision.verification.shop_path",
-            side_effect=[view, dict(view, shop_side="left"), None],
-        ):
-            self.assertFalse(run.stale(view, (215, 553)))
-            self.assertTrue(run.stale(view, (215, 553)))
-            self.assertTrue(run.stale(view, (215, 553)))
-
-
-class EventNoticeTest(unittest.TestCase):
-    def test_delayed_promotion_interrupts_the_wait_before_the_next_start(self):
-        run = make_session(self)
-        run.series = Series(10, phase="returning", completed=2)
-        run.record = Mock()
-        run.verify_and_execute = Mock()
-        run.clock = Mock()
-        home = dict(screen="home", mode="adventure", chapter="2-100. Atlantis XXV")
-        notice = dict(screen="notice", footer_y=637)
-
-        def observe(seconds, view):
-            run.clock.return_value = seconds
-            run.process_observation(None, view)
-
-        observe(0, home)
-        observe(2.1, home)
-        run.verify_and_execute.assert_not_called()
-        observe(3, notice)
-        run.verify_and_execute.assert_called_once_with(notice, "close_notice", (159, 637))
-        run.verify_and_execute.reset_mock()
-        observe(4, home)
-        observe(7.9, home)
-        run.verify_and_execute.assert_not_called()
-        observe(8, home)
-        run.verify_and_execute.assert_called_once_with(home, "home", (141, 573))
-
-    def test_notice_during_start_verification_restarts_home_wait(self):
-        run = make_session(self)
-        run.clock = Mock(return_value=0)
-        run.record = Mock()
-        home = dict(screen="home", mode="adventure", chapter="2-100. Atlantis XXV")
-        notice = dict(screen="notice", footer_y=637)
-        with patch("rogue_bot.adapters.vision.verification.entry_screen", return_value=notice):
-            run.process_observation(None, home)
-            run.clock.return_value = 2
-            run.process_observation(None, home)
-            run.record.assert_called_with({"stale": home})
-        run.verify_and_execute = Mock()
-        run.clock.return_value = 2.2
-        run.process_observation(None, home)
-        run.verify_and_execute.assert_not_called()
-        run.phone.tap.assert_not_called()
-
-    def test_rating_dialog_requires_title_and_cross_below_the_stars(self):
-        import numpy as np
-
-        from rogue_bot.adapters.vision import entry, verification
-
-        image = np.zeros((2772, 1272, 3), dtype=np.uint8)
-        y = 444
-        image[4 * (y - 18) : 4 * (y + 18), 560:712] = (69, 38, 50)
-        for dx in range(-9, 10):
-            for sign in (-1, 1):
-                image[4 * (y + sign * dx), 4 * (159 + dx)] = (195, 228, 255)
-        labels = {(100, 288, 218, 320): "Please Rate Us!"}
-        series = Series(2, phase="returning", completed=1)
-        with patch.object(entry, "read", lambda _, box, *args: labels.get(box, "")):
-            view = entry.entry_screen(image, 82)
-            self.assertEqual(view, {"screen": "notice", "footer_y": y})
-            self.assertEqual(plan(view, series, set(), None), ("close_notice", (159, y)))
-            self.assertFalse(verification.stale(image, view, (159, y), series, None))
-            labels.clear()
-            self.assertTrue(verification.stale(image, view, (159, y), series, None))
-            labels[100, 288, 218, 320] = "Please Rate Us!"
-            image[4 * (y + 8), 4 * 167] = 0
-            self.assertTrue(verification.stale(image, view, (159, y), series, None))
-
-    def test_seasonal_cross_requires_both_diagonals_and_background(self):
-        import numpy as np
-
-        from rogue_bot.adapters.vision.entry import footer_cross
-
-        for y in (627, 636):
-            image = np.zeros((2772, 1272, 3), dtype=np.uint8)
-            image[4 * (y - 18) : 4 * (y + 18), 560:712] = (69, 38, 50)
-            for dx in range(-9, 10):
-                for sign in (-1, 1):
-                    image[4 * (y + sign * dx), 4 * (159 + dx)] = (195, 228, 255)
-            self.assertEqual(footer_cross(image), y)
-            image[4 * (y + 8), 4 * 167] = 0
-            self.assertIsNone(footer_cross(image))
-
-    def test_waits_until_dismiss_hint_is_visible(self):
-        from rogue_bot.adapters.vision.entry import event_notice
-
-        with patch(
-            "rogue_bot.adapters.vision.entry.read",
-            side_effect=["Go Now", "", "Album Ending Soon!"],
-        ):
-            self.assertEqual(event_notice(None)["screen"], "wait")
-        with patch("rogue_bot.adapters.vision.entry.read", side_effect=["Go Now", "", "Other"]):
-            self.assertIsNone(event_notice(None))
-        with patch("rogue_bot.adapters.vision.entry.read", side_effect=["", "Tap to close"]):
-            self.assertEqual(event_notice(None), {"screen": "notice"})
-
-    def test_dismisses_at_footer_before_repeating_or_finishing(self):
-        from rogue_bot.adapters.vision.entry import entry_screen
-
-        with patch(
-            "rogue_bot.adapters.vision.entry.read", return_value="Tap anywhere to close"
-        ):
-            view = entry_screen(None, 82)
-        self.assertEqual(view, {"screen": "notice"})
-        for completed in (0, 1, 2):
-            series = Series(2, mode="elite", phase="returning", completed=completed)
-            action, point = plan(view, series, set(), None)
-            self.assertEqual((action, point), ("close_notice", (159, 665)))
-            series.apply(action)
-            home = {"screen": "home", "mode": "elite"}
-            self.assertEqual(
-                plan(home, series, set(), None)[0],
-                "done" if completed == 2 else "challenge",
-            )
-        self.assertEqual(plan(view, Series(1, phase="playing"), set(), None), (None, None))
-
-    def test_cancel_if_notice_already_closed(self):
-        run = make_session(self)
-        run.series = Series(1, phase="returning")
-        run.phone = Mock()
-        with patch(
-            "rogue_bot.adapters.vision.verification.entry_screen",
-            return_value={"screen": "home", "mode": "elite"},
-        ):
-            self.assertTrue(run.stale({"screen": "notice"}, (159, 665)))

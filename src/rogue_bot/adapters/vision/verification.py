@@ -3,20 +3,17 @@
 import cv2
 import numpy as np
 
-from rogue_bot.adapters.vision import fishing
-from rogue_bot.adapters.vision import screens as vision
-from rogue_bot.adapters.vision.entry import entry_screen
-from rogue_bot.adapters.vision.screens import (
-    chest_prompt,
-    cursed_vendor,
-    dice_battle,
-    level_modifiers,
-    local,
-    revive_offer,
-    shop_path,
-    treasure_cards,
-    treasure_miner,
+from rogue_bot.adapters.vision import (
+    combat,
+    events,
+    fishing,
+    minigames,
+    screens,
+    shops,
+    skill_cards,
 )
+from rogue_bot.adapters.vision.entry import entry_screen
+from rogue_bot.adapters.vision.screens import local
 from rogue_bot.domain.fishing import cast_delay, pull_ms
 from rogue_bot.domain.layout import HIGHER, RecognitionProfile, layout_of
 from rogue_bot.domain.modes import ENTRY_SCREENS
@@ -83,26 +80,26 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
         expected = CampaignObservation.from_view(view)
         return not expected or not current or CampaignObservation.from_view(current) != expected
     if screen == "speed":
-        return vision.speed_control(latest) != view
+        return combat.speed_control(latest) != view
     if screen in {"victory", "defeat"} and view.get("shifted"):
         expected = {"screen": screen, "shifted": True}
         return (
             latest[::16, ::16].mean() < 30
-            or vision.battle_result(latest, HIGHER) != expected
-            or vision.continue_point(latest, HIGHER) != point
+            or combat.battle_result(latest, HIGHER) != expected
+            or combat.continue_point(latest, HIGHER) != point
         )
     if screen == "revive":
-        return revive_offer(latest) != view
+        return combat.revive_offer(latest) != view
     if view.get("game") == "wise_monk":
-        return vision.wise_monk(latest) != view
+        return minigames.wise_monk(latest) != view
     if screen == "spin":
-        return vision.lucky_treasure(latest, layout_of(view)) != view
+        return minigames.lucky_treasure(latest, layout_of(view)) != view
     if screen == "vendor":
-        return cursed_vendor(latest, layout_of(view)) != view
+        return events.cursed_vendor(latest, layout_of(view)) != view
     if screen == "dismiss" and view.get("reason") == "tap anywhere to claim":
-        return vision.claim_reward(latest) != view
+        return minigames.claim_reward(latest) != view
     if screen == "dismiss" and view.get("reason") == "open chest":
-        return chest_prompt(latest, shifted=view.get("shifted", False)) != view
+        return minigames.chest_prompt(latest, shifted=view.get("shifted", False)) != view
     if screen == "event" and view.get("reason") in {
         "Pay Them",
         "a deal you cannot refuse",
@@ -112,15 +109,13 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
     }:
         return local(latest) != view
     if screen == "modifiers":
-        return not level_modifiers(latest)
+        return not screens.level_modifiers(latest)
     if screen == "power_next":
-        from rogue_bot.adapters.vision.screens import power_next
-
-        return not power_next(latest)
+        return not skill_cards.power_next(latest)
     if screen == "skills" and "power_step" in view:
         return local(latest) != view
     if screen == "anvil" and view.get("shifted"):
-        return not vision.higher_anvil(latest)
+        return not screens.higher_anvil(latest)
     if screen == "shop":
         shop = ShopObservation.from_view(view)
         reason = shop.mismatch(local(latest, layout=shop.layout, profile=profile))
@@ -136,7 +131,7 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
             # A third card can arrive after two matching animation frames.
             return not offer.confirmed_by(local(latest, layout=offer.layout, profile=profile))
         if not offer.confirmed_by(
-            vision.skill_dialog(latest, series.attempt.skills, offer.layout)
+            skill_cards.skill_dialog(latest, series.attempt.skills, offer.layout)
         ):
             return True
         # The standard layout also has a calibrated pixel-change guard below.
@@ -144,13 +139,13 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
             return False
     if screen == "path" and "shop_side" in view and "side" not in view:
         # Dice and arrows can still move while both route cards stay put.
-        return shop_path(latest, prefer_shop=series.prefer_shop) != view
+        return shops.shop_path(latest, prefer_shop=series.prefer_shop) != view
     if screen == "miner":
         board = MinerObservation.from_view(view)
         current = (
-            vision.miner_dialog(latest, HIGHER)
+            minigames.miner_dialog(latest, HIGHER)
             if view.get("shifted")
-            else treasure_miner(latest)
+            else minigames.treasure_miner(latest)
         )
         return (
             not current
@@ -158,11 +153,11 @@ def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile()
             or MinerObservation.from_view(current) != board
         )
     if screen == "minigame" and view.get("game") == "treasure":
-        return treasure_cards(latest) != view
+        return minigames.treasure_cards(latest) != view
     if screen in {"dice", "claim", "dice_leave"}:
         if view.get("shifted"):
-            return vision.dice_dialog(latest, HIGHER) != view
-        now = dice_battle(latest)
+            return minigames.dice_dialog(latest, HIGHER) != view
+        now = minigames.dice_battle(latest)
         return not now or now["screen"] != screen or now.get("points") != view.get("points")
     current = preview(latest)
     if screen in {

@@ -1,3 +1,5 @@
+"""Coordinate a series, from capture to verified input and journal confirmation."""
+
 import subprocess
 import time
 import traceback
@@ -7,13 +9,10 @@ from rogue_bot.adapters.device.lock import lock_phone
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.recording import Recorder
 from rogue_bot.adapters.vision import ocr
+from rogue_bot.adapters.vision.combat import combat_watch
 from rogue_bot.adapters.vision.entry import entry_screen
-from rogue_bot.adapters.vision.screens import (
-    claim_visible,
-    combat_position,
-    combat_watch,
-    shop_watch,
-)
+from rogue_bot.adapters.vision.minigames import claim_visible
+from rogue_bot.adapters.vision.shops import shop_watch
 from rogue_bot.adapters.vision.verification import preview
 from rogue_bot.application.actions import (
     ActionExecutor,
@@ -25,6 +24,7 @@ from rogue_bot.application.actions import (
 from rogue_bot.application.context import DeviceContext, GameContext
 from rogue_bot.application.planning import plan as plan
 from rogue_bot.application.recognition import RecognitionService
+from rogue_bot.application.run_budget import RunBudget
 from rogue_bot.application.session_journal import SessionJournal, StepTiming
 from rogue_bot.bootstrap.config import Options, data_dir
 from rogue_bot.bootstrap.messages import Message
@@ -35,9 +35,6 @@ from rogue_bot.domain.modes import DEFAULT_LEVEL, SCROLL
 from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.series import FINISH, create_activity
 
-SECONDS_PER_ATTEMPT = 20 * 60
-MAX_IDLE_SECONDS = 120
-COMBAT_SAMPLE_SECONDS = 3
 UNKNOWN_SECONDS = 6
 CHALLENGE_STABLE_SECONDS = 3
 HOME_STABLE_SECONDS = 2
@@ -89,11 +86,7 @@ class Run:
         self.previous = None
         self.series = create_activity(count, mode=mode, level=level, release_rare=release_rare)
         self.snap = self.path = None
-        self.last_action = 0
-        self.last_progress = 0
-        self.combat_position = None
-        self.pending_round = None
-        self.next_combat_sample = 0
+        self.budget = RunBudget()
         with ExitStack() as stack:
             if device_lock is None:
                 stack.enter_context(closing(lock_phone(data_dir() / "phone.lock")))
@@ -132,7 +125,7 @@ class Run:
 
     def reset_observation(self):
         """Discard incomplete detections without forgetting the last confirmed input."""
-        self.pending_round = None
+        self.budget.pending_round = None
         self.game.reset_observation()
         self.recognition.reset()
         self.recorder.reset()
@@ -142,10 +135,7 @@ class Run:
 
     def apply(self, view, action, *, observed=False):
         self.recognition.reset()
-        self.last_action = self.clock()
-        self.combat_position = None
-        self.pending_round = None
-        self.next_combat_sample = self.last_action + COMBAT_SAMPLE_SECONDS
+        self.budget.action_taken(self.clock())
         if not observed:
             self.game.observe(view)
         self.game.confirm(view, action)
@@ -165,7 +155,7 @@ class Run:
             timing=self.timing,
             clock=self.clock,
             previous_action=self.previous[0] if self.previous else None,
-            last_action=self.last_action,
+            last_action=self.budget.last_action,
         )
 
     def record(self, view, action=None):
@@ -214,49 +204,17 @@ class Run:
         view = self.recognize(frame)
         self.process_observation(frame, view)
 
-    def observe_combat(self, frame):
-        if self.series.phase != "playing" or self.series.mode == "fishing":
-            return
-        now = self.clock()
-        if now < self.next_combat_sample:
-            return
-        self.next_combat_sample = now + COMBAT_SAMPLE_SECONDS
-        position = combat_position(frame)
-        pending, self.pending_round = self.pending_round, None
-        if position is None:
-            return
-        if self.combat_position is None:
-            self.combat_position = position
-            return
-        previous_round, previous_wave = self.combat_position
-        current_round, wave = position
-        # A single plausible OCR spike must not hide subsequent real progress.
-        if current_round > previous_round + 1 and current_round != pending:
-            self.pending_round = current_round
-            self.next_combat_sample = now + 0.5
-            return
-        if current_round > previous_round:
-            self.combat_position = position
-            self.last_progress = now
-        elif current_round == previous_round and wave is not None:
-            # Some battles show only Round. Establish a wave baseline without
-            # treating the appearance of the label itself as progress.
-            if previous_wave is None or wave > previous_wave:
-                self.combat_position = position
-                if previous_wave is not None:
-                    self.last_progress = now
-
     def process_observation(self, frame, view):
         screen = view["screen"]
         self.game.observe(view)
         if screen == "wait":
-            if not view.get("reason"):
-                self.observe_combat(frame)
-                if (
-                    self.series.phase == "playing"
-                    and self.series.mode != "fishing"
-                    and self.phone.mode in ("scrcpy", "grpc", "grpc-rgb")
-                ):
+            if (
+                not view.get("reason")
+                and self.series.phase == "playing"
+                and self.series.mode != "fishing"
+            ):
+                self.budget.observe_combat(frame, self.clock())
+                if self.phone.mode in ("scrcpy", "grpc", "grpc-rgb"):
                     self.watch = combat_watch(frame)
             self.game.navigation.uncertain_since = None
             self.record(view)
@@ -310,7 +268,7 @@ class Run:
             capture=self.phone.mode,
             previous=self.previous,
             clock=self.clock,
-            last_action=self.last_action,
+            last_action=self.budget.last_action,
         )
         if reason:
             self.record({"screen": "wait", "reason": reason})
@@ -355,7 +313,7 @@ class Run:
             view,
             action,
             point,
-            self.clock() - self.last_action if self.previous and action != "reel" else 0,
+            self.clock() - self.budget.last_action if self.previous and action != "reel" else 0,
         )
         if transition is Transition.WAIT:
             self.record({"screen": "wait", "reason": "transition"})
@@ -417,8 +375,7 @@ class Run:
         return claim_visible(frame)
 
     def play(self):
-        self.last_action = self.clock()
-        self.deadline = self.last_action + SECONDS_PER_ATTEMPT * (self.series.limit or 1)
+        self.budget.start(self.clock(), self.series.limit)
         try:
             while True:
                 try:
@@ -449,22 +406,16 @@ class Run:
                         time.sleep(0.1)
                 elapsed = self.clock() - paused
                 self.reset_observation()
-                self.last_action += elapsed
-                self.last_progress += elapsed
-                self.deadline += elapsed
+                self.budget.exclude_pause(elapsed)
                 self.previous = None
                 self.phone.before_input = None
                 continue
-            now = self.clock()
-            if now >= self.deadline:
-                raise RuntimeError(Message("time_limit"))
-            if now - max(self.last_action, self.last_progress) >= MAX_IDLE_SECONDS:
-                raise RuntimeError(Message("idle", seconds=MAX_IDLE_SECONDS))
+            self.budget.check(self.clock())
             self.waiting = None
             completed = self.series.completed
             self.step()
             if self.series.mode == "fishing" and self.series.completed > completed:
-                self.deadline = self.clock() + SECONDS_PER_ATTEMPT
+                self.budget.restart_fishing_timer(self.clock())
             if self.series.phase == "done" or stop.exists():
                 return
             if self.waiting is None or pause.exists():
@@ -486,5 +437,5 @@ class Run:
                 )
             else:
                 self.phone.wait_for_update(
-                    self.wait_point, self.waiting, self.clock() - self.last_action
+                    self.wait_point, self.waiting, self.clock() - self.budget.last_action
                 )

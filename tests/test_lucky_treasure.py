@@ -5,7 +5,11 @@ import numpy as np
 
 from rogue_bot.adapters.device.capture import VideoFrame
 from rogue_bot.adapters.device.phone import Phone
-from rogue_bot.adapters.vision import screens as vision
+from rogue_bot.adapters.vision import (
+    minigames,
+    ocr,
+    screens,
+)
 from rogue_bot.application.session import plan
 from rogue_bot.domain.series import Series
 from tests.support import make_session
@@ -21,10 +25,8 @@ class LuckyTreasureTest(unittest.TestCase):
             (113, 615, 205, 653): "SPIN",
             (53, 502, 265, 530): "Meditate to learn a skill",
         }
-        with patch.object(
-            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
-        ):
-            view = vision.local(frame)
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")):
+            view = screens.local(frame)
             self.assertEqual(view, {"screen": "spin", "game": "wise_monk"})
             series = Series(1, phase="playing")
             self.assertEqual(plan(view, series, set(), frame), ("spin", (159, 634)))
@@ -35,7 +37,7 @@ class LuckyTreasureTest(unittest.TestCase):
             labels.pop((53, 502, 265, 530))
             frame[634 * 4, 43 * 4] = [215, 241, 255]
             frame[635 * 4, 25 * 4] = [69, 38, 50]
-            paid = vision.wise_monk(frame)
+            paid = minigames.wise_monk(frame)
             self.assertEqual(paid, {"screen": "dismiss", "game": "wise_monk"})
             self.assertEqual(plan(paid, series, set(), frame), ("dismiss", (44, 634)))
             self.assertTrue(stale(frame, view, (159, 634), series, None))
@@ -48,10 +50,8 @@ class LuckyTreasureTest(unittest.TestCase):
 
         frame = np.full((2772, 1272, 3), 75, np.uint8)
         labels = {(32, 186, 290, 227): "LUCKY TREASURE", (91, 562, 228, 601): "SPIN!"}
-        with patch.object(
-            vision, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
-        ):
-            view = vision.local(frame, layout=HIGHER)
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")):
+            view = screens.local(frame, layout=HIGHER)
             self.assertEqual(view, {"screen": "spin", "shifted": True})
             run = Series(1, phase="playing")
             self.assertEqual(plan(view, run, set(), frame), ("spin", (158, 581)))
@@ -65,16 +65,16 @@ class LuckyTreasureTest(unittest.TestCase):
         self.claim = dict(screen="dismiss", reason="tap anywhere to claim", gained=None)
 
     def test_ribbon_and_footer_wake_ocr_but_do_not_authorize_tap(self):
-        self.assertFalse(vision.claim_visible(self.frame))
+        self.assertFalse(minigames.claim_visible(self.frame))
         self.frame[2520:2610, 360:820] = 255
-        self.assertTrue(vision.claim_visible(self.frame))
-        with patch("rogue_bot.adapters.vision.screens.read", return_value="Buy"):
-            self.assertIsNone(vision.claim_reward(self.frame))
+        self.assertTrue(minigames.claim_visible(self.frame))
+        with patch("rogue_bot.adapters.vision.ocr.read", return_value="Buy"):
+            self.assertIsNone(minigames.claim_reward(self.frame))
         with patch(
-            "rogue_bot.adapters.vision.screens.read",
+            "rogue_bot.adapters.vision.ocr.read",
             side_effect=["Tap anywhere to claim", "You Received", "", ""],
         ):
-            self.assertEqual(vision.local(self.frame), self.claim)
+            self.assertEqual(screens.local(self.frame), self.claim)
         self.assertEqual(
             plan(self.claim, Series(1), set(), self.frame), ("dismiss", (159, 540))
         )
@@ -87,20 +87,20 @@ class LuckyTreasureTest(unittest.TestCase):
             (59, 626, 262, 662): "Tap anywhere to claim",
             (39, 234, 282, 278): "You Received",
         }
-        with patch.object(vision, "read", side_effect=lambda _, box, *a: labels.get(box, "")):
-            self.assertTrue(vision.claim_visible(self.frame))
-            self.assertEqual(vision.local(self.frame), self.claim)
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a: labels.get(box, "")):
+            self.assertTrue(minigames.claim_visible(self.frame))
+            self.assertEqual(screens.local(self.frame), self.claim)
             labels[39, 234, 282, 278] = "Buy"
-            self.assertIsNone(vision.claim_reward(self.frame))
+            self.assertIsNone(minigames.claim_reward(self.frame))
             labels[39, 234, 282, 278] = "You Received"
             del labels[59, 626, 262, 662]
-            self.assertIsNone(vision.claim_reward(self.frame))
+            self.assertIsNone(minigames.claim_reward(self.frame))
 
     def test_recheck_before_claiming(self):
         run = make_session(self)
         run.phone = Mock()
         with patch(
-            "rogue_bot.adapters.vision.screens.claim_reward", side_effect=[None, self.claim]
+            "rogue_bot.adapters.vision.minigames.claim_reward", side_effect=[None, self.claim]
         ):
             self.assertTrue(run.stale(self.claim, (159, 540)))
             self.assertFalse(run.stale(self.claim, (159, 540)))

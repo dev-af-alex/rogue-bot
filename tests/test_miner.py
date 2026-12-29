@@ -11,21 +11,19 @@ class MinerTest(unittest.TestCase):
 
         import numpy as np
 
-        from rogue_bot.adapters.vision import miner, screens, verification
+        from rogue_bot.adapters.vision import miner, ocr, screens, verification
         from rogue_bot.application.session import plan
         from rogue_bot.domain.layout import HIGHER
         from rogue_bot.domain.miner import center
 
         frame = np.full((2772, 1272, 3), 40, np.uint8)
-        screens.crop(frame, (20, 279, 298, 557))[:] = (80, 120, 190)
-        screens.crop(frame, (20, 247, 299, 267))[:] = 160
+        ocr.crop(frame, (20, 279, 298, 557))[:] = (80, 120, 190)
+        ocr.crop(frame, (20, 247, 299, 267))[:] = 160
         labels = {
             (70, 49, 246, 79): "Treasure Miner",
             (42, 612, 278, 642): "Tap tiles to dig up hidden treasures",
         }
-        with patch.object(
-            screens, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")
-        ):
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")):
             view = screens.local(frame, layout=HIGHER)
             self.assertIsNotNone(view)
             self.assertEqual(view["picks"], 9)
@@ -35,7 +33,7 @@ class MinerTest(unittest.TestCase):
             self.assertFalse(verification.stale(frame, view, (x, y - 18), series, None))
             del labels[42, 612, 278, 642]
             self.assertTrue(verification.stale(frame, view, (x, y - 18), series, None))
-            screens.crop(frame, (x - 18, y - 36, x + 18, y))[:] = 20
+            ocr.crop(frame, (x - 18, y - 36, x + 18, y))[:] = 20
             board, _ = miner.scan(frame, HIGHER)
             self.assertEqual(board.revealed[tuple(view["cell"])], "empty")
 
@@ -54,12 +52,12 @@ class MinerTest(unittest.TestCase):
     def test_return_to_partly_dug_board(self):
         from unittest.mock import patch
 
-        from rogue_bot.adapters.vision.screens import treasure_miner
+        from rogue_bot.adapters.vision.minigames import treasure_miner
 
         board = Board({(x, 0): "empty" for x in range(7)})
         board.revealed.update({(0, 1): "empty", (1, 1): "empty"})
         with patch(
-            "rogue_bot.adapters.vision.screens.read",
+            "rogue_bot.adapters.vision.ocr.read",
             return_value="Tap tiles to dig up hidden treasures",
         ):
             with patch("rogue_bot.adapters.vision.miner.scan", return_value=(board, 9)):
@@ -145,7 +143,7 @@ class MinerTest(unittest.TestCase):
     def test_board_controls(self):
         from unittest.mock import patch
 
-        from rogue_bot.adapters.vision.screens import treasure_miner
+        from rogue_bot.adapters.vision.minigames import treasure_miner
         from rogue_bot.application.session import plan
 
         board = Board({(2, 0): "yellow"}, {(2, 0): frozenset({(-1, 0)})})
@@ -158,7 +156,7 @@ class MinerTest(unittest.TestCase):
         ]:
             with (
                 patch("rogue_bot.adapters.vision.miner.scan", return_value=(board, picks)),
-                patch("rogue_bot.adapters.vision.screens.read", return_value=button),
+                patch("rogue_bot.adapters.vision.ocr.read", return_value=button),
             ):
                 view = treasure_miner(None)
             actual, point = plan(view, Series(1, phase="playing"), set(), None)

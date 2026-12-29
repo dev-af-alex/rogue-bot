@@ -6,7 +6,8 @@ import time
 from rogue_bot.adapters.codex import Settings, inspect_game
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.vision.entry import entry_screen
-from rogue_bot.adapters.vision.screens import local, treasure_miner
+from rogue_bot.adapters.vision.minigames import treasure_miner
+from rogue_bot.adapters.vision.screens import local
 from rogue_bot.adapters.vision.verification import changed
 from rogue_bot.application.fishing import recognize_fishing
 

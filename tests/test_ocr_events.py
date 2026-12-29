@@ -8,9 +8,16 @@ import numpy as np
 
 from rogue_bot.adapters.device.capture import FrameBuffer, VideoFrame
 from rogue_bot.adapters.device.phone import Phone, visual_change
-from rogue_bot.adapters.vision import ocr
-from rogue_bot.adapters.vision import screens as vision
+from rogue_bot.adapters.vision import (
+    events,
+    minigames,
+    ocr,
+    screens,
+    shops,
+    skill_cards,
+)
 from rogue_bot.application.session import UNKNOWN_SECONDS, Run
+from rogue_bot.domain.layout import HIGHER, STANDARD
 
 
 class OCRTest(unittest.TestCase):
@@ -63,11 +70,11 @@ class OCRTest(unittest.TestCase):
             with (
                 self.subTest(prompt=prompt, header=header),
                 patch(
-                    "rogue_bot.adapters.vision.screens.read",
+                    "rogue_bot.adapters.vision.ocr.read",
                     side_effect=[prompt, header, "", ""],
                 ),
             ):
-                self.assertEqual(vision.local(self.frame)["screen"], screen)
+                self.assertEqual(screens.local(self.frame)["screen"], screen)
 
     def test_fairy_retries_empty_right_label_but_still_checks_both_effects(self):
         title = "generous fairy's new blessing"
@@ -87,8 +94,8 @@ class OCRTest(unittest.TestCase):
                     (164, 601, 292, 686): right,
                 }[box]
 
-            with patch.object(vision, "read", read):
-                view = vision.card_event(self.frame, title)
+            with patch.object(ocr, "read", read):
+                view = events.card_event(self.frame, title)
             self.assertEqual((view or {}).get("side"), expected)
 
     def test_exact_cache_and_fresh_prices(self):
@@ -116,8 +123,8 @@ class OCRTest(unittest.TestCase):
     def test_free_refresh_skips_only_the_redundant_price_crop(self):
         for label, price, allowed in [("FREE", None, True), ("", "12", True), ("", "", False)]:
             responses = [label] + ([] if price is None else [price]) + ["107"]
-            with patch.object(vision, "read", side_effect=responses) as read:
-                view = vision.shop(self.frame)
+            with patch.object(ocr, "read", side_effect=responses) as read:
+                view = shops.shop(self.frame)
             self.assertEqual(view["refresh"], allowed)
             self.assertEqual(view["balance_label"], "107")
             self.assertEqual(read.call_count, len(responses))
@@ -125,57 +132,59 @@ class OCRTest(unittest.TestCase):
     def test_stat_requires_exact_short_label(self):
         with (
             patch(
-                "rogue_bot.adapters.vision.screens.enabled",
+                "rogue_bot.adapters.vision.shops.enabled",
                 side_effect=[False, False, False, True],
             ),
             patch(
-                "rogue_bot.adapters.vision.screens.read",
+                "rogue_bot.adapters.vision.ocr.read",
                 side_effect=["| per J", "DEF", "FREE", "123"],
             ),
         ):
-            self.assertEqual(vision.shop(self.frame)["stat"], "DEF")
+            self.assertEqual(shops.shop(self.frame)["stat"], "DEF")
         with (
             patch(
-                "rogue_bot.adapters.vision.screens.enabled",
+                "rogue_bot.adapters.vision.shops.enabled",
                 side_effect=[False, False, False, True],
             ),
-            patch("rogue_bot.adapters.vision.screens.read", side_effect=["| per J", "DE?"]),
+            patch("rogue_bot.adapters.vision.ocr.read", side_effect=["| per J", "DE?"]),
         ):
-            self.assertIsNone(vision.shop(self.frame))
+            self.assertIsNone(shops.shop(self.frame))
 
     def test_trash_border_needs_confirmation_and_empty_other_slots(self):
         self.frame[303 * 4 : 329 * 4] = 200
         with (
-            patch("rogue_bot.adapters.vision.screens.skill_names", return_value=[None] * 3),
+            patch("rogue_bot.adapters.vision.skill_cards.skill_names", return_value=[None] * 3),
             patch(
-                "rogue_bot.adapters.vision.screens.read",
+                "rogue_bot.adapters.vision.ocr.read",
                 side_effect=["Trash |", "Trash", "Trash |", "Trask"],
             ),
         ):
-            self.assertEqual(vision.skill_offer(self.frame, "POWER UP!")["cards"], ["Trash"])
-            self.assertNotIn("cards", vision.skill_offer(self.frame, "POWER UP!"))
+            self.assertEqual(
+                skill_cards.skill_offer(self.frame, "POWER UP!")["cards"], ["Trash"]
+            )
+            self.assertNotIn("cards", skill_cards.skill_offer(self.frame, "POWER UP!"))
 
     def test_herb_rechecks_missing_label_without_relaxing_outcomes(self):
         title = "the mysterious herb"
         outcome = "Replace a random skill with another skill of a higher rarity"
         labels = ["Make Tea", "", "Upgradea Random Skill", outcome, "Eat It"]
-        with patch("rogue_bot.adapters.vision.screens.read", side_effect=labels):
-            self.assertEqual(vision.card_event(None, title)["side"], "left")
-        with patch("rogue_bot.adapters.vision.screens.read", side_effect=labels[:-1] + ["Pay"]):
-            self.assertIsNone(vision.card_event(None, title))
+        with patch("rogue_bot.adapters.vision.ocr.read", side_effect=labels):
+            self.assertEqual(events.card_event(None, title)["side"], "left")
+        with patch("rogue_bot.adapters.vision.ocr.read", side_effect=labels[:-1] + ["Pay"]):
+            self.assertIsNone(events.card_event(None, title))
         with patch(
-            "rogue_bot.adapters.vision.screens.read",
+            "rogue_bot.adapters.vision.ocr.read",
             side_effect=labels[:3] + ["Lose HP", "Eat It"],
         ):
-            self.assertIsNone(vision.card_event(None, title))
+            self.assertIsNone(events.card_event(None, title))
 
     def test_color_probes_alone_never_select_a_skill(self):
         self.frame[213 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
         with (
-            patch("rogue_bot.adapters.vision.screens.read", return_value="BUY"),
-            patch("rogue_bot.adapters.vision.screens.skill_offer") as offer,
+            patch("rogue_bot.adapters.vision.ocr.read", return_value="BUY"),
+            patch("rogue_bot.adapters.vision.skill_cards.skill_offer") as offer,
         ):
-            self.assertIsNone(vision.quick_dialog(self.frame, None))
+            self.assertIsNone(screens.quick_dialog(self.frame, None))
             offer.assert_not_called()
 
 
@@ -211,12 +220,12 @@ class EventLoopTest(unittest.TestCase):
     def test_balance_watch_restarts_on_digit_changes_in_both_layouts(self):
         from tests.support import Clock
 
-        for layout in (vision.STANDARD, vision.HIGHER):
+        for layout in (STANDARD, HIGHER):
             clock = Clock()
-            settled = vision.shop_watch(layout, clock)
+            settled = shops.shop_watch(layout, clock)
             self.assertFalse(settled(self.image))
             clock.advance(0.12)
-            vision.crop(self.image, layout.token_box)[:10, :10] = 255
+            ocr.crop(self.image, layout.token_box)[:10, :10] = 255
             self.assertFalse(settled(self.image))
             clock.advance(0.06)
             self.assertFalse(settled(self.image))
@@ -225,13 +234,13 @@ class EventLoopTest(unittest.TestCase):
         self.phone.tap.assert_not_called()
 
     def test_combat_probe_wakes_on_controls_without_ocr(self):
-        badge = vision.crop(self.image, (15, 646, 68, 672))
+        badge = ocr.crop(self.image, (15, 646, 68, 672))
         badge[:] = (70, 45, 55)
         badge[:20] = (155, 210, 230)
         self.phone.mode = "grpc"
         self.run.step()
         probe = self.run.watch
-        with patch.object(vision, "read") as read:
+        with patch.object(ocr, "read") as read:
             self.assertFalse(probe(self.image))
             for box, color in [
                 ((45, 226, 46, 227), (150, 40, 50)),
@@ -239,9 +248,9 @@ class EventLoopTest(unittest.TestCase):
                 ((42, 648, 66, 667), (255, 255, 255)),
             ]:
                 changed = self.image.copy()
-                vision.crop(changed, box)[:] = color
+                ocr.crop(changed, box)[:] = color
                 self.assertTrue(probe(changed))
-            with patch.object(vision, "claim_visible", return_value=True):
+            with patch.object(minigames, "claim_visible", return_value=True):
                 self.assertTrue(probe(self.image))
             read.assert_not_called()
         self.phone.tap.assert_not_called()
@@ -259,7 +268,7 @@ class EventLoopTest(unittest.TestCase):
         p.tap = Mock()
         self.run.phone = p
         self.run.clock = clock
-        badge = vision.crop(self.image, (15, 646, 68, 672))
+        badge = ocr.crop(self.image, (15, 646, 68, 672))
         badge[:] = (70, 45, 55)
         badge[:20] = (155, 210, 230)
 
@@ -276,7 +285,7 @@ class EventLoopTest(unittest.TestCase):
         p.source.frames.wait_update.side_effect = sample
         with (
             patch("rogue_bot.adapters.device.phone.time.monotonic", clock),
-            patch.object(vision, "read", return_value="x4") as read,
+            patch.object(ocr, "read", return_value="x4") as read,
         ):
             self.run.play()
         self.assertAlmostEqual(clock(), 0.6)
@@ -316,13 +325,13 @@ class EventLoopTest(unittest.TestCase):
 
     def test_miner_waits_for_reward_animation_and_rechecks_cell(self):
         self.run.clock = Mock(return_value=100)
-        self.run.last_action = 99
+        self.run.budget.last_action = 99
         self.run.previous = ("dismiss", None, {"screen": "dismiss"})
         view = {"screen": "miner", "picks": 6, "cell": [6, 3]}
         with (
             patch("rogue_bot.application.recognition.local", return_value=view),
             patch(
-                "rogue_bot.adapters.vision.verification.treasure_miner", return_value=view
+                "rogue_bot.adapters.vision.minigames.treasure_miner", return_value=view
             ) as verify,
         ):
             self.run.step()
@@ -336,7 +345,7 @@ class EventLoopTest(unittest.TestCase):
         from rogue_bot.domain.miner import Board
 
         self.run.clock = Mock(return_value=101.2)
-        self.run.last_action = 100
+        self.run.budget.last_action = 100
         self.run.previous = (
             "dig",
             None,
@@ -347,7 +356,7 @@ class EventLoopTest(unittest.TestCase):
         with (
             patch("rogue_bot.application.recognition.local", return_value=view),
             patch("rogue_bot.adapters.vision.miner.scan", return_value=(board, 1)),
-            patch("rogue_bot.adapters.vision.verification.treasure_miner", return_value=view),
+            patch("rogue_bot.adapters.vision.minigames.treasure_miner", return_value=view),
         ):
             self.run.step()
             self.phone.tap.assert_not_called()

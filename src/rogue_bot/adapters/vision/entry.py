@@ -6,7 +6,8 @@ from itertools import groupby
 
 import numpy as np
 
-from rogue_bot.adapters.vision.screens import crop, home_chapter, loading_visible, read
+from rogue_bot.adapters.vision.ocr import crop, read
+from rogue_bot.adapters.vision.screens import home_chapter, loading_visible
 from rogue_bot.domain.home import CampaignPanel, HomeScreen, ResourceBar
 from rogue_bot.domain.layout import STANDARD, layout_of
 

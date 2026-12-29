@@ -1,0 +1,44 @@
+# Task map
+
+[Agent guide](../AGENTS.md) · [Development checks](development.md) · [Architecture (RU)](architecture.md)
+
+Use the row for the area you are changing. For detectors, see the [order and module links (RU)](components.md#распознавание). Adjacent filenames in a row share the preceding directory.
+
+## Game and recognition
+
+| Task | Start in [src/rogue_bot](../src/rogue_bot) | Check in tests/ |
+|---|---|---|
+| Actions and strategy | `domain/decisions.py`, `domain/strategy.py`, `application/skills.py`, `application/planning.py`, `application/actions.py` | `test_bot.py`, `test_skill_cards.py`, `test_event_choices.py`, `test_observations.py`, `test_contracts.py` |
+| Adventure, Elite, transitions, resume | `domain/modes.py`, `domain/observations.py`, `domain/worlds.py`, `domain/series.py`, `application/session.py` | `test_modes.py`, `test_join.py`, `test_activity_launch.py` |
+| Home screen, navigation, overlays | `domain/home.py`, `domain/navigation.py`, `adapters/vision/entry.py` | `test_home.py`, `test_notices.py`, `test_modes.py`, `test_autonomy.py` |
+| Game layout, attempt and event state | `domain/layout.py`, `domain/series.py`, `domain/encounters.py`, `application/context.py`, `application/session.py` | `test_context.py`, `test_local.py`, `test_autonomy.py` |
+| Time limits and automatic play | `application/run_budget.py`, `application/session.py`, `adapters/vision/combat.py` | `test_run_budget.py`, `test_combat.py`, `test_autonomy.py` |
+| Player observations, task selection | `domain/player.py`, `application/context.py`, `application/scheduler.py` | `test_player.py`, `test_scheduler.py` |
+| Fishing Journey | `domain/fishing.py`, `adapters/vision/fishing.py`, `application/fishing.py`, `adapters/device/phone.py` | `test_fishing.py`, `test_fishing_exchange.py`, `test_fishing_rewards.py`, `test_activity_launch.py` |
+| Detector order, OCR and cancellation | `adapters/vision/screens.py`, `ocr.py`, `pixels.py`, `verification.py` | `test_local.py`, `test_ocr_events.py`, `test_contracts.py` |
+| Skills, events and shops | `adapters/vision/skill_cards.py`, `events.py`, `shops.py`, `domain/events.py`, `domain/encounters.py` | `test_skill_cards.py`, `test_event_choices.py`, `test_shop_paths.py` |
+| Minigames | `adapters/vision/minigames.py`, `adapters/vision/miner.py`, `domain/miner.py`, `application/miner.py` | `test_ocr_events.py`, `test_local.py`, `test_miner.py`, `test_lucky_treasure.py` |
+
+## Devices and recovery
+
+| Task | Start in [src/rogue_bot](../src/rogue_bot) | Check in tests/ |
+|---|---|---|
+| ADB, scrcpy, emulator gRPC, video | `adapters/device/`, `interfaces/live.py` | `test_phone.py`, `test_capture.py`, `test_emulator.py`, `test_emulator_launcher.py`, `test_live.py` |
+| Managed AVD, power, recovery | `adapters/device/managed.py`, `adapters/device/windows.py`, `application/autonomy.py`, `application/controller.py`, `interfaces/static/device.js`, [Linux launcher](../tools/emulator.sh), [Windows launcher](../StartEmulator.cmd) | `test_autonomy.py`, `test_windows_avd.py`, `test_emulator_launcher.py`, `test_http.py`, [browser smoke test](../tools/browser_smoke.py) |
+| Managed AVD game updates | `adapters/device/play_store.py`, `adapters/vision/entry.py`, `application/autonomy.py` | `test_game_update.py`, `test_autonomy.py`, [browser smoke test](../tools/browser_smoke.py) |
+
+## Tools and interfaces
+
+| Task | Start in [src/rogue_bot](../src/rogue_bot) | Check in tests/ |
+|---|---|---|
+| Codex fallback | `adapters/codex.py`, `application/recognition.py`, `interfaces/benchmark.py` | `test_codex_bridge.py` |
+| Logs, frames, analytics | `adapters/storage/`, `application/session_journal.py`, `application/replay.py`, `application/analytics.py`, `interfaces/report.py` | `test_recording.py`, `test_run_analytics.py`, `test_contracts.py` |
+| Dashboard, API, CLI | `interfaces/` (SSE in `interfaces/events.py` and `interfaces/static/events.js`, analytics worker in `interfaces/analytics.py`), `application/controller.py`, `application/manual.py`, [locales](../src/rogue_bot/locales) | `test_dashboard.py`, `test_manual.py`, `test_http.py`, `test_locales.py`, [browser smoke test](../tools/browser_smoke.py) |
+| Config, setup | `bootstrap/`, `bootstrap/messages.py`, [WINDOWS.md](../WINDOWS.md) | `test_portable.py`, `test_portability.py`, `test_contracts.py` |
+| Build, release | [pyproject.toml](../pyproject.toml), [packaging/](../packaging), [.github/workflows/](../.github/workflows) | [Release checks](development.md#release-checks) |
+
+## Launch profiles
+
+On Linux and Windows, the [Rogue Panel](../.run/Rogue%20Panel.run.xml) configuration runs `uv run --locked rogue-panel` in the IntelliJ IDEA terminal. Make sure `uv` is on the terminal's PATH. Choose the mode and start the bot from the dashboard.
+
+On Linux, [Rogue Panel Emulator](../.run/Rogue%20Panel%20Emulator.run.xml) runs `bash tools/emulator.sh`. On Windows, [Rogue Panel Emulator Windows](../.run/Rogue%20Panel%20Emulator%20Windows.run.xml) runs `StartEmulator.cmd` with `grpc-rgb`. Both serve the dashboard on port 8766 and start headless `RogueLegend37` on `emulator-5554` on demand. Use a fake AVD for power and recovery tests. Use `bash -n tools/emulator.sh` or `.\StartEmulator.cmd --self-test` for checks without device access. See [Android Emulator](emulator.md) for AVD setup.

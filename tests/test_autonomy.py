@@ -60,9 +60,9 @@ class RecoveryTest(unittest.TestCase):
         run = self.run_bot
         clock = Clock(10)
         run.clock = clock
-        run.deadline = 300
+        run.budget.deadline = 300
         run.series.phase = "playing"
-        run.last_action = 5
+        run.budget.last_action = 5
         dropped = RuntimeError(Message("stream_lost"))
 
         def lose_after_verification(*args, **kwargs):
@@ -75,7 +75,7 @@ class RecoveryTest(unittest.TestCase):
                 self.automation.recover(run, dropped)
         self.assertEqual(error.exception.args[0].key, "input_unknown")
         self.assertEqual(self.automation.attempts, 1)
-        self.assertEqual((run.deadline, run.last_action), (300, 5))
+        self.assertEqual((run.budget.deadline, run.budget.last_action), (300, 5))
         self.assertTrue(journal.input_pending(run.db))
         with self.assertRaises(RuntimeError):
             self.automation.recover(run, dropped)
@@ -112,11 +112,11 @@ class RecoveryTest(unittest.TestCase):
                 run.series.completed = 3
                 run.series.phase = "returning"
                 run.series.attempt.skills.add("Test")
-                run.deadline = 1e12
+                run.budget.deadline = 1e12
                 raise RuntimeError(Message("grpc_error", error="UNAVAILABLE"))
             self.assertEqual(run.series.completed, 3)
             self.assertEqual(run.series.attempt.skills, {"Test"})
-            self.assertEqual(run.deadline, 1e12)
+            self.assertEqual(run.budget.deadline, 1e12)
             run.series.phase = "done"
 
         self.device.ensure.side_effect = self.device.shutdown.side_effect = verify_lock

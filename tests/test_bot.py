@@ -5,7 +5,7 @@ import numpy as np
 from rogue_bot.adapters.vision.verification import changed, preview
 from rogue_bot.application.skills import canonical, policy
 from rogue_bot.domain.series import Series
-from tests.support import Clock, decide, make_session, target
+from tests.support import decide, make_session, target
 
 choose = policy().choose
 score = policy().score
@@ -206,12 +206,10 @@ class SeriesTest(unittest.TestCase):
     def test_silver_shop_layout(self):
         from unittest.mock import patch
 
-        from rogue_bot.adapters.vision.screens import silver_shop_layout
+        from rogue_bot.adapters.vision.shops import silver_shop_layout
 
         frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
-        with patch(
-            "rogue_bot.adapters.vision.screens.read", side_effect=["Exit", "Reroll"] * 2
-        ):
+        with patch("rogue_bot.adapters.vision.ocr.read", side_effect=["Exit", "Reroll"] * 2):
             self.assertFalse(silver_shop_layout(frame))
             frame[4 * 280 : 4 * 287, 4 * 168 : 4 * 175] = [242, 203, 152]
             self.assertTrue(silver_shop_layout(frame))
@@ -230,7 +228,7 @@ class DiceBattleTest(unittest.TestCase):
     def test_recognize_points_and_claim(self):
         from unittest.mock import patch
 
-        from rogue_bot.adapters.vision.screens import dice_battle
+        from rogue_bot.adapters.vision.minigames import dice_battle
 
         for text, button, expected in [
             ("Me 15/21", "STAND", {"screen": "dice", "points": 15}),
@@ -238,13 +236,13 @@ class DiceBattleTest(unittest.TestCase):
             ("", "CLAIM", {"screen": "claim"}),
             ("", "STAND", None),
         ]:
-            with patch("rogue_bot.adapters.vision.screens.read", side_effect=[button, text]):
+            with patch("rogue_bot.adapters.vision.ocr.read", side_effect=[button, text]):
                 self.assertEqual(dice_battle(None), expected)
 
 
 class AnimationTest(unittest.TestCase):
     def test_wave_banner_and_map(self):
-        from rogue_bot.adapters.vision.screens import waiting_banner
+        from rogue_bot.adapters.vision.combat import waiting_banner
 
         for text in ("Round 4/30 Wave 2/3", "Boss in 4 rolls", "Boss in rolls"):
             self.assertTrue(waiting_banner(text))
@@ -333,7 +331,7 @@ class DiceTransitionTest(unittest.TestCase):
         run = make_session(self)
         run.phone = Mock()
         with patch(
-            "rogue_bot.adapters.vision.verification.dice_battle",
+            "rogue_bot.adapters.vision.minigames.dice_battle",
             return_value={"screen": "dice", "points": 17},
         ):
             self.assertTrue(run.stale({"screen": "dice", "points": 7}, (224, 655)))
@@ -361,7 +359,7 @@ class DiceTransitionTest(unittest.TestCase):
 
 class LocalFastPathTest(unittest.TestCase):
     def test_idle_roll_has_priority_over_speed_control(self):
-        from rogue_bot.adapters.vision.screens import automatic_play
+        from rogue_bot.adapters.vision.combat import automatic_play
 
         frame = np.zeros((2772, 1272, 3), np.uint8)
         frame[646 * 4 : 672 * 4, 15 * 4 : 68 * 4] = (77, 42, 63)
@@ -373,240 +371,15 @@ class LocalFastPathTest(unittest.TestCase):
     def test_continue_may_move_to_center_after_x2_expires(self):
         from unittest.mock import patch
 
-        from rogue_bot.adapters.vision.screens import continue_point
+        from rogue_bot.adapters.vision.combat import continue_point
 
         for labels, point in [
             (["Continue"], (92, 616)),
             (["Con", "Continue"], (159, 602)),
             (["Ad", "X2"], None),
         ]:
-            with patch("rogue_bot.adapters.vision.screens.read", side_effect=labels):
+            with patch("rogue_bot.adapters.vision.ocr.read", side_effect=labels):
                 self.assertEqual(continue_point(None), point)
-
-
-class PathDecisionTest(unittest.TestCase):
-    def test_budget_and_icon_side(self):
-        for shop, camp in [("left", "right"), ("right", "left")]:
-            for tokens, expected in [(2, camp), (189, camp), (190, shop), (700, shop)]:
-                self.assertEqual(
-                    decide({"screen": "path", "shop_side": shop, "tokens": tokens}, set()),
-                    expected,
-                )
-
-    def test_unreadable_balance_is_not_treated_as_zero(self):
-        from unittest.mock import patch
-
-        from rogue_bot.adapters.vision.screens import shop_path
-
-        with (
-            patch("rogue_bot.adapters.vision.screens.path_icon", side_effect=["shop", "camp"]),
-            patch(
-                "rogue_bot.adapters.vision.screens.read",
-                side_effect=["Path A", "Path B", "?", "?"] * 2,
-            ),
-        ):
-            self.assertIsNone(shop_path(np.zeros((2772, 1272, 3), np.uint8)))
-
-    def test_path_retries_unclear_labels_on_resampled_image(self):
-        from unittest.mock import patch
-
-        from rogue_bot.adapters.vision.screens import shop_path
-
-        with (
-            patch("rogue_bot.adapters.vision.screens.path_icon", side_effect=["shop", "camp"]),
-            patch(
-                "rogue_bot.adapters.vision.screens.read",
-                side_effect=["Path ?", "Path A", "Path B", "95"],
-            ),
-        ):
-            frame = np.zeros((2772, 1272, 3), np.uint8)
-            self.assertEqual(decide(shop_path(frame), set()), "right")
-
-
-class RunBudgetTest(unittest.TestCase):
-    def make_run(self):
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-
-        run = make_session(self)
-        run.series = Series(1, phase="playing", mode="elite")
-        run.folder = Path(self.enterContext(TemporaryDirectory()))
-        return run
-
-    def test_long_elite_chapter_can_finish_past_400_frames(self):
-        from unittest.mock import patch
-
-        run = self.make_run()
-        frames = iter(range(1, 406))
-
-        def step():
-            frame = next(frames)
-            if frame == 405:
-                run.apply({"screen": "home"}, "done")
-            elif frame == 404:
-                run.apply({"screen": "victory"}, "victory")
-            elif frame % 50 == 0:
-                run.apply({"screen": "camp"}, "camp")
-
-        run.step = step
-        with patch("rogue_bot.application.session.time.sleep"):
-            run.play()
-        self.assertEqual(run.series.completed, 1)
-        self.assertEqual(run.series.phase, "done")
-
-    def test_stalled_screen_has_a_separate_limit(self):
-        from unittest.mock import Mock, patch
-
-        from rogue_bot.application.session import MAX_IDLE_SECONDS
-
-        run = self.make_run()
-        run.clock = Clock()
-        times = iter([MAX_IDLE_SECONDS - 0.1, MAX_IDLE_SECONDS])
-
-        def advance():
-            run.clock.now = next(times)
-
-        run.step = Mock(side_effect=advance)
-        with (
-            patch("rogue_bot.application.session.time.sleep"),
-            self.assertRaisesRegex(RuntimeError, "No actions"),
-        ):
-            run.play()
-        self.assertEqual(run.step.call_count, 2)
-
-    def test_round_spike_does_not_keep_stalled_combat_alive_across_pause(self):
-        from unittest.mock import patch
-
-        clock = Clock()
-        run = make_session(self, clock=clock)
-        run.series.phase = "playing"
-        pause = run.folder / "pause"
-
-        def resume():
-            clock.advance(30)
-            pause.unlink()
-
-        run.pause_wait = resume
-        observations = iter([(0, 1), (20, 9), (40, 2), (60, 3)])
-
-        def step():
-            now, number = next(observations)
-            clock.now = now
-            with patch(
-                "rogue_bot.application.session.combat_position", return_value=(number, None)
-            ):
-                run.observe_combat(None)
-            if number == 3:
-                pause.touch()
-                clock.now = 180
-
-        run.step = step
-        with self.assertRaisesRegex(RuntimeError, "No actions"):
-            run.play()
-        self.assertEqual(run.last_action, 30)
-        self.assertEqual(run.last_progress, 90)
-        self.assertEqual(clock(), 210)
-        run.phone.tap.assert_not_called()
-
-    def test_round_jump_needs_two_fresh_samples(self):
-        from unittest.mock import patch
-
-        run = self.make_run()
-        run.clock = Clock()
-        for number, expected, progress in [
-            (1, 1, 0),
-            (9, 1, 0),
-            (2, 2, 12),
-            (7, 2, 12),
-            (8, 2, 12),
-            (8, 8, 24),
-            (7, 8, 24),
-            (9, 9, 32),
-        ]:
-            run.clock.advance(4)
-            with patch(
-                "rogue_bot.application.session.combat_position", return_value=(number, None)
-            ):
-                run.observe_combat(None)
-            self.assertEqual(run.combat_position, (expected, None))
-            self.assertEqual(run.last_progress, progress)
-        run.phone.tap.assert_not_called()
-
-    def play_auto_combat(self, run, banners):
-        from unittest.mock import Mock, patch
-
-        run.record = Mock()
-        run.clock = Mock(return_value=0)
-        observations = iter(zip((108, 116, 120, 121), banners, strict=True))
-
-        def step():
-            now, banner = next(observations)
-            run.clock.return_value = now
-            with patch("rogue_bot.adapters.vision.screens.read", return_value=banner):
-                run.process_observation(None, {"screen": "wait"})
-            if now == 121:
-                (run.folder / "stop").touch()
-
-        run.step = step
-        with patch("rogue_bot.adapters.vision.screens.automatic_play", return_value=True):
-            run.play()
-
-    def test_auto_combat_progress_extends_idle_time_without_an_input(self):
-        run = self.make_run()
-        run.series.mode = "adventure"
-        self.play_auto_combat(run, ["Round 7/30 Wave 2/3"] + ["Round 8/30 Wave 3/3"] * 3)
-        self.assertEqual(run.record.call_count, 4)
-        self.assertEqual(run.last_action, 0)
-        self.assertEqual(run.last_progress, 116)
-        run.phone.tap.assert_not_called()
-
-    def test_round_progress_without_wave_extends_idle_time(self):
-        run = self.make_run()
-        run.series.mode = "adventure"
-        self.play_auto_combat(run, ["Round 2/30"] + ["Round 3/30"] * 3)
-        self.assertEqual(run.last_progress, 116)
-        run.phone.tap.assert_not_called()
-
-    def test_missing_wave_cannot_create_progress_in_same_round(self):
-        for banner in ("Round 3/30 Wave 1/3", "Round 4/30 Wave 7/3", "Round 4/30 | f"):
-            with self.subTest(banner=banner):
-                run = self.make_run()
-                with self.assertRaisesRegex(RuntimeError, "No actions"):
-                    self.play_auto_combat(run, ["Round 3/30"] + [banner] * 3)
-                run.phone.tap.assert_not_called()
-
-    def test_wave_progress_counts_after_round_only_baseline(self):
-        run = self.make_run()
-        self.play_auto_combat(
-            run,
-            ["Round 3/30", "Round 3/30 Wave 1/3", "Round 3/30 Wave 2/3", "Round 3/30"],
-        )
-        self.assertEqual(run.last_progress, 120)
-        run.phone.tap.assert_not_called()
-
-    def test_stalled_combat_ignores_flicker_and_invalid_counters(self):
-        current = "Round 8/30 Wave 3/3"
-        for banner in (
-            current,
-            "Round 7/30 Wave 2/3",
-            "Round 38/30 Wave 3/3",
-            "Boss in 4 rolls",
-        ):
-            with self.subTest(banner=banner):
-                run = self.make_run()
-                with self.assertRaisesRegex(RuntimeError, "No actions"):
-                    self.play_auto_combat(run, [current, banner, current, current])
-                self.assertEqual(run.record.call_count, 3)
-                run.phone.tap.assert_not_called()
-
-    def test_combat_progress_requires_automatic_play(self):
-        from unittest.mock import patch
-
-        run = self.make_run()
-        with patch("rogue_bot.adapters.vision.screens.automatic_play", return_value=False):
-            run.observe_combat(None)
-        self.assertIsNone(run.combat_position)
-        run.phone.tap.assert_not_called()
 
 
 class LocalAnimationTest(unittest.TestCase):
@@ -620,189 +393,26 @@ class LocalAnimationTest(unittest.TestCase):
         def banner(frame, rect, *args, **kwargs):
             return "Survive 30 Rolls" if rect == (76, 145, 242, 174) else ""
 
-        with patch("rogue_bot.adapters.vision.screens.read", side_effect=banner):
+        with patch("rogue_bot.adapters.vision.ocr.read", side_effect=banner):
             self.assertEqual(local(frame), {"screen": "wait", "reason": "intro"})
 
     def test_lucky_treasure_waits_only_on_empty_red_panel(self):
         from unittest.mock import patch
 
-        from rogue_bot.adapters.vision.screens import lucky_treasure
+        from rogue_bot.adapters.vision.minigames import lucky_treasure
 
         frame = np.zeros((2772, 1272, 3), np.uint8)
         button = frame[580 * 4 : 619 * 4, 91 * 4 : 228 * 4]
         button[:] = (70, 218, 180)
         with patch(
-            "rogue_bot.adapters.vision.screens.read", side_effect=["LUCKY TREASURE", "SPIN!"]
+            "rogue_bot.adapters.vision.ocr.read", side_effect=["LUCKY TREASURE", "SPIN!"]
         ):
             self.assertEqual(lucky_treasure(frame), {"screen": "spin"})
-        with patch(
-            "rogue_bot.adapters.vision.screens.read", side_effect=["LUCKY TREASURE", "?"]
-        ):
+        with patch("rogue_bot.adapters.vision.ocr.read", side_effect=["LUCKY TREASURE", "?"]):
             self.assertIsNone(lucky_treasure(frame))
         button[:] = (33, 25, 148)
         with patch(
-            "rogue_bot.adapters.vision.screens.read", side_effect=["LUCKY TREASURE", "SHOP"]
+            "rogue_bot.adapters.vision.ocr.read", side_effect=["LUCKY TREASURE", "SHOP"]
         ):
             self.assertEqual(lucky_treasure(frame)["screen"], "wait")
             self.assertIsNone(lucky_treasure(frame))
-
-
-class ReviveTest(unittest.TestCase):
-    def setUp(self):
-        self.frame = np.zeros((2772, 1272, 3), np.uint8)
-        self.frame[220 * 4 : 250 * 4, 30 * 4 : 285 * 4] = (119, 58, 74)
-        self.frame[388 * 4 : 434 * 4, 106 * 4 : 210 * 4] = (59, 223, 192)
-
-    def test_free_revive_precedes_dark_loading_check(self):
-        from unittest.mock import patch
-
-        from rogue_bot.adapters.vision.screens import local
-        from rogue_bot.application.session import plan
-
-        for mode, left in [("elite", 2), ("adventure", 1)]:
-            with patch(
-                "rogue_bot.adapters.vision.screens.read",
-                side_effect=[
-                    "Revive Now!",
-                    f"Free Revives left today: {left}/2",
-                    "Revive",
-                ],
-            ):
-                view = local(self.frame)
-            self.assertEqual(view, {"screen": "revive", "free_left": left})
-            series = Series(1, phase="playing", mode=mode)
-            self.assertEqual(plan(view, series, set(), self.frame), ("revive", (159, 413)))
-            series.apply("revive")
-            self.assertEqual((series.completed, series.phase), (0, "playing"))
-            self.assertEqual(plan(view, Series(1), set(), self.frame), (None, None))
-
-    def test_video_free_requires_title_icon_color_and_label_on_both_frames(self):
-        from unittest.mock import Mock, patch
-
-        from rogue_bot.adapters.vision.screens import local
-        from rogue_bot.application.session import plan
-
-        self.frame[390 * 4 : 430 * 4, 165 * 4 : 269 * 4] = (0, 184, 242)
-        self.frame[399 * 4 : 421 * 4, 179 * 4 : 201 * 4] = (222, 68, 155)
-        run = make_session(self)
-        run.phone = Mock()
-        run.phone.frame.return_value = self.frame
-        with patch(
-            "rogue_bot.adapters.vision.screens.read", side_effect=["Revive Now!", "Free"]
-        ):
-            view = local(self.frame)
-        self.assertEqual(view, {"screen": "revive", "video_free": True})
-        for mode in ("adventure", "elite"):
-            series = Series(1, phase="playing", mode=mode)
-            self.assertEqual(
-                plan(view, series, set(), self.frame), ("revive_video", (226, 413))
-            )
-        self.assertEqual(plan(view, Series(1), set(), self.frame), (None, None))
-        for title, label, stale in [
-            ("Revive Now!", "Free", False),
-            ("Revive Now!", "300", True),
-            ("Revive Now!", "Free 300", True),
-            ("Revive Now!", "", True),
-            ("Other", "Free", True),
-        ]:
-            with patch(
-                "rogue_bot.adapters.vision.screens.read", side_effect=[title, label, ""]
-            ):
-                self.assertEqual(run.stale(view, (226, 413)), stale)
-        for start, end in [(179, 201), (201, 263)]:
-            changed_frame = self.frame.copy()
-            changed_frame[:, start * 4 : end * 4] = 0
-            run.phone.frame.return_value = changed_frame
-            with patch(
-                "rogue_bot.adapters.vision.screens.read", side_effect=["Revive Now!", "Free"]
-            ):
-                self.assertTrue(run.stale(view, (226, 413)))
-
-    def test_paid_expired_or_unclear_offers_are_ignored(self):
-        from unittest.mock import patch
-
-        from rogue_bot.adapters.vision.screens import local
-
-        for balance, button in [
-            ("Free Revives left today: 0/2", "Revive"),
-            ("Free Revives left today: 3/2", "Revive"),
-            ("Free Revives left today: ?/2", "Revive"),
-            ("Revive for 100", "Revive"),
-            ("", "Revive"),
-            ("Free Revives left today: 1/2", "Revive 50"),
-            ("Free Revives left today: 1/2", "Watch ad"),
-        ]:
-            with (
-                self.subTest(balance=balance, button=button),
-                patch(
-                    "rogue_bot.adapters.vision.screens.read",
-                    side_effect=["Revive Now!", balance, button],
-                ),
-            ):
-                self.assertEqual(local(self.frame)["screen"], "wait")
-        for value in (0, -1, None, True, "1"):
-            self.assertIsNone(decide({"screen": "revive", "free_left": value}, set()))
-
-    def test_disabled_button_cannot_revive(self):
-        from unittest.mock import patch
-
-        from rogue_bot.adapters.vision.screens import local
-
-        self.frame[388 * 4 : 434 * 4, 106 * 4 : 210 * 4] = (90, 90, 90)
-        with patch("rogue_bot.adapters.vision.screens.read", side_effect=["Revive Now!"]):
-            self.assertEqual(local(self.frame)["screen"], "wait")
-
-    def test_free_offer_must_still_be_present_before_tap(self):
-        from unittest.mock import Mock, patch
-
-        run = make_session(self)
-        run.phone = Mock()
-        view = {"screen": "revive", "free_left": 2}
-        with patch(
-            "rogue_bot.adapters.vision.verification.revive_offer",
-            side_effect=[view, {"screen": "wait"}, None, dict(view, free_left=1)],
-        ):
-            self.assertFalse(run.stale(view, (159, 413)))
-            for _ in range(3):
-                self.assertTrue(run.stale(view, (159, 413)))
-
-    def test_no_second_tap_on_same_offer(self):
-        from unittest.mock import Mock, patch
-
-        run = make_session(self)
-
-        run.phone = Mock()
-        run.series = Series(1, phase="playing")
-        run.record = Mock()
-        view = {"screen": "revive", "free_left": 2}
-        run.previous = ("revive", None, view)
-        run.recognize = Mock(return_value=view)
-        with (
-            patch("rogue_bot.application.session.preview"),
-            patch("cv2.imwrite", return_value=True),
-        ):
-            run.step()
-        run.phone.tap.assert_not_called()
-        self.assertEqual(run.record.call_args.args[0]["screen"], "wait")
-
-
-class BattleResultTest(unittest.TestCase):
-    def test_defeat_and_victory_require_their_own_labels(self):
-        from unittest.mock import patch
-
-        from rogue_bot.adapters.vision.screens import battle_result
-
-        for labels, expected in [
-            (["9 Rolls", "~ DEFEAT _.", "You Survived"], {"screen": "defeat"}),
-            (["9 Rolls", "DEFEAT", ""], None),
-            (["9 Rolls", "VICTORY!"], None),
-            (["30 Rolls", "VICTORY!"], {"screen": "victory"}),
-            (["9 Rolls", "Revive Now!"], None),
-        ]:
-            with (
-                patch("rogue_bot.adapters.vision.screens.read", side_effect=labels),
-                patch(
-                    "rogue_bot.adapters.vision.screens.continue_point", return_value=(159, 602)
-                ),
-            ):
-                self.assertEqual(battle_result(None), expected)

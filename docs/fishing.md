@@ -1,0 +1,31 @@
+# Fishing Journey
+
+[Rogue Bot](../README.md) · [Setup and controls](running.md) · [Recordings](recordings.md)
+
+## Start a cast
+
+Open Fishing Journey or its lake screen and set the multiplier to ×1. The bot can also open the event from Adventure when it recognizes the two-line label on the right. Choose **Fishing Journey** in the panel or start fishing from the CLI. Fishing uses all available bait, including replacements from the shop. Omit `--runs`.
+
+```bash
+uv run --locked rogue-bot --mode fishing --capture scrcpy --release-rare
+```
+
+This mode requires streaming capture (scrcpy or gRPC) and Android input motionevent support, uses local recognition only and starts from a fresh cast. It verifies both the multiplier and the one-bait button. The bot closes recognized paid retry offers, claims the catch and handles separate milestone rewards without counting another catch. The log shows the current lake and weight goal when recognized. From 60 kg onward the bot tries the forward arrow once per lake, checking again after a milestone or re-entry. If the next lake is locked, fishing continues at the current one. It stops at a confirmed zero bait balance after checking event rewards. The 20-minute safety timer resets after each catch or escape. Pausing during a fight can let the fish escape.
+
+## Release Rare and refill bait
+
+**Release Rare** is checked by default in the panel. In the CLI, add `--release-rare` to enable it. At startup the bot reads the Exchange Shop counter and reserves one exchange for each broken tackle already in stock. For example, with 15/20 exchanges used and two broken tackles, it can let three more Rare fish escape. Each confirmed escape uses one of those chances. The bot declines gem retries and reels in Epic, Legendary and unclassified fish. Once all remaining exchanges are reserved, it reels in Rare fish too.
+
+When the bait runs out, the bot exchanges all eligible broken tackle for Fishing Bait using **Max**. It checks the selected quantity against stock and the remaining event limit, verifies the one-for-one price and checks both balances after purchase. It then uses all replacement bait and repeats until there is no bait left and no further exchange is possible. Disable the option to catch all rarities and skip the shop.
+
+## Event rewards
+
+After exhausting the available bait and any enabled exchanges, the bot opens **Tasks**. It checks only the first row, where ready rewards appear. It requires a full progress bar, the bait reward and an explicit Claim or Collect button. It never uses GO or scrolls. After each reward it checks the first row again. The empty list of available rewards was tested on a phone. The claim button and payout flow still need live verification.
+
+The bot then opens **Pass** and taps **Claim All** once, even when the button is grey. In **Packs** it only uses the top **Ad Fishing Pack** with the video icon and an unused daily allowance. It skips paid packs. This flow assumes an active ad skip pass. The bot does not navigate external ads. After checking both menus, it returns to fishing if any bait is available. The next check happens when the new supply and eligible exchanges run out.
+
+## Timing and tension
+
+The bot tracks the brightest green stripe on two fresh frames and times the tap for **Perfect**. Timing depends on device latency. The action log shows recognized grades and the estimated distance, icon color, tension, lower stop and hold duration. The bot monitors the gauge throughout each hold. It releases before the predicted peak reaches 92%, allowing for video age, touch latency and an immediate turn to red. It starts the next pull above the lower stop to account for the delay before touch-down. Stale video, lost tracking, pause or stop also end the hold.
+
+The stop suggests rarity at ×1. The observed stops are near 18%, 34% and 50%. The 50% stop is treated as Legendary pending confirmation from a catch. The bot measures tension growth separately for each color during the current catch and uses the same release rate for all rarities. The game automatically moved to Tropical Coast at 60 kg. Fishing with Great Rod was verified there.

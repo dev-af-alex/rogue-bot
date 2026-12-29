@@ -53,7 +53,7 @@ On an unchanged screen, the bot calls Codex at most twice before the next action
 
 ## Development
 
-For Android Emulator development, follow the [Windows setup and gRPC checks (in Russian)](docs/architecture.md#windows).
+For Android Emulator development, follow the [Windows setup and gRPC checks (in Russian)](docs/windows-avd.md).
 
 To run from source, install uv, 64-bit Python 3.14, ADB and Tesseract with English language data. Run `Start.cmd`. Codex fallback also requires Codex CLI on `PATH` and ChatGPT sign-in.
 

@@ -57,7 +57,7 @@ class JoinTest(unittest.TestCase):
             with (
                 patch("rogue_bot.application.recognition.local", return_value=view),
                 patch(
-                    "rogue_bot.adapters.vision.screens.skill_dialog", return_value=view
+                    "rogue_bot.adapters.vision.skill_cards.skill_dialog", return_value=view
                 ) as verify,
             ):
                 run.step()

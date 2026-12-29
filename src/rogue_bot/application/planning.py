@@ -1,6 +1,6 @@
 """Shared action selection for live campaigns, replay and benchmarks."""
 
-from rogue_bot.adapters.vision.screens import continue_point
+from rogue_bot.adapters.vision.combat import continue_point
 from rogue_bot.application.skills import policy
 from rogue_bot.domain import decisions
 from rogue_bot.domain.layout import layout_of

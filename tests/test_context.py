@@ -52,7 +52,7 @@ class ContextTest(unittest.TestCase):
             game.observe(offer)
             with (
                 patch(
-                    "rogue_bot.adapters.vision.screens.skill_dialog", return_value=offer
+                    "rogue_bot.adapters.vision.skill_cards.skill_dialog", return_value=offer
                 ) as detect,
                 patch("rogue_bot.adapters.vision.verification.preview"),
                 patch(
@@ -73,7 +73,7 @@ class ContextTest(unittest.TestCase):
 
         offer = {"screen": "skills", "skills": ["A", "B", "C"], "reroll": False}
         with (
-            patch("rogue_bot.adapters.vision.screens.skill_dialog", return_value=offer),
+            patch("rogue_bot.adapters.vision.skill_cards.skill_dialog", return_value=offer),
             patch("rogue_bot.adapters.vision.verification.preview"),
             patch("rogue_bot.adapters.vision.verification.button_changed", return_value=True),
         ):
