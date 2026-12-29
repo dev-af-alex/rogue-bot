@@ -7,12 +7,19 @@ uv sync --locked
 uv run --locked python -m unittest discover -s tests
 uv run --locked ruff check
 uv run --locked ruff format --check
+uv run --locked --group browser ty check --error-on-warning
 uv run --locked rogue-panel --self-test
 ```
 
 Tests use synthetic frames and temporary SQLite databases. To run one module, replace `discover -s tests` with its name, e.g. `tests.test_capture`. Format with `uv run --locked ruff format`.
 
 Edit dependencies in [pyproject.toml](../pyproject.toml) and run `uv lock` to update `uv.lock`. Refresh the skill catalog from [Rogue HQ Run Skills](https://rogue.desoware.nl/guide/skills) and [Status Effects](https://rogue.desoware.nl/guide/status-effects) with `uv run --locked python tools/import_skills.py`. Review the diff and run the strategy tests before committing the catalog.
+
+## Static type checks
+
+Run `uv run --locked --group browser ty check --error-on-warning` from the repository root. CI checks the application, tests, packaging and tools on Linux and Windows. Warnings fail the check. The browser group supplies the Playwright Python API for `tools/browser_smoke.py`. Type checking requires no browser binary or device.
+
+When the emulator screenshot protocol changes, keep [the stub](../src/rogue_bot/adapters/device/screenshot_pb2.pyi) in sync with [the schema](../src/rogue_bot/adapters/device/screenshot.proto). Run `tests.test_emulator` to check serialization. The wheel check compares the packaged type stubs with their sources.
 
 ## Find the relevant checks
 

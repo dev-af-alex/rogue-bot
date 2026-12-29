@@ -40,6 +40,7 @@ Use the row for the area you are changing. For detectors, see the [order and mod
 | Dashboard, API, CLI | `interfaces/` (SSE in `interfaces/events.py` and `interfaces/static/events.js`, analytics worker in `interfaces/analytics.py`), `application/controller.py`, `application/manual.py`, [locales](../src/rogue_bot/locales) | `test_dashboard.py`, `test_manual.py`, `test_http.py`, `test_locales.py`, [browser smoke test](../tools/browser_smoke.py) |
 | Config, setup | `bootstrap/portable.py`, `wizard.py`, `messages.py`, `adapters/installer.py`, [WINDOWS.md](../WINDOWS.md) | `test_portable.py`, `test_portability.py`, `test_contracts.py` |
 | Skill imports | [import_skills.py](../tools/import_skills.py) | `test_import_skills.py` |
+| Static typing | [pyproject.toml](../pyproject.toml), [CI](../.github/workflows/checks.yml), `adapters/device/screenshot_pb2.pyi` alongside `screenshot.proto` | [Type checks](development.md#static-type-checks), `test_contracts.py`, `test_emulator.py` |
 | Build, release | `bootstrap/self_test.py`, [verify_wheel.py](../packaging/verify_wheel.py), [pyproject.toml](../pyproject.toml), [packaging/](../packaging), [.github/workflows/](../.github/workflows) | `test_distribution.py`, [Release checks](development.md#release-checks) |
 
 ## Launch profiles

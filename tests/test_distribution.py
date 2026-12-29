@@ -46,6 +46,16 @@ class AssetTest(unittest.TestCase):
                     archive.write(path, "rogue_bot/" + path.relative_to(self.root).as_posix())
         return wheel
 
+    def test_wheel_checks_protocol_stubs_against_the_source(self):
+        stub = self.root / "example.pyi"
+        stub.write_text("class Image: ...", encoding="utf-8")
+        check = runpy.run_path(str(PROJECT / "packaging/verify_wheel.py"))["verify_wheel"]
+        wheel = self.build_wheel()
+        check(wheel, self.root)
+        stub.write_text("class Other: ...", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "example.pyi"):
+            check(wheel, self.root)
+
     def test_wheel_rejects_duplicate_entries_even_with_correct_content(self):
         check = runpy.run_path(str(PROJECT / "packaging/verify_wheel.py"))["verify_wheel"]
         wheel = self.build_wheel()

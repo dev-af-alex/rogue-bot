@@ -26,7 +26,7 @@ rogue-replay = "rogue_bot.interfaces.replay:main"
 rogue-benchmark = "rogue_bot.interfaces.benchmark:main"
 
 [dependency-groups]
-dev = ["ruff==0.17.8", "httpx>=0.28"]
+dev = ["ruff==0.17.8", "httpx>=0.28", "ty==1.5.0"]
 browser = ["playwright>=1.55"]
 windows = ["pyinstaller==6.22.3; sys_platform == 'win32'"]
 

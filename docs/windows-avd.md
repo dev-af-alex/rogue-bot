@@ -154,6 +154,7 @@ uv run --locked python -m unittest tests.test_autonomy tests.test_windows_avd te
 uv run --locked python -m unittest discover -s tests
 uv run --locked ruff check
 uv run --locked ruff format --check
+uv run --locked --group browser ty check --error-on-warning
 uv run --locked --group browser playwright install chromium
 uv run --locked --group browser python tools/browser_smoke.py
 ```

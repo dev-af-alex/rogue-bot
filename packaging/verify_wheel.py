@@ -10,6 +10,7 @@ from rogue_bot.bootstrap.self_test import REQUIRED_RESOURCES, check_resources
 def verify_wheel(wheel, package):
     check_resources(package)
     required = set(REQUIRED_RESOURCES)
+    required.update(path.relative_to(package).as_posix() for path in package.rglob("*.pyi"))
     for folder in ("interfaces/static", "locales"):
         required.update(
             path.relative_to(package).as_posix()

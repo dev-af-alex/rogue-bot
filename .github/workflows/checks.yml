@@ -25,6 +25,8 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check
       - run: uv run --locked ruff format --check
+      - name: Check Python types
+        run: uv run --locked --group browser ty check --error-on-warning --output-format github
       - run: uv run --locked python -m unittest discover -s tests
       - run: uv run --locked rogue-panel --self-test
       - run: uv build --wheel
