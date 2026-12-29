@@ -1,7 +1,8 @@
 import json
 import sqlite3
+import time
 
-from rogue_bot.adapters.storage.journal import reader
+from rogue_bot.adapters.storage.journal import can_extend, journal_key, reader
 from rogue_bot.bootstrap.config import Options
 
 
@@ -48,21 +49,48 @@ def saved_options(folder):
         return None
 
 
-def recent(folder):
+def recent(folder, *, cache=None):
     with reader(folder) as db:
+        previous = None
+        if cache is not None:
+            identity = journal_key(folder, db)
+            if identity == cache.identity and can_extend(db, cache):
+                previous = cache.result
+        offset = previous["cursor"] if previous else 0
         launch = db.execute(
             "SELECT requested,mode FROM launches CROSS JOIN settings ORDER BY launches.rowid DESC LIMIT 1"
         ).fetchone()
-        starts, wins, finished = db.execute("""
+        starts, wins, finished = db.execute(
+            """
             SELECT count(*) FILTER (WHERE action IN ('home','join','cast')),
                    count(*) FILTER (WHERE action='victory'),
                    count(*) FILTER (WHERE action IN ('victory','defeat'))
-            FROM log
-        """).fetchone()
+            FROM log WHERE rowid > ?
+        """,
+            (offset,),
+        ).fetchone()
+        if previous:
+            totals = previous["stats"]
+            starts += totals["starts"]
+            wins += totals["wins"]
+            finished += totals["finished"]
         calls = db.execute("SELECT count(*) FROM calls").fetchone()[0]
         rows = db.execute(
-            "SELECT time(ts,'unixepoch','localtime'),view,action,frame FROM log ORDER BY rowid DESC LIMIT 200"
+            """
+            SELECT time(ts,'unixepoch','localtime'),view,action,frame,rowid,ts
+            FROM log WHERE rowid > ? ORDER BY rowid DESC LIMIT 200
+        """,
+            (offset,),
         ).fetchall()
+        history = [(ts, json.loads(view), action) for ts, view, action, *_ in rows]
+        if previous:
+            history.extend(previous["history"][: 200 - len(history)])
+        if cache is not None:
+            cache.identity = identity if launch else None
+            if rows:
+                cache.last_row, cache.last_time = rows[0][4:]
+            elif not previous:
+                cache.last_row = cache.last_time = 0
         return dict(
             stats=dict(
                 starts=starts,
@@ -74,6 +102,33 @@ def recent(folder):
             )
             if launch
             else None,
-            history=[(ts, json.loads(view), action) for ts, view, action, _ in rows],
-            frame=rows[0][3] if rows else None,
+            history=history,
+            frame=rows[0][3] if rows else previous["frame"] if previous else None,
+            **({"cursor": cache.last_row} if cache is not None else {}),
         )
+
+
+class HistoryCache:
+    """Share one journal read between viewers without holding a SQLite transaction."""
+
+    def __init__(self):
+        self.key = self.result = self.identity = None
+        self.last_row = self.last_time = 0
+        self.expires = 0
+
+    def read(self, folder, active, load):
+        def stamp(name):
+            try:
+                info = (folder / name).stat()
+            except FileNotFoundError:
+                return None
+            return info.st_mtime_ns, info.st_size
+
+        key = folder, active, stamp("run.db"), stamp("run.db-wal"), stamp("recording.json")
+        now = time.monotonic()
+        # Periodically recheck external writes even on coarse file timestamps.
+        if key != self.key or now >= self.expires:
+            self.result = load()
+            self.key = key
+            self.expires = now + 2
+        return self.result

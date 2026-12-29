@@ -46,6 +46,7 @@ function draw() {
 async function probe() {
   if (!latest?.managed || checking) return;
   checking = true;
+  const wasForeign = device?.state === 'foreign';
   const details = $('deviceDetails').open;
   try {
     const res = await fetch('/device?details=' + details, { cache: 'no-store' });
@@ -57,6 +58,7 @@ async function probe() {
     checking = false;
   }
   draw();
+  if (wasForeign && device.state !== 'foreign') document.dispatchEvent(new Event('controlchange'));
   if (details !== $('deviceDetails').open) probe();
 }
 
@@ -68,14 +70,20 @@ export function renderDevice(s) {
   if ($('notify').parentElement !== alerts) alerts.append($('notify'));
   latest = s;
   draw();
-  if (changed || performance.now() >= nextCheck) {
-    const frequent = $('deviceDetails').open || s.device_action || s.status === 'checking';
+  checkDevice(changed);
+}
+
+function checkDevice(force = false) {
+  if (!latest?.managed || $('game').hidden) return;
+  if (force || performance.now() >= nextCheck) {
+    const frequent = $('deviceDetails').open || latest.device_action || latest.status === 'checking';
     nextCheck = performance.now() + (frequent ? 2000 : 8000);
     probe();
   }
 }
 
 export function initDevice(command) {
+  setInterval(checkDevice, 2000);
   $('cancelOpen').onclick = () => command('/stop');
   $('deviceDetails').ontoggle = probe;
   const prompts = { stop: 'device.confirm_stop', restart: 'device.confirm_restart' };

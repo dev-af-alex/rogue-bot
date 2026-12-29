@@ -14,6 +14,14 @@ Tests use synthetic frames and temporary SQLite databases. To run one module, re
 
 Edit dependencies in [pyproject.toml](../pyproject.toml) and run `uv lock` to update `uv.lock`. Refresh the skill catalog separately with `uv run --locked python tools/import_skills.py`. Review the diff and run the strategy tests before committing the catalog.
 
+## Dashboard state events
+
+The browser opens one same-origin `GET /events` stream while the panel is visible. [StateFeed](../src/rogue_bot/interfaces/events.py) shares a snapshot across viewers for 250 ms. SQLite reads run outside the event loop and finish before waiting. The journal cache checks file changes and rereads at least every two seconds while subscribed. The append-only log is extended from its last row after checking journal identity and continuity.
+
+Each SSE message has a process-local version in `id` and a JSON payload. A connection always begins with a fresh snapshot, including the displayed actions and fishing grades in the last 200 observations. Subsequent messages omit unchanged history. An empty array clears the display. The optional `cursor` identifies the latest log row at snapshot time. Ignore previous IDs after reconnecting. The server sends a `ping` event after ten seconds of silence.
+
+[The client](../src/rogue_bot/interfaces/static/events.js) switches to sequential `GET /state` requests if EventSource is unavailable, the initial snapshot takes over five seconds or the stream goes silent for 25 seconds. Reconnects back off from two to 30 seconds. Commands use individual origin-checked POSTs and are never replayed. Device probes, analytics and video stay separate. Test with `tests.test_http` and the [browser smoke test](#browser-smoke-test).
+
 ## Android Emulator capture
 
 Follow the [emulator setup](../README.md#android-emulator) to check a local AVD without tapping. Run `tests.test_emulator` and `tests.test_live` with synthetic data. Changing transport invalidates pending decisions through `FrameBuffer.reset()`. The bot and the panel share the latest BGR image. Only the live viewer needs H.264 encoding.

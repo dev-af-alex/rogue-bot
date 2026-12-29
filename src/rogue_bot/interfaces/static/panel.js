@@ -7,6 +7,7 @@ import { renderManual } from './manual.js';
 import { loadAnalytics } from './analytics.js';
 import { stopVideo } from './video.js';
 import { initSetup } from './setup.js';
+import { watchState } from './events.js';
 
 let modes, active = false, busy = false;
 
@@ -23,24 +24,24 @@ function render(s) {
   showError('error', s.error);
   renderHistory(s, modes);
 }
-let pendingRefresh, refreshAgain = false, commandVersion = 0;
+let pendingRefresh, refreshAgain = false, stateVersion = 0;
 
 async function readState() {
-  const version = commandVersion;
+  const version = stateVersion;
   try {
     const res = await fetch('/state', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw Error();
     const data = await res.json();
-    if (!busy && version === commandVersion) render(data);
+    if (!busy && version === stateVersion) render(data);
   } catch {
-    if (busy || version !== commandVersion) return;
+    if (busy || version !== stateVersion) return;
     renderManual({});
     bind('status', 'page.disconnected');
     $('start').disabled = true;
   }
 }
 
-// Timer, controls and command completion share one reader and one pending update.
+// Fallback polling, controls and command completion share one HTTP reader.
 function refresh() {
   if (pendingRefresh) {
     refreshAgain = true;
@@ -61,7 +62,7 @@ function refresh() {
 async function command(url, payload) {
   if (busy) return;
   busy = true;
-  commandVersion++;
+  stateVersion++;
   $('start').disabled = true;
   let error;
   try {
@@ -79,7 +80,8 @@ async function command(url, payload) {
   }
   busy = false;
   if (error) {
-    $('start').disabled = active;
+    // The server may have received a command even if its response was lost.
+    await refresh();
     $('recovery').hidden = false;
     showError('error', error);
     return;
@@ -121,7 +123,16 @@ async function init() {
   initLaunch(catalog, config, command);
   initMonitor(command);
   initDevice(command);
-  initSetup(refresh);
+  initSetup(() => {
+    const stop = watchState((state) => {
+      stateVersion++;
+      if (!busy) render(state);
+    }, refresh);
+    return () => {
+      stateVersion++;
+      stop();
+    };
+  });
 }
 init().catch((error) => {
   console.error(error);

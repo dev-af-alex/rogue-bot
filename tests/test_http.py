@@ -61,10 +61,140 @@ class PanelTest(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual((await other.post("/stop")).status_code, 403)
 
+    async def test_events_reject_foreign_origin(self):
+        response = await self.client.get("/events", headers={"Origin": "http://example.org"})
+        self.assertEqual(response.status_code, 403)
+
+    async def test_state_stream_reconnect_and_history_window(self):
+        import asyncio
+        import json
+        from contextlib import aclosing, closing
+
+        from rogue_bot.adapters.storage import journal
+        from rogue_bot.interfaces.dashboard import recent
+
+        feed = self.app.state.feed
+        first = await self.enterAsyncContext(aclosing(feed.stream()))
+        second = await self.enterAsyncContext(aclosing(feed.stream()))
+
+        async def receive(stream):
+            event = await asyncio.wait_for(anext(stream), timeout=2)
+            header, data = event.strip().split("\n")
+            return int(header.removeprefix("id: ")), json.loads(data.removeprefix("data: "))
+
+        folder = self.controller.folder = self.controller.root / "one"
+        folder.mkdir(parents=True)
+        with closing(journal.open_journal(folder / "run.db")) as db:
+            journal.bind_series(db, "adventure", 82, 1)
+            journal.launch(db, 1, False)
+            with db:
+                db.execute("INSERT INTO log VALUES (0,'home.png','{}','home',0)")
+            with patch("rogue_bot.interfaces.dashboard.recent", wraps=recent) as load:
+                version, state = await receive(first)
+                self.assertEqual(await receive(second), (version, state))
+                self.assertEqual(load.call_count, 1)
+                self.assertEqual(state["cursor"], 1)
+                self.assertTrue(state["saved"]["local_only"])
+                self.assertEqual(state["history"][0][2], "home")
+                (folder / "pause").touch()
+                feed.next_sample = 0
+                newer, paused = await receive(first)
+                self.assertGreater(newer, version)
+                self.assertTrue(paused["paused"])
+                self.assertNotIn("history", paused)
+                self.assertEqual(load.call_count, 1)
+            journal.begin_input(db, "pending.png", "camp")
+            feed.next_sample = feed.cache.expires = 0
+            _, pending = await receive(first)
+            self.assertIsNone(pending["saved"])
+            with db:
+                db.executemany(
+                    "INSERT INTO log VALUES (0,?,?,'stat',0)",
+                    ((f"{i}.png", json.dumps({"stat": i})) for i in range(205)),
+                )
+            feed.next_sample = 0
+            current = await receive(first)
+            self.assertEqual(len(current[1]["history"]), 200)
+            self.assertEqual(current[1]["history"][0][1]["stat"], 204)
+            self.assertEqual(await receive(second), current)
+            async with aclosing(feed.stream()) as reconnected:
+                self.assertEqual(await receive(reconnected), current)
+
+        other = self.controller.folder = self.controller.root / "other"
+        other.mkdir()
+        with closing(journal.open_journal(other / "run.db")) as db:
+            with db:
+                db.execute(
+                    "INSERT INTO log VALUES (0,'grade.png',?,NULL,0)", ('{"grade":"Perfect"}',)
+                )
+            feed.next_sample = 0
+            _, switched = await receive(first)
+            self.assertEqual(switched["run"], "other")
+            self.assertEqual(switched["history"][0][1], {"grade": "Perfect"})
+
+    async def test_feed_extends_previous_history_and_resets_after_truncation(self):
+        import json
+        from contextlib import closing
+
+        from rogue_bot.adapters.storage import journal
+
+        folder = self.controller.folder = self.controller.root / "current"
+        folder.mkdir(parents=True)
+        feed = self.app.state.feed
+
+        async def sample():
+            feed.next_sample = feed.cache.expires = 0
+            return (await feed.sample())[1]
+
+        with closing(journal.open_journal(folder / "run.db")) as db:
+            journal.bind_series(db, "adventure", 82, 1)
+            journal.launch(db, 1, False)
+            with db:
+                db.execute("INSERT INTO log VALUES (0,'start.png','{}','home',0)")
+            before = await sample()
+            with db:
+                db.execute("INSERT INTO log VALUES (1,'won.png','{}','victory',0)")
+            with patch(
+                "rogue_bot.adapters.storage.history.json.loads", wraps=json.loads
+            ) as parse:
+                after = await sample()
+                self.assertEqual(parse.call_count, 1)
+            self.assertEqual(after["stats"]["starts"], 1)
+            self.assertEqual(after["stats"]["wins"], 1)
+            self.assertEqual(len(before["history"]), 1)
+            self.assertEqual(len(after["history"]), 2)
+            with db:
+                db.execute("DELETE FROM log")
+                db.execute("INSERT INTO log VALUES (2,'new.png','{}','join',0)")
+            replaced = await sample()
+            self.assertEqual(replaced["cursor"], 1)
+            self.assertEqual(replaced["stats"]["wins"], 0)
+            self.assertEqual(replaced["history"][0][2], "join")
+
+    async def test_stream_heartbeat_and_no_timer_only_updates(self):
+        from contextlib import aclosing
+
+        from rogue_bot.interfaces.events import StateFeed
+
+        elapsed = 0
+
+        def snapshot(cache):
+            return dict(run="a", history=[], progress=dict(state="wait", elapsed=elapsed))
+
+        feed = StateFeed(snapshot)
+        with patch("rogue_bot.interfaces.events.HEARTBEAT_SECONDS", 0):
+            async with aclosing(feed.stream()) as stream:
+                self.assertIn("id: 1", await anext(stream))
+                elapsed = 1
+                feed.next_sample = 0
+                self.assertIn("event: ping", await anext(stream))
+                self.assertEqual(feed.version, 1)
+
     async def test_defaults_and_assets(self):
         for url in (
             "/",
             "/static/panel.js",
+            "/static/events.js",
             "/static/launch.js",
             "/static/monitor.js",
             "/static/device.js",

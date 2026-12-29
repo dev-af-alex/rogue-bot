@@ -20,18 +20,20 @@ $('notify').onclick = async () => {
   else if ((await Notification.requestPermission()) === 'granted') localStorage.stallAlerts = 'on';
   notificationControl();
 };
-let activity = null;
+let activity = null, observedAt;
 
 function drawActivity() {
   $('activity').hidden = !activity;
   if (!activity) return;
-  const { state, elapsed } = activity;
+  const { state } = activity;
+  const elapsed = activity.elapsed + Math.floor((performance.now() - observedAt) / 1000);
   const name = t('activity.' + state, {}, label(state, t('activity.fallback')));
   $('activity').textContent = t('status.activity', { name, seconds: elapsed });
 }
 
 function progress(s) {
   activity = s.paused ? null : s.progress;
+  observedAt = performance.now();
   drawActivity();
   const warning = activity?.warning;
   $('stall').hidden = !warning;
@@ -61,6 +63,9 @@ function progress(s) {
 
 export function initMonitor(command) {
   notificationControl();
+  setInterval(() => {
+    if (activity && !$('game').hidden) drawActivity();
+  }, 1000);
   $('pause').onclick = () => command('/pause/' + !paused);
   $('stop').onclick = () => command('/stop');
   document.addEventListener('localechange', () => {

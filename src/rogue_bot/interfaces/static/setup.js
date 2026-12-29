@@ -1,11 +1,10 @@
 import { $, bind, showError } from './i18n.js';
 import { stopVideo } from './video.js';
 
-export function initSetup(refresh) {
+export function initSetup(subscribe) {
   let manualSetup = false,
     setupTimer,
-    gameTimer,
-    polling,
+    stopUpdates,
     currentTask = '';
   function openGame(portable) {
     clearTimeout(setupTimer);
@@ -13,20 +12,22 @@ export function initSetup(refresh) {
     $('game').hidden = false;
     $('settings').hidden = !portable;
     $('status').hidden = false;
-    if (!polling) {
+    if (!stopUpdates) {
       $('overview').click();
-      const poll = async () => {
-        await refresh();
-        if (polling === poll) gameTimer = setTimeout(poll, 1800);
-      };
-      polling = poll;
-      poll();
+      stopUpdates = subscribe();
     }
   }
+  function disconnect() {
+    stopUpdates?.();
+    stopUpdates = null;
+  }
+  window.addEventListener('pagehide', disconnect);
+  window.addEventListener('pageshow', () => {
+    if (!$('game').hidden && !stopUpdates) stopUpdates = subscribe();
+  });
   function drawSetup(s) {
     if (!s.enabled || (!manualSetup && !s.busy && s.completed && s.ready)) return openGame(s.enabled);
-    clearTimeout(gameTimer);
-    polling = null;
+    disconnect();
     stopVideo();
     $('wizard').hidden = false;
     $('game').hidden = true;

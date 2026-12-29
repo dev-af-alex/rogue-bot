@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -20,6 +20,7 @@ from rogue_bot.bootstrap.config import Options, Retention, defaults, series_root
 from rogue_bot.bootstrap.messages import CATALOGS, Message, panel_error
 from rogue_bot.domain.modes import MODES
 from rogue_bot.interfaces import live
+from rogue_bot.interfaces.events import StateFeed
 
 router = APIRouter()
 
@@ -54,21 +55,40 @@ def analytics(request: Request, run: str = ""):
 
 @router.get("/state")
 def state(request: Request):
-    control = request.app.state.control
+    return panel_state(request.app.state.control)
+
+
+def panel_state(control, cache=None):
     data, folder = control.snapshot()
     folder = folder or latest_folder(control.root)
     data.update(history=[], frame=None, stats=None, run=folder.name if folder else None)
     if not folder or not (folder / "run.db").exists():
         return data
-    if not data["active"]:
-        data["saved"] = saved_options(folder)
+
+    def load():
+        result = recent(folder, cache=cache)
+        if not data["active"]:
+            result["saved"] = saved_options(folder)
+        return result
+
     try:
-        data.update(recent(folder))
+        data.update(cache.read(folder, data["active"], load) if cache else load())
     except sqlite3.Error, ValueError:
         data["saved"] = None
         if not data["active"]:
             data["error"] = data.get("error") or Message("history").payload()
     return data
+
+
+@router.get("/events")
+async def events(request: Request):
+    if "origin" in request.headers:
+        validate_origin(request)
+    return StreamingResponse(
+        request.app.state.feed.stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/device")
@@ -218,6 +238,7 @@ def create_app(controller=None):
     from rogue_bot.application.analytics import AnalyticsCache
 
     app.state.control = control
+    app.state.feed = StateFeed(lambda cache: panel_state(control, cache))
     app.state.analytics = AnalyticsCache()
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 

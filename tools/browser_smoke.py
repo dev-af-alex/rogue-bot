@@ -70,6 +70,7 @@ def check_translated_data(browser, url):
         route.fulfill(json=data)
 
     page.route("**/analytics?*", analytics)
+    page.add_init_script("window.EventSource = undefined")
     page.route("**/state", state)
     with patch.dict(os.environ, ROGUE_LANGUAGE="en"):
         page.goto(url)
@@ -164,6 +165,7 @@ def check_manual(browser, url):
         gestures.append(route.request.post_data_json)
         route.fulfill(json={"ok": True})
 
+    page.add_init_script("window.EventSource = undefined")
     page.route("**/state", lambda route: route.fulfill(json=state))
     page.route("**/manual/*", control)
     page.route("**/gesture", record)
@@ -251,6 +253,7 @@ def check_managed(browser, url):
         )
         route.fulfill(json={"ok": True})
 
+    page.add_init_script("window.EventSource = undefined")
     page.route("**/state", lambda route: route.fulfill(json=state))
     page.route("**/device?details=*", lambda route: route.fulfill(json=device))
     page.route("**/device/*", power)
@@ -378,25 +381,81 @@ def check_panel(browser, url, control):
     expect(page.locator("#pause")).to_be_enabled()
     expect(page.locator("#setup")).to_be_hidden()
     worker = control.thread
+    observer = browser.new_page(locale="en-US")
+    observer.route("**/state", lambda route: route.abort())
+    observer.goto(url)
+    expect(observer.locator("#status")).to_have_attribute("data-status", "running")
     language.select_option("en")
     expect(page.locator("#status")).to_have_text("Series running")
     page.locator("#pause").click()
     expect(page.locator("#status")).to_have_text("Paused")
+    expect(observer.locator("#status")).to_have_attribute("data-status", "paused")
     language.select_option("auto")
     expect(page.locator("#status")).to_have_text("Пауза")
     assert control.thread is worker and control.snapshot()[0]["paused"]
     page.locator("#pause").click()
     expect(page.locator("#pause")).to_have_text("Пауза")
+    expect(observer.locator("#status")).to_have_attribute("data-status", "running")
     page.locator("#stop").click()
+    expect(observer.locator("#status")).to_have_attribute("data-status", "stopped")
+    observer.close()
     expect(page.locator("#start")).to_be_visible()
     assert not errors, errors
     page.close()
+
+
+def check_events(browser, url, control):
+    pages = [browser.new_page(locale="en-US") for _ in range(2)]
+    try:
+        for page in pages:
+            page.route("**/setup", lambda route: route.fulfill(json={"enabled": False}))
+            page.add_init_script("""
+                window.feeds = [];
+                window.snapshots = 0;
+                window.EventSource = class extends EventSource {
+                    constructor(url) {
+                        super(url);
+                        feeds.push(this);
+                        this.addEventListener('message', () => this.received = true);
+                    }
+                };
+                const get = window.fetch;
+                window.fetch = (url, opts) => {
+                    if (url === '/state') snapshots++;
+                    return get(url, opts);
+                };
+            """)
+            page.goto(url)
+            page.wait_for_function("feeds[0]?.received")
+            expect(page.locator("#status")).to_have_attribute("data-status", "idle")
+        with control.lock:
+            control.error = {"key": "errors.chapter_unavailable", "params": {"level": 82}}
+        for page in pages:
+            expect(page.locator("#error")).to_contain_text("Chapter 82")
+            assert page.evaluate("snapshots === 0 && feeds.length === 1")
+        first, second = pages
+        first.evaluate("feeds[0].close(); feeds[0].dispatchEvent(new Event('error'))")
+        first.wait_for_function("snapshots >= 1")
+        first.wait_for_function("feeds[1]?.received")
+        with control.lock:
+            control.error = None
+        for page in pages:
+            expect(page.locator("#error")).to_be_hidden()
+        assert second.evaluate("snapshots === 0 && feeds.length === 1")
+        first.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        assert first.evaluate("feeds.every(s => s.readyState === EventSource.CLOSED)")
+    finally:
+        with control.lock:
+            control.error = None
+        for page in pages:
+            page.close()
 
 
 def check_slow_state(browser, url):
     page = browser.new_page()
     page.route("**/setup", lambda route: route.fulfill(json={"enabled": False}))
     page.add_init_script("""
+        window.EventSource = undefined;
         const get = window.fetch;
         window.polls = {active: 0, peak: 0, done: 0};
         window.fetch = async (url, options) => {
@@ -507,6 +566,7 @@ def smoke():
                 )
                 check_language_fallback(browser, url)
                 check_emulator_setup(browser, url)
+                check_events(browser, url, control)
                 check_slow_state(browser, url)
                 check_panel(browser, url, control)
                 check_manual(browser, url)
