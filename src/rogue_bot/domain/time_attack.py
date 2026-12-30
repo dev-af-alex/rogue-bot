@@ -21,6 +21,7 @@ class Controls:
     blink: bool = False
     tempo: Tempo = "current"
     skills: Skills = "current"
+    wave_exits: bool = False
 
 
 @dataclass(frozen=True)
@@ -776,11 +777,8 @@ class Motion:
         nominal = path[0] if path else None
         override = None
         protected = until is not None and decision + ARRIVAL_BUDGET < until
-        if (
-            path
-            and not self.shelter
-            and (protected or self.controls.exits and tactic in ("wave", "evade"))
-        ):
+        exits = self.controls.exits or (self.controls.wave_exits and not arena.boss)
+        if path and not self.shelter and (protected or exits and tactic in ("wave", "evade")):
             early = _forecast(projected, shots, enemies, decision + 0.025)
             exit_move = _escape(projected, early, path[0], arena.hero, protected=protected)
             if source == "network" and exit_move and not protected:

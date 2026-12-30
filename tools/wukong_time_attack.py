@@ -60,7 +60,11 @@ def main():
     for option in ("game-version", "event-version", "avd-profile"):
         parser.add_argument("--" + option, help="Optional label for local recording metadata")
     parser.add_argument("--talent", action="append", help="Known talent, repeat for each")
-    parser.add_argument("--exits", action="store_true", help="Check routes out of a trap")
+    exits = parser.add_mutually_exclusive_group()
+    exits.add_argument("--exits", action="store_true", help="Check routes out of a trap")
+    exits.add_argument(
+        "--wave-exits", action="store_true", help="Check exits only on ordinary waves"
+    )
     parser.add_argument(
         "--blink", action="store_true", help="Allow a protected move after a confirmed hit"
     )
@@ -86,7 +90,7 @@ def main():
         help="Override the default weights for one named boss. Repeat for more bosses.",
     )
     args = parser.parse_args()
-    controls = Controls(args.exits, args.blink, args.tempo, args.skills)
+    controls = Controls(args.exits, args.blink, args.tempo, args.skills, args.wave_exits)
     if not re.fullmatch(r"emulator-\d+", args.serial):
         parser.error("Choose an Android emulator with gRPC capture.")
     if args.neural_boss and not args.dodge_model:

@@ -16,7 +16,7 @@ from tools import wukong_time_attack as cli
 
 
 class TimeAttackRunTest(unittest.TestCase):
-    def simulate(self, stop_at=None, *, lose_screen=False, end=370):
+    def simulate(self, stop_at=None, *, lose_screen=False, end=370, options=()):
         phone = Mock(serial="emulator-5554")
         drag = Mock()
         drag.move.return_value = True
@@ -34,7 +34,9 @@ class TimeAttackRunTest(unittest.TestCase):
         phone.frame.side_effect = frame
         with (
             TemporaryDirectory() as root,
-            patch.object(sys, "argv", ["wukong_time_attack.py", "--serial", phone.serial]),
+            patch.object(
+                sys, "argv", ["wukong_time_attack.py", "--serial", phone.serial, *options]
+            ),
             patch.dict(os.environ),
             patch.object(cli, "data_dir", return_value=Path(root)),
             patch.object(cli, "Phone", return_value=phone),
@@ -55,6 +57,7 @@ class TimeAttackRunTest(unittest.TestCase):
             session.return_value.__enter__.return_value = drag
             cli.main()
             summary = next(Path(root).glob("time-attack/*/summary.json"))
+            self.config = json.loads(summary.with_name("metadata.json").read_text())["config"]
             self.assertTrue(drag.release.called)
             return json.loads(summary.read_text()), drag.move.call_count
 
@@ -66,6 +69,15 @@ class TimeAttackRunTest(unittest.TestCase):
 
     def test_external_stop_releases_without_retry(self):
         summary, moves = self.simulate(stop_at=302)
+        self.assertEqual(moves, 298)
+        self.assertEqual(summary["stop_reason"], "SIGTERM")
+        self.assertFalse(self.config["wave_exits"])
+
+    def test_wave_exits_are_recorded_and_release_on_stop(self):
+        summary, moves = self.simulate(stop_at=302, options=("--wave-exits", "--blink"))
+        self.assertTrue(self.config["wave_exits"])
+        self.assertTrue(self.config["blink"])
+        self.assertFalse(self.config["exits"])
         self.assertEqual(moves, 298)
         self.assertEqual(summary["stop_reason"], "SIGTERM")
 
