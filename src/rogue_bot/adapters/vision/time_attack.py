@@ -12,6 +12,8 @@ COLUMNS = (65, 159, 253)
 # The countdown shrinks onto a fixed 56 px white rim.
 _Y, _X = np.ogrid[-58:59, -58:59]
 _RIM = (np.abs(np.hypot(_X, _Y) - 56) < 1.5).astype(np.uint8)
+_SY, _SX = np.ogrid[-40:41, -40:41]
+_SHIELD = (np.abs(np.hypot(_SX, _SY) - 37.5) < 1.5).astype(np.uint8)
 
 
 def _small(frame):
@@ -97,7 +99,35 @@ def _marker(image, cx: int, cy: int) -> Point:
     return cx, cy
 
 
+def _shielded_hero(image) -> tuple[Point, int] | None:
+    # During a hit the cyan shield can outlast the marker and the gold cloud.
+    # Require the rim around the expected center of a nearby HP bar.
+    cyan = cv2.inRange(image, (145, 115, 40), (255, 230, 150))
+    if cv2.countNonZero(cyan) < 330:
+        return None
+    field = image[351:623]
+    bars = cv2.inRange(field, (65, 185, 65), (130, 237, 130))
+    bars |= cv2.inRange(field, (62, 63, 220), (100, 95, 255))
+    for x, y, w, h, area in _blobs(bars):
+        cx, cy = x + 46, y + 351 + 35
+        if cx > 270 or cy > 650 or not (3 <= w <= 35 and 2 <= h <= 4 and area >= w * 1.5):
+            continue
+        # Search ±3 pixels. Reject solid blue sprites.
+        patch = cyan[cy - 43 : cy + 44, cx - 43 : cx + 44]
+        if not 330 <= cv2.countNonZero(patch) <= 2000:
+            continue
+        scores = cv2.matchTemplate(patch, _SHIELD, cv2.TM_CCORR)
+        _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
+        if score >= 330 * 255:
+            return (cx + dx - 3, cy + dy - 3), w
+    return None
+
+
 def _hero(image) -> tuple[Point, int] | None:
+    return _shielded_hero(image) or _cloud_hero(image)
+
+
+def _cloud_hero(image) -> tuple[Point, int] | None:
     # The left edge stays fixed when the HP bar shrinks and turns red.
     bars = cv2.inRange(image, (65, 185, 65), (120, 237, 120))
     bars |= cv2.inRange(image, (62, 63, 240), (86, 87, 255))

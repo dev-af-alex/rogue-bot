@@ -57,6 +57,37 @@ def sense(sim: Battle | Survival, tracker: Tracker, rng: Random | None):
     return arena, shots
 
 
+class Sensors:
+    """One sensor stream per episode. Preserve E0's shot noise sequence in E1."""
+
+    def __init__(self, mode: str, seed: int):
+        if mode not in ("ideal", "tracked", "e0", "e1"):
+            raise ValueError(f"Unknown sensor mode {mode}")
+        self.mode = mode
+        self.shots = Tracker()
+        self.enemies = Tracker(90)
+        self.noise = Random(seed) if mode in ("e0", "e1") else None
+        self.enemy_noise = Random(f"enemies:{seed}")
+
+    def read(self, sim: Battle | Survival):
+        arena, shots = sense(sim, self.shots, self.noise)
+        if self.mode in ("ideal", "e0"):
+            return arena, shots, sim.enemies
+        if self.mode == "tracked":
+            shots = self.shots.update(arena.shots, sim.now)
+        else:
+            rng = self.enemy_noise
+            arena = replace(
+                arena,
+                enemies=tuple(
+                    (x + rng.randint(-1, 1), y + rng.randint(-1, 1))
+                    for x, y in arena.enemies
+                    if rng.random() >= 0.08
+                ),
+            )
+        return arena, shots, self.enemies.update(arena.enemies, sim.now)
+
+
 def probabilities(logits):
     exp = np.exp(logits - logits.max(axis=-1, keepdims=True))
     return exp / exp.sum(axis=-1, keepdims=True)

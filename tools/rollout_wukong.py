@@ -4,24 +4,22 @@ import argparse
 import json
 from collections import Counter
 from pathlib import Path
-from random import Random
 
 import numpy as np
 
 from rogue_bot.adapters.dodge import DodgePolicy
-from rogue_bot.domain.time_attack import MOVES, Motion, Tracker
+from rogue_bot.domain.time_attack import MOVES, Motion
 from rogue_bot.domain.time_attack_patterns import ENEMIES
 from rogue_bot.domain.time_attack_sim import BOSSES, SEND_TIME, TICK
 from rogue_bot.domain.time_attack_survival import BUILD, Survival
-from tools.train_wukong import Trainer, observation, probabilities, sense
+from tools.train_wukong import Sensors, Trainer, observation, probabilities
 
 
-def rollout(sim: Survival, trainer: Trainer, *, seed: int, tracked: bool):
+def rollout(sim: Survival, trainer: Trainer, *, seed: int, tracked: bool, e1: bool = False):
     """Use one behavior policy throughout. State i+1 follows transition i."""
     rng = np.random.default_rng(seed)
-    jitter = Random(seed + 1) if tracked else None
+    sensors = Sensors("e1" if e1 else "e0" if tracked else "ideal", seed + 1)
     motion = Motion()
-    tracker = Tracker()
     states = []
     masks = []
     metadata = []
@@ -34,8 +32,7 @@ def rollout(sim: Survival, trainer: Trainer, *, seed: int, tracked: bool):
     rewards = []
     likelihoods = []
     while True:
-        arena, shots = sense(sim, tracker, jitter)
-        enemies = sim.enemies
+        arena, shots, enemies = sensors.read(sim)
         now = sim.now
         origin, obs, mask = observation(
             motion, arena, shots, enemies, now, trainer.policy.version
@@ -128,6 +125,7 @@ def generate(
     waves: list[int],
     ticks: int,
     tracked: bool,
+    e1: bool = False,
     initial: Path | None = None,
     batch_size: int = 0,
 ):
@@ -145,7 +143,7 @@ def generate(
         wave = waves[i % len(waves)]
         delay = 1 + (i // len(waves) + i % len(waves)) % 3
         sim = Survival(seed + i, wave=wave, ticks=ticks, delay=delay)
-        episode = rollout(sim, trainer, seed=seed + i + 1000000, tracked=tracked)
+        episode = rollout(sim, trainer, seed=seed + i + 1000000, tracked=tracked, e1=e1)
         name = f"episode-{i:05d}.npz"
         np.savez_compressed(out / name, **episode)
         events.update(e.name for e in sim.events)
@@ -174,7 +172,8 @@ def generate(
         schema=1,
         policy_version=trainer.policy.version,
         seed=seed,
-        tracked=tracked,
+        tracked=tracked or e1,
+        e1=e1,
         tick_seconds=TICK,
         horizon=ticks,
         moves=MOVES,
@@ -203,9 +202,11 @@ def main():
     parser.add_argument("--episodes", type=int, default=12)
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--waves", type=int, nargs="+", default=[1, 3, 6, 12, 18, 24])
-    parser.add_argument(
+    sensor = parser.add_mutually_exclusive_group()
+    sensor.add_argument(
         "--tracked", action="store_true", help="Drop and jitter shot detections before tracking"
     )
+    sensor.add_argument("--e1", action="store_true", help="Track both noisy shots and enemies")
     parser.add_argument(
         "--batch-size",
         type=int,
@@ -221,6 +222,7 @@ def main():
         ticks=round(args.seconds / TICK),
         waves=args.waves,
         tracked=args.tracked,
+        e1=args.e1,
         batch_size=args.batch_size,
     )
     print(result["transitions"], "steps,", result["updates"], "updates,", result["final_actor"])

@@ -36,6 +36,26 @@ def battlefield(*, boss=False, low=False):
 
 
 class TimeAttackTest(unittest.TestCase):
+    def test_shield_confirms_occluded_hero_before_cloud_decoy(self):
+        image = vision._small(battlefield(boss=True))
+        image[81:90, 109:210] = 255
+        image[542:545, 206:215] = (74, 75, 255)
+        cv2.circle(image, (252, 577), 38, (200, 180, 95), 2)
+        arena = vision.observe(image)
+        assert arena
+        self.assertEqual(arena.hero, (252, 577))
+        self.assertEqual(arena.hp_width, 9)
+        # A shield cannot authorize input without a matching bar and HUD.
+        image[542:545, 206:215] = 0
+        fallback = vision.observe(image)
+        assert fallback
+        self.assertEqual(fallback.hero, (159, 500))
+        image[465:468, 113:146] = 0
+        self.assertIsNone(vision.observe(image))
+        image[542:545, 206:215] = (74, 75, 255)
+        image[59, 271] = 0
+        self.assertIsNone(vision.observe(image))
+
     def test_lantern_shelter_requires_red_field_and_inner_ring(self):
         image = vision._small(battlefield(boss=True))
         image[81:90, 116:203] = 255
