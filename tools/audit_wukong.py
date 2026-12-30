@@ -10,15 +10,14 @@ import numpy as np
 from rogue_bot.adapters.storage.volleys import frame_from_sample, segments
 from rogue_bot.domain.time_attack import (
     BLINK_WINDOW,
-    STEP,
+    SWIPE_QUEUES_MS,
     Controls,
     Motion,
     _forecast,
-    _interval,
-    _risk,
+    intersects,
 )
 
-QUEUES = (50, 100, 150)
+QUEUES = SWIPE_QUEUES_MS
 PROTECTIONS = (700, 450, 0)
 
 
@@ -40,31 +39,6 @@ def clock_origin(warmup):
     return 2**52 / denominator
 
 
-def intersects(origin, move, hazards, protected):
-    """Sweep to the destination and hold there. A blink never excuses a body hit."""
-    x, y = origin
-    dx, dy = move
-    for hazard in hazards:
-        start = 0 if hazard[4] >= 20 else max(0, protected)
-        if start < STEP:
-            phase = start / STEP
-            if _risk(
-                x + phase * dx,
-                y + phase * dy,
-                dx * (1 - phase),
-                dy * (1 - phase),
-                _interval([hazard], start, STEP - start),
-            )[0]:
-                return True
-        start = max(start, STEP)
-        if (
-            start < STEP + 0.15
-            and _risk(x + dx, y + dy, 0, 0, _interval([hazard], start, STEP + 0.15 - start))[0]
-        ):
-            return True
-    return False
-
-
 def chosen(frame, decision):
     if not decision.path:
         return (0, 0)
@@ -74,11 +48,12 @@ def chosen(frame, decision):
     )
 
 
-def forecast(frame, planning, current, waves):
-    """Use only the two proposals and tracks available at the time of this decision."""
-    if current.origin != waves.origin:
+def forecast(frame, planning, current, waves, *others):
+    """Use only proposals and tracks available at the time of this decision."""
+    decisions = current, waves, *others
+    if any(d.origin != current.origin for d in decisions):
         raise ValueError("Mismatched command history")
-    moves = [chosen(frame, d) for d in (current, waves)]
+    moves = [chosen(frame, d) for d in decisions]
     for delay in QUEUES:
         onset = planning + delay / 1000
         hazards = _forecast(frame.arena, frame.shots, frame.enemies, onset)
@@ -257,8 +232,8 @@ def dry_run(directory, policy, variants):
     return result
 
 
-def replay(directory, policy, variants, actual):
-    """Condition both pilots on executed commands, never on a future flight or response."""
+def replay(directory, policy, variants, actual, *, observe=None):
+    """Condition pilots on executed commands, never on a future flight or response."""
     pilots = {
         name: Motion(policy=policy, neural_boss=True, controls=Controls(**options))
         for name, options in variants.items()
@@ -303,6 +278,8 @@ def replay(directory, policy, variants, actual):
                     pilot.warmup(arena, frame.capture)
                 generation = row["generation"]
                 confirmed += pilots["waves"].blink.hit == frame.capture
+                if observe:
+                    observe(row, frame, {}, pilots["waves"].blink.hit == frame.capture)
                 telemetry.flight(row, None)
                 continue
             if generation != row["generation"]:
@@ -317,6 +294,8 @@ def replay(directory, policy, variants, actual):
                 decisions[name] = decision
                 guards[name][decision.guard or "none"] += 1
             confirmed += pilots["waves"].blink.hit == frame.capture
+            if observe:
+                observe(row, frame, decisions, pilots["waves"].blink.hit == frame.capture)
             current, waves = decisions["current"], decisions["waves"]
             changes += current.path[:1] != waves.path[:1]
             risk.add(row["frame_id"], frame, row["planning"], current, waves)

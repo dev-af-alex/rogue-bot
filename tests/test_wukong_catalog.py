@@ -227,6 +227,14 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(replay, decision)
         for before, after in zip(*observations, strict=True):
             np.testing.assert_array_equal(before, after)
+        first.update(guard="swipe", nominal=[24, 0])
+        second["guard"] = "exit_veto"
+        source.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.assertEqual(attempt(log.directory)["issues"], {})
+        first["nominal"] = first["chosen"]
+        source.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.assertIn("guard", attempt(log.directory)["issues"])
+        first.update(guard="collision", nominal=first["chosen"])
         first["mask"][0] = False
         second["sequence"] = first["sequence"]
         second["delta"] = [-900, 0]

@@ -101,7 +101,13 @@ def _check_action(row, contact, issues):
     expected = [origin[i] + chosen[i] - row["hero"][i] for i in (0, 1)]
     if not row["path"] or row["path"][0] != expected or row["delta"] != expected:
         issues["delta"] += 1
-    if row["guard"] in ("exits", "blink"):
+    if row["guard"] == "swipe":
+        if nominal is None or nominal == chosen or row["source"] != "network":
+            issues["guard"] += 1
+    elif row["guard"] == "exit_veto":
+        if nominal != chosen or row["source"] == "shelter":
+            issues["guard"] += 1
+    elif row["guard"] in ("exits", "blink"):
         if nominal == chosen or row["source"] == "shelter":
             issues["guard"] += 1
     elif nominal != chosen or (

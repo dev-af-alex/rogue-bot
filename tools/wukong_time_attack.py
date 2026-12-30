@@ -68,6 +68,11 @@ def main():
     parser.add_argument(
         "--blink", action="store_true", help="Allow a protected move after a confirmed hit"
     )
+    parser.add_argument(
+        "--swipe-guard",
+        action="store_true",
+        help="Check network dodges and exits across delays",
+    )
     parser.add_argument("--tempo", choices=("current", "fast", "adaptive"), default="current")
     parser.add_argument("--skills", choices=("current", "attack"), default="current")
     parser.add_argument(
@@ -90,7 +95,14 @@ def main():
         help="Override the default weights for one named boss. Repeat for more bosses.",
     )
     args = parser.parse_args()
-    controls = Controls(args.exits, args.blink, args.tempo, args.skills, args.wave_exits)
+    controls = Controls(
+        exits=args.exits,
+        blink=args.blink,
+        tempo=args.tempo,
+        skills=args.skills,
+        wave_exits=args.wave_exits,
+        swipe_guard=args.swipe_guard,
+    )
     if not re.fullmatch(r"emulator-\d+", args.serial):
         parser.error("Choose an Android emulator with gRPC capture.")
     if args.neural_boss and not args.dodge_model:

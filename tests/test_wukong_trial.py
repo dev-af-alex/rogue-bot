@@ -15,10 +15,11 @@ from rogue_bot.adapters.device.drag import Drag
 from rogue_bot.adapters.storage.time_attack import TrainingLog
 from rogue_bot.adapters.vision import time_attack as vision
 from rogue_bot.application.time_attack import play
-from rogue_bot.domain.time_attack import Arena, Decision, Motion, Track
+from rogue_bot.domain.time_attack import Arena, Controls, Decision, Motion, Track
 from rogue_bot.domain.time_attack_sim import VolleyFrame
 from tools.audit_wukong import Telemetry, clock_origin, forecast, intersects, replay
 from tools.confirm_wukong import PILOTS
+from tools.swipe_wukong import Review
 from tools.trial_wukong import audit, protocol, series
 
 VARIANTS = {name: asdict(options) for name, options in PILOTS.items()}
@@ -75,6 +76,73 @@ class TrialTest(unittest.TestCase):
         self.assertEqual([p.path[0] for p in plans], [(0, -36), (0, 36)])
         pairs = [pair for _, ms, pair in forecast(frame, 0.025, *plans) if ms == 700]
         self.assertEqual(pairs, [[False, True]] * 3)
+        guarded = Motion(controls=replace(PILOTS["waves"], swipe_guard=True)).plan(
+            frame.arena, frame.shots, (), 0.0, 0.025
+        )
+        self.assertEqual(guarded.path, plans[0].path)
+        self.assertEqual(guarded.guard, "exit_veto")
+
+    def test_swipe_guard_sees_the_pause_and_corrects_the_command_once(self):
+        hero = (146, 525)
+        arena = Arena(hero, boss="Bat Queen")
+        shots = (Track(1, (159, 460), 0, 200, 0, 5),)
+        frame = VolleyFrame(0.0, arena, shots, ())
+        scores = {(0, 0): 1.0, (36, 0): 0.0}
+
+        def step(guard, scene=arena, enemies=()):
+            pilot = Motion(
+                neural_boss=True, policy=lambda *_: scores, controls=Controls(swipe_guard=guard)
+            )
+            pilot.sent(hero, (20, 0), -0.05)
+            return pilot.plan(scene, shots, enemies, 0, 0.025)
+
+        old, new = step(False), step(True)
+        self.assertEqual(old.origin, (159, 525))
+        self.assertEqual(old.path, ((13, 0),))
+        self.assertEqual(new.proposed, new.nominal)
+        self.assertEqual(new.nominal, (0, 0))
+        self.assertEqual(new.path, ((49, 0),))
+        self.assertEqual(new.guard, "swipe")
+        pairs = [pair for _, ms, pair in forecast(frame, 0.025, old, new) if ms == 700]
+        self.assertEqual(pairs, [[True, False]] * 3)
+        review = Review()
+        review(
+            dict(planning=0.025, frame_id=1),
+            frame,
+            dict(current=old, waves=old, guarded=new),
+            False,
+        )
+        review(dict(frame_id=2), replace(frame, capture=0.2), {}, True)
+        self.assertEqual(review.totals["guarded"]["better"], 1)
+        self.assertEqual(review.totals["guarded"]["worse"], 0)
+        self.assertEqual(review.windows[2][0]["before_ms"], 200)
+        self.assertEqual(review.windows[2][0]["guarded"]["move"], (36, 0))
+        self.assertEqual(step(True, replace(arena, warnings=((190, 525),))).path, old.path)
+        for boss in ("Lantern Demon", "Boss"):
+            self.assertEqual(step(True, replace(arena, boss=boss)).path, old.path)
+        body = Track(2, (195, 525), 0, 0, 0, 5)
+        self.assertEqual(step(True, enemies=(body,)).path, old.path)
+        del scores[(36, 0)]
+        self.assertEqual(step(True).path, old.path)
+
+    def test_existing_body_overlap_does_not_hide_an_escape_from_projectiles(self):
+        hero = (159, 525)
+        pilot = Motion(
+            neural_boss=True,
+            policy=lambda *_: {(0, 0): 1.0, (36, 0): 0.0},
+            controls=Controls(swipe_guard=True),
+        )
+        pilot.sent(hero, (36, 0), -0.05)
+        step = pilot.plan(
+            Arena(hero, boss="Bat Queen"),
+            (Track(1, (182, 460), 0, 200, 0, 5),),
+            (Track(2, (149, 525), 0, 0, 0, 5),),
+            0,
+            0.025,
+        )
+        self.assertEqual(step.origin, (182, 525))
+        self.assertEqual(step.path, ((59, 0),))
+        self.assertEqual(step.guard, "swipe")
 
     def test_stale_and_expired_press_are_separate_from_a_safe_skip(self):
         telemetry = Telemetry()

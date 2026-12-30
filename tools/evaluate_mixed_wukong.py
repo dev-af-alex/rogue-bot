@@ -21,7 +21,9 @@ from tools.mixed_ppo_wukong import rollout
 from tools.teacher_wukong import WAVES
 
 
-def validate(policy, index, profile, wave=1, *, solo=False, protection=1000):
+def validate(
+    policy, index, profile, wave=1, *, solo=False, protection=1000, controls=VARIANTS["both"]
+):
     ticks = 180 if solo else 12000 if wave == 1 else 1200
     trial = episode(
         "validation",
@@ -30,10 +32,10 @@ def validate(policy, index, profile, wave=1, *, solo=False, protection=1000):
         ticks=ticks,
         profile=profile,
         protection_ms=protection,
-        skills="current",
+        skills=controls.skills,
     )
     sim = trial.sim
-    pilot = Pilot(Motion(policy=policy, neural_boss=True, controls=VARIANTS["both"]))
+    pilot = Pilot(Motion(policy=policy, neural_boss=True, controls=controls))
     guards, sources = Counter(), Counter()
     timings = []
     changes = []

@@ -22,6 +22,7 @@ class Controls:
     tempo: Tempo = "current"
     skills: Skills = "current"
     wave_exits: bool = False
+    swipe_guard: bool = False
 
 
 @dataclass(frozen=True)
@@ -323,7 +324,9 @@ def _forecast(
     return hazards
 
 
-def _risk(x: int, y: int, dx: int, dy: int, hazards: list[Obstacle]) -> tuple[int, float]:
+def _risk(
+    x: float, y: float, dx: float, dy: float, hazards: list[Obstacle]
+) -> tuple[int, float]:
     """Count collisions and score clearance along the entire movement segment."""
     collisions = 0
     risk = 0.0
@@ -541,10 +544,120 @@ def _interval(hazards: list[Obstacle], start: float, length: float) -> list[Obst
     ]
 
 
+SWIPE_QUEUES_MS = (50, 100, 150)
+
+
+def intersects(
+    origin: Point, move: Point, hazards: list[Obstacle], protected: float = 0
+) -> bool:
+    """Sweep to the destination and hold there. A blink never excuses a body hit."""
+    x, y = origin
+    dx, dy = move
+    for hazard in hazards:
+        start = 0 if hazard[4] >= 20 else max(0, protected)
+        if start < STEP:
+            phase = start / STEP
+            if _risk(
+                x + phase * dx,
+                y + phase * dy,
+                dx * (1 - phase),
+                dy * (1 - phase),
+                _interval([hazard], start, STEP - start),
+            )[0]:
+                return True
+        start = max(start, STEP)
+        if (
+            start < STEP + 0.15
+            and _risk(x + dx, y + dy, 0, 0, _interval([hazard], start, STEP + 0.15 - start))[0]
+        ):
+            return True
+    return False
+
+
 def _legal(x: int, y: int):
     for dx, dy in MOVES:
         if 50 <= x + dx <= 270 and 414 <= y + dy <= 608:
             yield dx, dy
+
+
+def _guard_swipe(
+    arena: Arena,
+    observed: Point,
+    shots: tuple[Track, ...],
+    enemies: tuple[Track, ...],
+    decision: float,
+    at: float,
+    planned: Point,
+    exit_move: Point | None,
+    scores: dict[Point, float] | None,
+) -> Point:
+    """Veto worse exits. Rescue a network swipe only on unanimous predicted danger."""
+    origin = arena.hero
+    x, y = origin
+    offset = x - observed[0], y - observed[1]
+
+    # Bound both starting positions and every legal target over the swipe and pause.
+    def nearby(onset: float):
+        return [
+            h
+            for h in _forecast(arena, shots, enemies, onset)
+            if abs(h[0] - x) <= max(36, abs(offset[0])) + h[4] + 3 * abs(h[2])
+            and abs(h[1] - y) <= max(36, abs(offset[1])) + h[4] + 3 * abs(h[3])
+        ]
+
+    def command(move: Point):
+        return move[0] + offset[0], move[1] + offset[1]
+
+    queues = []
+    for ms in SWIPE_QUEUES_MS:
+        hazards = nearby(decision + ms / 1000)
+        if not intersects(origin, planned, hazards):
+            if exit_move is None or intersects(origin, exit_move, hazards):
+                return planned
+        queues.append(hazards)
+    immediate = nearby(at) if scores else []
+    bodies = [h for hazards in queues for h in hazards if h[4] >= 20]
+    visible = [h for h in queues if not intersects(observed, command(planned), h)]
+    limit = _risk(x, y, *planned, immediate)[0]
+    seen_limit = _risk(*observed, *command(planned), immediate)[0]
+
+    def acceptable(move: Point) -> bool:
+        if scores and (move not in scores or move not in _legal(x, y)):
+            return False
+        delta = command(move)
+        if _risk(x, y, *move, immediate)[0] > limit:
+            return False
+        if _risk(*observed, *delta, immediate)[0] > seen_limit:
+            return False
+        if any(intersects(observed, delta, h) for h in visible):
+            return False
+        # A body may already overlap the hero. Never introduce a new crossing,
+        # even when another body or projectile masks it in the aggregate count.
+        for body in bodies:
+            if intersects(origin, move, [body]) and not intersects(origin, planned, [body]):
+                return False
+            if intersects(observed, delta, [body]) and not intersects(
+                observed, command(planned), [body]
+            ):
+                return False
+        return True
+
+    if exit_move is not None:
+        return exit_move if acceptable(exit_move) else planned
+    if scores:
+        best, rank = planned, (2, 0)
+        for move in sorted(scores, key=scores.__getitem__, reverse=True):
+            if move == planned:
+                continue
+            hits = sum(intersects(origin, move, h) for h in queues)
+            if hits <= rank[0] and hits < 2 and acceptable(move):
+                seen = sum(intersects(observed, command(move), h) for h in queues)
+                if (hits, seen) < rank:
+                    best, rank = move, (hits, seen)
+                    if rank == (0, 0):
+                        break
+        return best
+    return planned
 
 
 def _escape(
@@ -778,6 +891,7 @@ class Motion:
         override = None
         protected = until is not None and decision + ARRIVAL_BUDGET < until
         exits = self.controls.exits or (self.controls.wave_exits and not arena.boss)
+        exit_move = None
         if path and not self.shelter and (protected or exits and tactic in ("wave", "evade")):
             early = _forecast(projected, shots, enemies, decision + 0.025)
             exit_move = _escape(projected, early, path[0], arena.hero, protected=protected)
@@ -785,9 +899,35 @@ class Motion:
                 # Retain the network's swept collision guard at its normal horizon.
                 if _risk(*origin, *exit_move, nearby)[0] > _risk(*origin, *path[0], nearby)[0]:
                     exit_move = None
-            if exit_move is not None and exit_move != path[0]:
-                override = "blink" if protected else "exits"
-                path = (exit_move,)
+        if exit_move == nominal:
+            exit_move = None
+        if (
+            self.controls.swipe_guard
+            and nominal is not None
+            and not (projected.shelter or arena.warnings or protected)
+            and arena.boss not in ("Lantern Demon", "Boss")
+            and (exit_move is not None or source == "network")
+        ):
+            move = _guard_swipe(
+                projected,
+                arena.hero,
+                shots,
+                enemies,
+                decision,
+                at,
+                nominal,
+                exit_move,
+                preferences if source == "network" else None,
+            )
+            if move == nominal and exit_move is not None:
+                override = "exit_veto"
+                exit_move = None
+            elif move != nominal and exit_move is None:
+                override = "swipe"
+                path = (move,)
+        if exit_move is not None:
+            override = "blink" if protected else "exits"
+            path = (exit_move,)
         if path:
             # Drag resolves its target from the observed position, not the forecast.
             dx, dy = path[0]

@@ -26,11 +26,20 @@ from rogue_bot.domain.time_attack import (
 from rogue_bot.domain.time_attack_sim import FRAME_AGE, SEND_TIME
 from tests.test_time_attack import battlefield
 from tools.catalog_wukong import attempt
-from tools.control_wukong import Pilot
+from tools.control_wukong import Pilot, edge
 from tools.crossfire_wukong import edge_case, episode
 
 
 class ControllerTest(unittest.TestCase):
+    def test_swipe_guard_preserves_last_exit_including_forced_descent(self):
+        controls = Controls(wave_exits=True, blink=True, swipe_guard=True)
+        for rescue in (False, True):
+            with self.subTest(rescue=rescue):
+                result = edge(controls, rescue)
+                self.assertEqual(result["damage"], 0)
+                if rescue:
+                    self.assertGreater(result["commands"][0][1], 0)
+
     def test_descending_wall_and_forced_descent(self):
         for rescue in (False, True):
             with self.subTest(rescue=rescue):
@@ -261,7 +270,7 @@ class ControllerTest(unittest.TestCase):
                     lambda: log.stats["frames"] == (7 if expired else 5),
                     drag=drag,
                     training=log,
-                    controls=Controls(blink=True),
+                    controls=Controls(blink=True, swipe_guard=True),
                 )
             rows = [
                 r

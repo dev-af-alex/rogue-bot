@@ -72,9 +72,13 @@ class TimeAttackRunTest(unittest.TestCase):
         self.assertEqual(moves, 298)
         self.assertEqual(summary["stop_reason"], "SIGTERM")
         self.assertFalse(self.config["wave_exits"])
+        self.assertFalse(self.config["swipe_guard"])
 
     def test_wave_exits_are_recorded_and_release_on_stop(self):
-        summary, moves = self.simulate(stop_at=302, options=("--wave-exits", "--blink"))
+        summary, moves = self.simulate(
+            stop_at=302, options=("--wave-exits", "--blink", "--swipe-guard")
+        )
+        self.assertTrue(self.config["swipe_guard"])
         self.assertTrue(self.config["wave_exits"])
         self.assertTrue(self.config["blink"])
         self.assertFalse(self.config["exits"])
