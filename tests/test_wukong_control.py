@@ -70,8 +70,59 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(choose_skill(offer, hp_width=33, strategy="attack"), 1)
         self.assertEqual(choose_skill(offer, hp_width=20, strategy="attack"), 0)
 
+    def test_first_two_keeps_aim_off_after_damage_but_yields_to_danger(self):
+        pilot = Motion(controls=Controls(tempo="first-two"))
+        for boss in ("Bat Queen", "Thunder Owl King"):
+            field = Arena((159, 545), boss=boss, boss_center=(159, 220), hp_width=33)
+            current = Pacing()
+            for width in [33] * 10 + [15] * 18:
+                hit = replace(field, hp_width=width)
+                current.update(hit)
+                self.assertEqual(pilot.pacing.update(hit), "stall")
+            self.assertEqual(current.update(hit), "finish")
+            self.assertNotEqual(pilot.plan(hit, (), (), 0, 0).path[0][0], 0)
+            shot = Track(1, (159, 510), 0, 220, 0, 2)
+            self.assertEqual(pilot.plan(hit, (shot,), (), 0, 0).tactic, "evade")
+            self.assertEqual(pilot.pacing.update(replace(hit, warnings=(hit.hero,))), "evade")
+            self.assertEqual(pilot.pacing.update(hit), "stall")
+
+        demon = replace(field, boss="Lantern Demon", boss_center=(90, 220))
+        attack = pilot.plan(demon, (), (), 0, 0)
+        self.assertEqual(attack.tactic, "finish")
+        self.assertLess(attack.path[0][0], 0)
+        circle = replace(demon, shelter=(235, 510))
+        self.assertEqual(pilot.plan(circle, (), (), 0, 0).tactic, "shelter")
+        for boss in ("Frost Dragon", "Boss"):
+            self.assertEqual(pilot.pacing.update(replace(field, boss=boss)), "finish")
+        self.assertEqual(pilot.pacing.update(Arena(field.hero)), "wave")
+
+    def test_survival_priorities_and_homing_after_two_supplies(self):
+        names = ("Fireworks", "Frost Crescent", "Max HP")
+        self.assertEqual(choose_skill(names, {"Max HP": 2}, 33, strategy="survival"), 2)
+        self.assertEqual(choose_skill(names, {"Max HP": 3}, 15, strategy="survival"), 1)
+        self.assertEqual(choose_skill(("Attack", "Fireworks"), strategy="survival"), 1)
+        for weapon in ("Lightning Chain", "Peach Missiles"):
+            offer = (weapon, "Fire Rate")
+            for count in (0, 1, 2):
+                pick = choose_skill(
+                    offer, hp_width=12, supplies_taken=count, strategy="survival"
+                )
+                self.assertEqual(pick, int(count < 2))
+        self.assertEqual(choose_skill(("Attack", "Second Wind"), strategy="survival"), 1)
+
+    def test_survival_prefers_second_wind_over_weapons_at_half_health(self):
+        names = ("Staff Shot", "Second Wind", "Fireworks")
+        levels = {"Max HP": 1, "Staff Shot": 1, "Fireworks": 2}
+        self.assertEqual(choose_skill(names, levels, 10, strategy="survival"), 1)
+        frost = ("Frost Crescent", "Second Wind", "Fireworks")
+        self.assertEqual(choose_skill(frost, levels, 16, strategy="survival"), 1)
+        for width in (0, 17, 33):
+            self.assertEqual(choose_skill(frost, levels, width, strategy="survival"), 0)
+        heal = ("Second Wind", "Max HP", "Fireworks")
+        self.assertEqual(choose_skill(heal, levels, 10, strategy="survival"), 1)
+
     def test_seeded_offers_and_legacy_loadouts(self):
-        for strategy in ("current", "attack"):
+        for strategy in ("current", "attack", "survival"):
             a, b = [episode("train", 0, wave=24, skills=strategy).sim for _ in range(2)]
             self.assertTrue(a.offers)
             self.assertEqual(a.offers, b.offers)
@@ -297,8 +348,15 @@ class ControllerTest(unittest.TestCase):
                 self.assertIsNone(rows[-1]["guard"])
             self.assertIsNone(drag.point)
 
-    def test_attack_skill_records_verified_offer_only(self):
-        names = ("Max HP", "Attack", "XP Boost")
+    def test_skill_strategies_record_verified_offers_only(self):
+        for strategy, names in (
+            ("attack", ("Max HP", "Attack", "XP Boost")),
+            ("survival", ("Cloud Orbs", "Fireworks", "Peach Missiles")),
+        ):
+            with self.subTest(strategy=strategy):
+                self.check_skill_offer(strategy, names)
+
+    def check_skill_offer(self, strategy, names):
         for verified in (True, False):
             phone, training = Mock(), Mock()
             with (
@@ -315,7 +373,7 @@ class ControllerTest(unittest.TestCase):
                     report=Mock(),
                     drag=Mock(),
                     training=training,
-                    controls=Controls(skills="attack"),
+                    controls=Controls(skills=strategy),
                 )
             self.assertEqual(phone.tap.called, verified)
             self.assertEqual(training.event.called, verified)
@@ -323,11 +381,11 @@ class ControllerTest(unittest.TestCase):
                 self.assertEqual(phone.tap.call_args.args, ((159, 250), False))
                 training.event.assert_called_once_with(
                     "skill",
-                    name="Attack",
+                    name=names[1],
                     offer=names,
                     point=(159, 250),
-                    levels={"Attack": 1},
-                    strategy="attack",
+                    levels={names[1]: 1},
+                    strategy=strategy,
                 )
 
     def test_long_scores_pair_by_scenario_and_ignore_early_cutoffs(self):

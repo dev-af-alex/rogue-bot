@@ -79,6 +79,17 @@ class TimeAttackRunTest(unittest.TestCase):
         self.assertFalse(self.config["wave_exits"])
         self.assertFalse(self.config["swipe_guard"])
         self.assertNotIn("frost_filter", self.config)
+        self.assertEqual(self.config["tempo"], "current")
+        self.assertEqual(self.config["skills"], "current")
+
+    def test_first_two_and_survival_are_recorded_and_release_on_stop(self):
+        summary, moves = self.simulate(
+            stop_at=12, options=("--tempo", "first-two", "--skills", "survival")
+        )
+        self.assertEqual(self.config["tempo"], "first-two")
+        self.assertEqual(self.config["skills"], "survival")
+        self.assertEqual(moves, 8)
+        self.assertEqual(summary["stop_reason"], "SIGTERM")
 
     def test_frost_filter_is_recorded_and_allows_release_on_stop(self):
         summary, moves = self.simulate(stop_at=12, options=("--frost-filter",))

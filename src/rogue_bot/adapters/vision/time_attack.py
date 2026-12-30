@@ -26,25 +26,39 @@ def _hud(image, dim=False):
     tolerance = 30 if dim else 14
     factor = 0.3 if dim else 1.0
 
-    def matches(*samples):
+    def matches(*samples, limit=tolerance):
         return all(
-            np.max(np.abs(image[y, x] - np.array(color) * factor)) < tolerance
+            np.max(np.abs(image[y, x] - np.array(color) * factor)) < limit
             for x, y, color in samples
         )
 
     # The reward animation can cover the left side of the timer with stars.
     timer = matches((271, 59, (45, 21, 26))) and (dim or matches((177, 60, (45, 21, 26))))
-    wave = matches(
+    if not timer:
+        return False
+    if matches(
         (110, 50, (186, 194, 227)),
         (102, 55, (157, 164, 198)),
         (36, 52, (48, 147, 73)),
         (221, 50, (45, 21, 26)),
-    )
+    ):
+        return True
     # The skull replaces the EXP badge and a boss health bar appears.
-    boss = matches(
-        (35, 50, (186, 194, 227)), (27, 55, (162, 170, 203)), (300, 81, (42, 19, 24))
+    if not matches((35, 50, (186, 194, 227)), (27, 55, (162, 170, 203))):
+        return False
+    if matches((300, 81, (42, 19, 24))):
+        return True
+    # At full HP the red fill covers the dark sample, including behind Level Up.
+    # Check both sides of the title and use a tighter tolerance on the dimmed HUD.
+    red = (77, 47, 255)
+    return matches(
+        (271, 59, (45, 21, 26)),
+        (60, 81, red),
+        (60, 90, red),
+        (285, 90, red),
+        (300, 81, red),
+        limit=8 if dim else 14,
     )
-    return timer and (wave or boss)
 
 
 def ready(frame) -> bool:

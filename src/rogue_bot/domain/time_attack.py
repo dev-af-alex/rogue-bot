@@ -11,8 +11,8 @@ from typing import Literal
 type Point = tuple[int, int]
 type Tactic = Literal["wave", "stall", "evade", "finish", "shelter"]
 EARLY_BOSSES = ("Bat Queen", "Thunder Owl King", "Lantern Demon")
-type Tempo = Literal["current", "fast", "adaptive"]
-type Skills = Literal["current", "attack"]
+type Tempo = Literal["current", "fast", "adaptive", "first-two"]
+type Skills = Literal["current", "attack", "survival"]
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ class Arena:
 
 
 class Pacing:
-    """Spend time on manageable bosses while the health bar stays stable."""
+    """Choose whether to aim at a boss when no immediate dodge is needed."""
 
     def __init__(self, tempo: Tempo = "current"):
         self.tempo = tempo
@@ -92,6 +92,9 @@ class Pacing:
         _, hold_risk = _risk(hx, hy, 0, 0, _forecast(arena, shots, enemies, now))
         if hold_risk:
             return "evade"
+        if self.tempo == "first-two":
+            # Keep aiming away even after sustained damage, but only on these fights.
+            return "stall" if self.boss in ("Bat Queen", "Thunder Owl King") else "finish"
         stall = self.tempo == "current" or (self.tempo == "adaptive" and self.hold)
         if stall and not self.finish and hp > 16 and self.boss in EARLY_BOSSES:
             return "stall"
@@ -161,6 +164,18 @@ def choose_skill(
     owned = levels or {}
 
     def score(name: str) -> int:
+        if strategy == "survival":
+            if name == "Max HP":
+                return 204 if owned.get(name, 0) < 3 else -1
+            if name == "Second Wind" and 0 < hp_width <= 16:
+                return 203
+            if name == "Frost Crescent":
+                return 202 if owned.get(name, 0) < 3 else -1
+            if name == "Fireworks":
+                return 201
+            if name in ("Peach Missiles", "Lightning Chain"):
+                # Defer homing damage even at low HP until the Owl's reward.
+                return 1 if supplies_taken < 2 else 135
         if name == "Max HP" and 0 < hp_width <= 20:
             return 200
         if strategy == "attack" and name in ("Attack", "Staff Shot", "Fire Rate"):

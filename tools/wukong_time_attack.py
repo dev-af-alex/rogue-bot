@@ -79,8 +79,12 @@ def main():
     parser.add_argument(
         "--frost-filter", action="store_true", help="Exclude Frost Crescent arcs from enemies"
     )
-    parser.add_argument("--tempo", choices=("current", "fast", "adaptive"), default="current")
-    parser.add_argument("--skills", choices=("current", "attack"), default="current")
+    parser.add_argument(
+        "--tempo", choices=("current", "fast", "adaptive", "first-two"), default="current"
+    )
+    parser.add_argument(
+        "--skills", choices=("current", "attack", "survival"), default="current"
+    )
     parser.add_argument(
         "--dodge-model", type=Path, help="Local PPO weights to rank equally safe dodges"
     )

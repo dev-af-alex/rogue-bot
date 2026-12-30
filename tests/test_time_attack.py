@@ -339,6 +339,42 @@ class TimeAttackTest(unittest.TestCase):
         ):
             self.assertEqual(vision.skills(frame), ("Fire Rate",) * 3)
 
+    def test_full_boss_bar_distinguishes_flight_from_level_up(self):
+        flight = vision._small(battlefield(boss=True))
+        flight[78:94, 40:301] = (77, 47, 255)
+        flight[82:92, 116:203] = 255
+        menu = (flight * 0.3).astype(np.uint8)
+        names = ("Critical", "Fire Rate", "Frost Tips")
+        with patch.object(
+            vision.ocr, "read", side_effect=["Level Up!", "Pick one skill", *names]
+        ):
+            self.assertEqual(vision.skills(menu), names)
+        self.assertIsNone(vision.observe(menu))
+        self.assertFalse(vision.supplies(menu))
+        arena = vision.observe(flight)
+        assert arena
+        self.assertEqual(arena.boss, "Lantern Demon")
+        with patch.object(vision.ocr, "read") as read:
+            self.assertIsNone(vision.skills(flight))
+            read.assert_not_called()
+        with patch.object(vision.ocr, "read", return_value=""):
+            self.assertIsNone(vision.skills(menu))
+
+    def test_full_boss_bar_rejects_missing_hud_and_isolated_red(self):
+        for dim in (False, True):
+            image = vision._small(battlefield(boss=True))
+            image[78:94, 40:301] = (77, 47, 255)
+            if dim:
+                image = (image * 0.3).astype(np.uint8)
+            for x, y in ((35, 50), (27, 55), (271, 59)):
+                missing = image.copy()
+                missing[y, x] = 0
+                self.assertFalse(vision._hud(missing, dim=dim))
+            for start, stop in ((40, 100), (240, 300)):
+                wrong = image.copy()
+                wrong[78:94, start:stop] = (120, 110, 150)
+                self.assertFalse(vision._hud(wrong, dim=dim))
+
     def test_purple_shot(self):
         frame = battlefield()
         cv2.circle(frame, (800, 1200), 28, (255, 76, 173), -1)
