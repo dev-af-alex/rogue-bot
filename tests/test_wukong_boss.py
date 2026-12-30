@@ -60,6 +60,11 @@ class BossTrainingTest(unittest.TestCase):
             for name in DRILLS:
                 self.assertEqual(drill(old, name, 421, 1), drill(before, name, 421, 1))
 
+    def test_planner_control_needs_no_policy(self):
+        run = long_run(None, 7, 1, 2)
+        self.assertEqual(run["tactics"]["wave"], 40)
+        self.assertFalse(run["died"])
+
     def test_long_horizon_runs_use_pilot_and_are_reproducible(self):
         actor = Trainer(73, version=5).policy
         a = long_run(actor, 7, 1, 2)

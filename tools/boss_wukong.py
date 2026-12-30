@@ -98,9 +98,9 @@ def train(initial: Path, out: Path, seed: int, updates: int):
     return dict(seed=seed, updates=updates, episodes=updates * len(DRILLS) * 3, steps=steps)
 
 
-def long_run(policy: DodgePolicy, seed: int, delay: int, seconds: int):
+def long_run(policy: DodgePolicy | None, seed: int, delay: int, seconds: int):
     sim = Survival(seed, delay=delay, ticks=round(seconds / TICK))
-    motion = Motion(policy=policy, neural_boss=True)
+    motion = Motion(policy=policy, neural_boss=policy is not None)
     tracker = Tracker()
     noise = Random(seed + 1000000)
     tactics = Counter()
