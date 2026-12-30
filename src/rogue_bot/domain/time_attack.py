@@ -25,6 +25,7 @@ class Arena:
     boss_center: Point | None = None
     large_shots: tuple[Point, ...] = ()
     shelter: Point | None = None
+    damage_flash: bool = False
 
 
 class Pacing:

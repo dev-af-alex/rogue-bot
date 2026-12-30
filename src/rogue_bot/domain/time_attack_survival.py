@@ -46,10 +46,17 @@ class Survival:
         ticks: int = 1800,
         start: Point = (159, 545),
         start_at_warning: bool = False,
+        upgrade_seed: int | None = None,
+        protection_ms: int = HIT_COOLDOWN * 50,
     ):
+        if protection_ms <= 0 or protection_ms % 50:
+            raise ValueError("Protection must be a positive multiple of 50 ms")
+        self.hit_cooldown = protection_ms // 50
+        self.last_hit: int | None = None
         if min(wave, ticks) < 1 or delay < 0:
             raise ValueError("Invalid initial wave, delay or horizon")
         self.rng = Random(seed)
+        self.upgrades = self.rng if upgrade_seed is None else Random(upgrade_seed)
         self.wave = wave
         self.limit = ticks
         self.tick = 0
@@ -125,7 +132,7 @@ class Survival:
         ]
         if not free:
             return
-        skill = self.rng.choice(free)
+        skill = self.upgrades.choice(free)
         self.level += 1
         self.skills[skill] += 1
         self._emit("level", self.level)
@@ -260,7 +267,8 @@ class Survival:
             return
         loss = min(self.hp, amount)
         self.hp -= loss
-        self.invulnerable_until = self.tick + HIT_COOLDOWN
+        self.last_hit = self.tick
+        self.invulnerable_until = self.tick + self.hit_cooldown
         self._emit(source, loss)
         if self.terminated:
             self._emit("death")
