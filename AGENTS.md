@@ -12,6 +12,7 @@ Run `git status --short --branch` first. Preserve existing changes. Read the rel
 | Wukong ML experiments and 8-minute target | [Step-by-step plan and evaluation](docs/wukong-ml-plan.md) · [First cycle](docs/wukong-ml-plan.md#первый-рабочий-цикл) · [Experiment log](docs/wukong-experiments.md) · [Scoring](tools/score_wukong.py) · [Tests](tests/test_wukong_score.py) |
 | Wukong attempt catalog and telemetry | [Recording format and audit](docs/wukong-experiments.md#шаг-2-каталог-и-запись-попыток) · [Catalog CLI](tools/catalog_wukong.py) · [Tests](tests/test_wukong_catalog.py) |
 | Wukong data splits | [Fold profiles and synthetic partitions](docs/wukong-experiments.md#шаг-3-разбиение-данных) · [Split CLI](tools/split_wukong.py) · [Tests](tests/test_wukong_split.py) |
+| Wukong damage review | [HP labels and controls](docs/wukong-experiments.md#шаг-4-потери-hp) · [Damage CLI](tools/damage_wukong.py) · [Tests](tests/test_wukong_damage.py) |
 | Modes, actions, state, OCR, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
 | Character, Rogue HQ, Build Planner and Android catalogs | [Build (RU)](docs/build.md) · [Game and recognition](docs/task-map.md#game-and-recognition) · [Dashboard API](docs/dashboard.md#character-stats) |
 | Character stats, inventory scans, equipment, runes and damage | [Build (RU)](docs/build.md) · [Task map](docs/task-map.md#game-and-recognition) |
