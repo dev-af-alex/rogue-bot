@@ -22,7 +22,7 @@ Open the [phone dashboard](http://127.0.0.1:8765) or [emulator dashboard](http:/
 | [Adventure](docs/campaign.md#adventure) | Play the current chapter. After a win the game may advance. | 5 energy per start |
 | [Elite](docs/campaign.md#elite) | Select the same chapter each time (default 82) and verify 3× Reward. | 15 energy per start |
 | [Fishing Journey](docs/fishing.md) | Fish at ×1 until bait and eligible refills run out. | 1 bait per cast |
-| [Daily Routine](docs/running.md#daily-routine) | Check Patrol rewards once and use available Quick Patrols. | Free Claim, then ads and 10 energy per paid Quick Patrol |
+| [Daily Routine](docs/running.md#daily-routine) | Collect Patrol, Shop, energy, VIP and quest rewards. Sweep Crystal Mines and Pet Kingdom and play Dungeon Dive. | Ads, 10 energy per paid Quick Patrol and available mode tickets. No gems. |
 
 ## Character stats
 

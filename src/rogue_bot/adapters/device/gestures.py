@@ -11,6 +11,7 @@ from rogue_bot.application.commands import (
     NotSent,
     Reel,
     ScrollChapters,
+    ScrollDaily,
     Sent,
     Tap,
 )
@@ -26,6 +27,14 @@ def send_gesture(phone, command: Gesture, cancelled: Callable[[], bool]) -> Sent
             sent = phone.cast(point, at, cancelled)
             if sent is False and not cancelled():
                 return NotSent.MISSED_CAST
+        case ScrollDaily("scroll_modes"):
+            sent = phone.send_input(
+                "swipe", "916", "2180", "916", "650", "495", cancelled=cancelled
+            )
+        case ScrollDaily():
+            sent = phone.send_input(
+                "swipe", "452", "1980", "452", "750", "460", cancelled=cancelled
+            )
         case ScrollChapters(direction):
             sent = phone.scroll_chapters(direction, cancelled=cancelled)
         case Hold(point, duration_ms):

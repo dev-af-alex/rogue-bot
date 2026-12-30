@@ -3,16 +3,14 @@
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
+from rogue_bot.domain.daily_modes import DailyModes
+from rogue_bot.domain.daily_rewards import NO_ACTION, Energy, Quests, Step, Store, VipCards
 from rogue_bot.domain.home import NavigationBar
 from rogue_bot.domain.modes import DEFAULT_LEVEL
 
 PATROL_INTERVAL = 2 * 3600
 PATROL_CAP = 8 * 3600
 QUICK_COST = 10
-NO_ACTION = (None, None)
-
-
-type Step = tuple[str | None, tuple[int, int] | None]
 type CounterName = Literal["ads", "energy_uses"]
 
 
@@ -117,8 +115,18 @@ class Patrol:
 @dataclass
 class DailyActivity:
     phase: str = "initial"
+    last_action: str | None = None
     finished: set[str] = field(default_factory=set)
-    tasks: dict[str, DailyTask] = field(default_factory=lambda: {"patrol": Patrol()})
+    tasks: dict[str, DailyTask] = field(
+        default_factory=lambda: {
+            "patrol": Patrol(),
+            "store": Store(),
+            "energy": Energy(),
+            "vip": VipCards(),
+            "modes": DailyModes(),
+            "quests": Quests(),
+        }
+    )
 
     mode = "daily"
     level = DEFAULT_LEVEL
@@ -132,11 +140,33 @@ class DailyActivity:
     def attempts_used(self):
         return self.completed
 
+    @property
+    def awaiting_ad(self):
+        return self.last_action in {
+            "quick_ad",
+            "silver_ad",
+            "obsidian_ad",
+            "gems_ad",
+            "coins_ad",
+            "energy_ad",
+            "ticket_ad",
+        }
+
     def reset_observation(self):
         # Keep pending receipts across pause and reconnect.
         pass
 
     def plan(self, view: dict) -> Step:
+        if view["screen"] == "ad_complete" and self.awaiting_ad:
+            x, y = view.get("x"), view.get("y")
+            if (
+                type(x) is int
+                and type(y) is int
+                and (10 <= x <= 44 or 274 <= x <= 308)
+                and 8 <= y <= 90
+            ):
+                return "close_ad", (x, y)
+            return NO_ACTION
         if self.phase in self.tasks:
             return self.tasks[self.phase].plan(view)
         if self.phase in {"initial", "returning"} and view["screen"] == "home":
@@ -151,6 +181,9 @@ class DailyActivity:
         return NO_ACTION
 
     def apply(self, action: str, view: dict) -> None:
+        if action in {"close_notice", "close_ad"}:
+            return
+        self.last_action = action
         if action == "done":
             self.phase = "done"
         elif self.phase in self.tasks:

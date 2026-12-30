@@ -31,8 +31,12 @@ Start from the game's home screen. Choose **Daily Routine** and click **Start Da
 - The bot opens Patrol and presses **Claim** only when **Patrol time** is strictly greater than 2 hours. Accumulation stops at 8 hours. A reward dialog or a reset timer confirms the claim.
 - A red dot on **Quick Patrol** triggers the left **Free** ad offers first, then the right offers at **10 energy each**, while the balance permits. The bot waits for the game to return from ads. It checks the currency, price and remaining uses before spending and requires a smaller counter before repeating.
 - The next launch can skip Patrol based on the last confirmed collection or a more recent timer reading. The first launch on a new local date checks for fresh Quick Patrol offers. The cache in `daily.db` uses the device serial and assumes one player per device.
+- **Shop** checks Silver Chest and Obsidian Chest, then the 120-gem offer and the leftmost Coins bundle under Top Up. Only Free and video buttons are eligible. The same slots can switch to a paid price after collection.
+- **Energy** takes the free Daily Pack and available ad refills. **VIP Cards** uses Claim All once if enabled.
+- **Modes** sweeps the previous stage of Crystal Mines and Pet Kingdom, using available tickets and ad refills. Dungeon Dive spends one ticket per run, chooses skills locally and holds the die for automatic play. Each new run needs a verified remaining ticket balance.
+- **Daily Quests** runs last so earlier tasks count toward the rewards. The bot takes completed quests and earned chests and leaves unfinished tasks alone.
 
-The active Quick Patrol offers and reward dialogs still need in-game verification. If recognition stops, check the last saved screen before resuming.
+Daily Routine skips offers that cost gems or real money. Known game promotions can interrupt any step. The bot closes a rewarded video only after detecting a completion message and a corner X in the game. If an ad uses an unfamiliar layout or another app takes focus, check the screen before resuming.
 
 ## Live view
 

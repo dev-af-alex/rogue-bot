@@ -162,6 +162,32 @@ class DailyTest(unittest.TestCase):
         for change in (dict(cost=11), dict(energy=19), dict(energy_uses=1)):
             self.assertTrue(stale(offer, offer | change))
 
+    def test_short_timer_and_partially_obscured_counter(self):
+        self.assertEqual(daily.patrol_seconds("Patrol time: 51:48"), 3108)
+        self.assertIsNone(daily.patrol_seconds("Patrol time: 60:00"))
+        with (
+            patch.object(daily, "energy_balance", return_value=None),
+            patch.object(daily, "read", side_effect=["4966/44", "| 10/44"]),
+        ):
+            self.assertEqual(daily.quick_balance(None), 4966)
+            self.assertIsNone(daily.quick_balance(None))
+
+    def test_remaining_needs_a_full_number_on_retry(self):
+        with patch.object(
+            daily,
+            "read",
+            side_effect=[
+                "Remaining: &",
+                "Remaining: &",
+                "Remaining: 4",
+                "Remaining: &",
+                "Remaining: 4&",
+                "Remaining: &",
+            ],
+        ):
+            self.assertEqual(daily.remaining(None, 219), 4)
+            self.assertIsNone(daily.remaining(None, 219))
+
     def test_timer_and_dot(self):
         self.assertEqual(daily.patrol_seconds("Patrol time: 01:17:15"), 4635)
         self.assertEqual(daily.patrol_seconds("Patrol time: 08:00:00"), 28800)
@@ -246,6 +272,7 @@ class DailySessionTest(unittest.TestCase):
             self.assertFalse(self.clock.path.exists())
         self.assertEqual(saved_options(self.root / "one").mode, "daily")
         with self.run_in("one") as run:
+            run.series.finished.update(set(run.series.tasks) - {"patrol"})
             self.step(run, PATROL)
             self.assertEqual(self.phone.tap.call_count, 2)
             self.step(run, REWARD)
@@ -258,6 +285,7 @@ class DailySessionTest(unittest.TestCase):
         self.assertEqual(replay(self.root / "one")["matched"], 5)
         self.phone.tap.reset_mock()
         with self.run_in("two") as run:
+            run.series.finished.update(set(run.series.tasks) - {"patrol"})
             self.step(run, HOME)
             self.step(run, HOME)
             self.assertEqual(run.series.phase, "done")
@@ -273,8 +301,8 @@ class DailySessionTest(unittest.TestCase):
         game = GameContext(activity=DailyActivity())
         game.device.serial = "mock"
         for now, expected in [
-            (noon + 1, None),
-            (noon + 2600, None),
+            (noon + 1, "store"),
+            (noon + 2600, "store"),
             (noon + 2601, "patrol"),
             (noon + 30000, "patrol"),
         ]:
@@ -354,3 +382,68 @@ class DailySessionTest(unittest.TestCase):
             self.step(run, offer)
             self.assertIsNone(run.series.tasks["patrol"].pending)
             self.assertEqual(self.phone.tap.call_count, 2)
+
+    def test_complete_route_restores_pending_sweep_and_replays_decisions(self):
+        home = dict(HOME, store_icon=True, energy_icon=True, vip_y=211, modes=True, quests=True)
+        self.phone.send_input.return_value = True
+
+        def enter(run):
+            self.step(run, home)
+            self.step(run, home)
+
+        top = dict(screen="modes", bottom=False)
+        bottom = dict(top, bottom=True)
+        ticket = dict(screen="sweep", mode="mine", tickets=1)
+        with self.run_in("route") as run:
+            enter(run)
+            self.step(run, dict(PATROL, seconds=400, dot=False))
+            enter(run)
+            self.step(run, dict(screen="chests", silver=None, obsidian=None))
+            self.step(run, dict(screen="gems", offer=None))
+            self.step(run, dict(screen="coins", offer=None))
+            enter(run)
+            self.step(run, dict(screen="energy", pack=False, ads=0))
+            enter(run)
+            self.step(run, dict(screen="vip", available=False))
+            enter(run)
+            self.step(run, top)
+            self.step(run, ticket)
+        with self.run_in("route") as run:
+            taps = self.phone.tap.call_count
+            self.step(run, ticket)
+            self.assertEqual(self.phone.tap.call_count, taps)
+            self.step(run, dict(screen="notice", footer_y=623))
+            self.step(run, dict(screen="daily_reward"))
+            self.step(run, dict(ticket, tickets=0))
+            self.step(run, top)
+            self.step(run, bottom)
+            self.step(run, dict(ticket, mode="pet", tickets=0))
+            self.step(run, bottom)
+            offer = dict(screen="dive", tickets=1, cost=1)
+            self.step(run, offer, dict(offer, cost=None))
+            self.step(run, offer)
+            self.step(run, dict(screen="dive_modifiers"))
+            self.step(
+                run,
+                dict(
+                    screen="dive_skills", skills=["Skilled Fighter", "Ice Mastery", "Darkside"]
+                ),
+            )
+            self.step(run, dict(screen="dive_board", depth=1))
+            self.step(run, dict(screen="dive_result"))
+            self.step(run, dict(screen="dive", tickets=0))
+            self.step(run, top)
+            enter(run)
+            self.step(run, dict(screen="quests", milestone=None))
+            enter(run)
+            self.assertEqual(run.series.phase, "done")
+            self.assertEqual(run.series.finished, set(run.series.tasks))
+            self.assertEqual(self.phone.send_input.call_count, 2)
+            self.phone.hold.assert_called_once()
+            actions = [
+                row[0]
+                for row in run.db.execute("SELECT action FROM log WHERE action IS NOT NULL")
+            ]
+            self.assertEqual(actions.count("sweep"), 1)
+            self.assertEqual(actions.count("dive_start"), 1)
+        self.assertEqual(replay(self.root / "route")["matched"], len(actions))

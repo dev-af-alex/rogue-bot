@@ -4,7 +4,8 @@ Run `git status --short --branch` first. Preserve existing changes. Read the rel
 
 | Task | Start here |
 |---|---|
-| Modes, actions, state, OCR, Daily Routine, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
+| Daily Routine, rewards and Dungeon Dive | [Daily tasks](docs/task-map.md#game-and-recognition) · [Running](docs/running.md#daily-routine) · [Session (RU)](docs/session.md#daily-routine) |
+| Modes, actions, state, OCR, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
 | Character, Rogue HQ, Build Planner and Android catalogs | [Build (RU)](docs/build.md) · [Game and recognition](docs/task-map.md#game-and-recognition) · [Dashboard API](docs/dashboard.md#character-stats) |
 | Character stats, inventory scans, equipment, runes and damage | [Build (RU)](docs/build.md) · [Task map](docs/task-map.md#game-and-recognition) |
 | ADB, video, emulator power, recovery and updates | [Devices and recovery](docs/task-map.md#devices-and-recovery) · [Launch profiles](docs/task-map.md#launch-profiles) · [AVD setup](docs/emulator.md) |

@@ -37,6 +37,8 @@ function drawHistory() {
         v.skills?.filter(Boolean).join(' · ') || t('reason.' + v.reason, {}, v.reason || '');
       if (v.screen === 'patrol' && Number.isInteger(v.seconds))
         detail.textContent = new Date(v.seconds * 1000).toISOString().slice(11, 19);
+      if (action === 'claim_quest') detail.textContent = v.title;
+      if (action === 'sweep') detail.textContent = v.mode === 'mine' ? 'Crystal Mines' : 'Pet Kingdom';
       if (action === 'quick_energy') detail.textContent = t('form.energy', { value: v.cost });
       if (action === 'ready')
         detail.textContent = ['Elite', t('history.chapter', { level: v.level }), v.map_name]

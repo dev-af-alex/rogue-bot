@@ -5,6 +5,7 @@ from typing import Protocol
 
 from rogue_bot.domain import fishing
 from rogue_bot.domain.daily import DailyActivity
+from rogue_bot.domain.daily_modes import DailyModes
 from rogue_bot.domain.decisions import Decision, campaign_action
 from rogue_bot.domain.navigation import OverlayHandler
 from rogue_bot.domain.observations import CampaignObservation
@@ -25,10 +26,14 @@ class ActivityPolicy(Protocol):
 @dataclass(frozen=True)
 class DailyPolicy:
     activity: DailyActivity
+    skills: SkillPolicy | None = None
 
     def plan(self, view: View) -> Decision:
-        if view["screen"] == "notice" and self.activity.phase in {"initial", "returning"}:
+        if view["screen"] == "notice":
             return Decision(*OverlayHandler.close_notice(view))
+        task = self.activity.tasks.get(self.activity.phase)
+        if view["screen"] == "dive_skills" and isinstance(task, DailyModes) and self.skills:
+            return Decision(*task.dive.choose(dict(view), self.skills))
         return Decision(*self.activity.plan(view))
 
     def confirm(self, view: View, action: str) -> None:

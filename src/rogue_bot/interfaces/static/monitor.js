@@ -80,7 +80,7 @@ function drawProgress(s) {
   const daily = s.options.mode === 'daily';
   $('runBar').hidden = fishing || daily;
   if (daily) {
-    $('runProgress').textContent = t('form.patrol');
+    $('runProgress').textContent = t('form.daily_summary');
     return;
   }
   $('runBar').max = s.options.runs;

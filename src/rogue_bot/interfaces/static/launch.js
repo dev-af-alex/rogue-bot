@@ -45,7 +45,7 @@ function drawOptions() {
     const icon = { elite: 'star', fishing: 'fish', daily: 'calendar' }[id] || 'map';
     b.innerHTML = '<svg><use href="#' + icon + '"/></svg><b></b><small></small>';
     b.querySelector('b').textContent = m.title;
-    if (id === 'daily') bind(b.querySelector('small'), 'form.patrol');
+    if (id === 'daily') bind(b.querySelector('small'), 'form.daily_summary');
     else if (id === 'fishing') bind(b.querySelector('small'), 'form.bait', { count: 1 });
     else bind(b.querySelector('small'), 'form.energy', { value: m.energy });
     b.onclick = () => selectMode(id);

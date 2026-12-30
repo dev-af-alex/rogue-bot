@@ -58,6 +58,8 @@ flowchart TB
 | [skill_cards.py](../src/rogue_bot/adapters/vision/skill_cards.py) | Слоты, навыки и этапы POWER UP | [test_skill_cards.py](../tests/test_skill_cards.py) |
 | [events.py](../src/rogue_bot/adapters/vision/events.py) | Карточки событий, подтверждения потерь и проклятия | [test_event_choices.py](../tests/test_event_choices.py) |
 | [minigames.py](../src/rogue_bot/adapters/vision/minigames.py) | Dice Battle, сундуки, награды, вход в шахту и вращение | [test_lucky_treasure.py](../tests/test_lucky_treasure.py) · [test_miner.py](../tests/test_miner.py) |
+| [daily_rewards.py](../src/rogue_bot/adapters/vision/daily_rewards.py), [daily_ads.py](../src/rogue_bot/adapters/vision/daily_ads.py) | Магазин, энергия, VIP, квесты и закрытие рекламы | [test_daily_rewards.py](../tests/test_daily_rewards.py) |
+| [daily_modes.py](../src/rogue_bot/adapters/vision/daily_modes.py) | Билеты, зачистки и Dungeon Dive | [test_daily_modes.py](../tests/test_daily_modes.py) |
 | [daily.py](../src/rogue_bot/adapters/vision/daily.py) | Daily Routine, таймер Patrol, метка и счётчики Quick Patrol, валюта и стоимость | [test_daily.py](../tests/test_daily.py) |
 | [fishing.py](../src/rogue_bot/adapters/vision/fishing.py) | Заброс, натяжение, озёра, обмен и награды | [test_fishing.py](../tests/test_fishing.py) · [обмен](../tests/test_fishing_exchange.py) · [награды](../tests/test_fishing_rewards.py) |
 

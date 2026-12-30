@@ -60,8 +60,9 @@ class Autonomy:
                 if self.update(phone):
                     deadline = time.monotonic() + self.device.game_screen_timeout
                 continue
-            if run and run.series.mode == "daily" and run.series.phase == "patrol":
-                if daily.detect(frame, run.series):
+            if run and run.series.mode == "daily" and run.series.phase in run.series.tasks:
+                panel = daily.detect(frame, run.series)
+                if panel and (panel["screen"] != "wait" or panel.get("reason") == "dive_auto"):
                     return
             menu = entry_screen(frame, level)
             if playing and run and menu and menu["screen"] == "notice":

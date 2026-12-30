@@ -28,7 +28,7 @@ class Rejected:
 @dataclass
 class ActionVerifier:
     game: GameContext
-    dialog_seen: tuple[str, float] | None = None
+    dialog_seen: tuple[dict, float] | None = None
 
     def verify(self, phone, snapshot, view, point) -> Verified | Rejected:
         activity = self.game.activity
@@ -80,10 +80,15 @@ class ActionVerifier:
             if view["multiplier"] <= previous.view["multiplier"]:
                 raise RuntimeError(Message("no_transition", action="speed"))
         # NEXT and Continue appear before the dialog accepts taps.
-        if screen in {"power_next", "modifiers"} and capture in ("grpc", "grpc-rgb"):
+        if screen in {
+            "power_next",
+            "modifiers",
+            "dive_modifiers",
+            "dive_skills",
+        } and capture in ("grpc", "grpc-rgb"):
             now = clock()
-            if self.dialog_seen is None or self.dialog_seen[0] != screen:
-                self.dialog_seen = screen, now
+            if self.dialog_seen is None or self.dialog_seen[0] != view:
+                self.dialog_seen = view, now
             if now - self.dialog_seen[1] < 0.6:
                 return Wait("transition")
         self.dialog_seen = None

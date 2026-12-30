@@ -2,7 +2,7 @@
 
 from rogue_bot.adapters.vision import daily
 from rogue_bot.application.scheduler import Scheduler, Task
-from rogue_bot.domain.daily import PATROL_INTERVAL, Patrol
+from rogue_bot.domain.daily import PATROL_INTERVAL
 
 
 class DailyRoutine:
@@ -13,6 +13,7 @@ class DailyRoutine:
         start = self.clock.start_time(self.now())
         # Patrol time shows whole seconds. The first eligible reading is 02:00:01.
         tasks = [Task("patrol") if start is None else Task.patrol(start + 1)]
+        tasks.extend(Task(name) for name in self.activity.tasks if name != "patrol")
         self.schedule = Scheduler(game, tasks)
 
     def recognize(self, frame):
@@ -23,22 +24,21 @@ class DailyRoutine:
             view["task"] = task.name if task else None
             if not task and not activity.finished:
                 view["reason"] = "patrol_early"
-        # Never try to interact with an ad. Wait for the game to return or
-        # the session idle timeout, including on an unchanged counter.
-        patrol = activity.tasks.get(activity.phase)
-        if (
-            isinstance(patrol, Patrol)
-            and patrol.pending is not None
-            and patrol.pending.counter == "ads"
-            and (
-                not view
-                or (
-                    view["screen"] == "quick_patrol"
-                    and view.get("ads") == patrol.pending.before
-                )
-            )
+        # Keep the receipt while a video or its original button remains visible.
+        if activity.awaiting_ad and (
+            not view or (view["screen"] != "notice" and not activity.plan(view)[0])
         ):
             return {"screen": "wait", "reason": "patrol_ad"}
+        if not view and activity.last_action in {
+            "dive_finish",
+            "quest_chest",
+            "quest_continue",
+            "quest_cards",
+            "collect_daily",
+            "silver_free",
+            "obsidian_free",
+        }:
+            return {"screen": "wait", "reason": "transition"}
         return view or {"screen": "unknown"}
 
     def confirm(self, view, action):

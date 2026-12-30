@@ -17,7 +17,7 @@ from rogue_bot.domain.strategy import SkillPolicy
 
 def policy_for(activity: Activity, *, skills: SkillPolicy | None = None) -> ActivityPolicy:
     if isinstance(activity, DailyActivity):
-        return DailyPolicy(activity)
+        return DailyPolicy(activity, skills if skills is not None else policy())
     if isinstance(activity, FishingActivity):
         return FishingPolicy(activity)
     if isinstance(activity, CampaignActivity):

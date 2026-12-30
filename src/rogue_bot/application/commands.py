@@ -48,6 +48,12 @@ class ScrollChapters:
 
 
 @dataclass(frozen=True)
+class ScrollDaily:
+    action: Literal["scroll_coins", "scroll_modes"]
+    point = None
+
+
+@dataclass(frozen=True)
 class Cast:
     point: Point
     at: float
@@ -61,7 +67,7 @@ class Reel:
     action = "reel"
 
 
-type Gesture = Tap | Hold | ScrollChapters | Cast | Reel
+type Gesture = Tap | Hold | ScrollChapters | ScrollDaily | Cast | Reel
 
 
 def command_for(
@@ -70,6 +76,8 @@ def command_for(
     action, point = decision
     if action in ("done", "patrol_reset"):
         return RecordOnly(action)
+    if action in ("scroll_coins", "scroll_modes"):
+        return ScrollDaily(action)
     if action in SCROLL:
         return ScrollChapters(action)
     if not action or point is None:

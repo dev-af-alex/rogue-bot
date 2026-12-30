@@ -4,16 +4,25 @@ import re
 
 import cv2
 
-from rogue_bot.adapters.vision.entry import energy_balance, entry_screen, footer_cross
+from rogue_bot.adapters.vision import daily_ads, daily_modes
+from rogue_bot.adapters.vision import daily_rewards as rewards
+from rogue_bot.adapters.vision.entry import (
+    energy_balance,
+    entry_screen,
+    event_notice,
+    footer_cross,
+)
 from rogue_bot.adapters.vision.ocr import crop, read
 from rogue_bot.adapters.vision.pixels import near
 from rogue_bot.domain.daily import PATROL_CAP, PATROL_INTERVAL, Patrol
+from rogue_bot.domain.daily_modes import DailyModes
+from rogue_bot.domain.daily_rewards import Energy, Quests, Store, VipCards
 
 
 def patrol_seconds(text):
-    match = re.fullmatch(r"Patrol time:\s*(\d{2}):([0-5]\d):([0-5]\d)", text, re.I)
+    match = re.fullmatch(r"Patrol time:\s*(?:(\d{2}):)?([0-5]\d):([0-5]\d)", text, re.I)
     if match:
-        hours, minutes, seconds = map(int, match.groups())
+        hours, minutes, seconds = map(int, match.groups("0"))
         total = hours * 3600 + minutes * 60 + seconds
         if total <= PATROL_CAP:
             return total
@@ -42,14 +51,18 @@ def patrol(frame):
     timer = (104, 273, 250, 297)
     seconds = patrol_seconds(read(frame, timer, 120))
     if seconds is None:
+        seconds = patrol_seconds(read(frame, (115, 273, 240, 296), 120))
+    if seconds is None:
         seconds = patrol_seconds(read(frame, timer, 0))
     return dict(screen="patrol", seconds=seconds, dot=red_dot(frame))
 
 
 def remaining(frame, x):
-    label = read(frame, (x - 42, 424, x + 42, 442), 120)
-    match = re.fullmatch(r"Remaining:\s*(\d{1,2})", label)
-    return int(match[1]) if match else None
+    for threshold in (120, 100, 180):
+        label = read(frame, (x - 42, 424, x + 42, 442), threshold)
+        if match := re.fullmatch(r"Remaining:\s*(\d{1,2})", label):
+            return int(match[1])
+    return None
 
 
 def video_icon(frame):
@@ -64,6 +77,15 @@ def energy_icon(frame):
         if not (b > 155 and g > 180 and min(b, g) - r > 55):
             return False
     return True
+
+
+def quick_balance(frame):
+    balance = energy_balance(frame)
+    if balance is not None:
+        return balance
+    # The notification badge can overlap the left margin of the energy bar.
+    retry = re.fullmatch(r"(\d+)/\d+", read(frame, (140, 51, 185, 66)))
+    return int(retry[1]) if retry else None
 
 
 def quick_patrol(frame):
@@ -84,33 +106,54 @@ def quick_patrol(frame):
         energy_uses=uses,
         free=free,
         cost=cost,
-        energy=energy_balance(frame) if uses else None,
+        energy=quick_balance(frame) if uses else None,
     )
 
 
 def detect(frame, activity):
     state = activity.tasks.get(activity.phase)
-    if isinstance(state, Patrol):
-        return patrol_screen(frame, state)
     if state is not None:
-        return None
+        if notice := event_notice(frame):
+            return notice
+        if activity.awaiting_ad and (close := daily_ads.close_button(frame)):
+            return close
+        return task_screen(frame, state)
     view = entry_screen(frame, activity.level, include_energy=False)
     if view and view["screen"] == "home":
         view["bag"] = read(frame, (168, 510, 206, 530)) == "Patrol"
+        view.update(rewards.home_controls(frame))
     return view
 
 
+def task_screen(frame, state):
+    if isinstance(state, Patrol):
+        panel = patrol_screen(frame, state)
+    elif isinstance(state, Store):
+        panel = rewards.store(frame)
+        if not panel and state.pending and rewards.chest_reward(frame):
+            return {"screen": "chest_reward"}
+    elif isinstance(state, Energy):
+        panel = rewards.energy(frame)
+    elif isinstance(state, DailyModes):
+        panel = daily_modes.detect(frame, state)
+    elif isinstance(state, Quests):
+        panel = rewards.quests(frame)
+        if not panel and state.chest is not None:
+            panel = rewards.quest_reward(frame)
+    elif isinstance(state, VipCards):
+        panel = rewards.vip(frame)
+    else:
+        panel = None
+    if panel:
+        return panel
+    if rewards.reward_prompt(frame):
+        return {"screen": "daily_reward"}
+    return None
+
+
 def patrol_screen(frame, state):
-    if state.claiming or state.pending:
-        for title, prompt in (
-            ((110, 222, 210, 252), (60, 614, 260, 641)),
-            ((111, 291, 210, 319), (72, 642, 251, 666)),
-        ):
-            if (
-                read(frame, title) == "Rewards"
-                and read(frame, prompt) == "Tap anywhere to claim"
-            ):
-                return {"screen": "patrol_reward"}
+    if (state.claiming or state.pending) and rewards.reward_prompt(frame):
+        return {"screen": "patrol_reward"}
     return quick_patrol(frame) if state.quick_open else patrol(frame)
 
 

@@ -591,6 +591,8 @@ def check_panel(browser, url, control):
     expect(page.locator("#localOnly")).to_be_disabled()
     expect(page.locator("#start")).to_have_text("Start Daily Routine")
     expect(page.locator("#help")).to_contain_text("10 energy")
+    expect(page.locator("#route")).to_contain_text("Dungeon Dive")
+    expect(page.locator("#help")).to_contain_text("No gems")
     language.select_option("ru")
     expect(page.locator("#route")).to_contain_text("больше 2 часов")
     language.select_option("en")
