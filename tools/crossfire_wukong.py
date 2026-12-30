@@ -24,7 +24,17 @@ TEMPLATES = {
 
 class Crossfire(Survival):
     def __init__(
-        self, spec: Scenario, wave, ticks, protection_ms, profile, jitter=False, skills=None
+        self,
+        spec: Scenario,
+        wave,
+        ticks,
+        protection_ms,
+        profile,
+        jitter=False,
+        skills=None,
+        *,
+        start=(159, 545),
+        start_at_warning=False,
     ):
         self.spec = spec
         self.groups = profile["groups"] if profile else {}
@@ -41,6 +51,8 @@ class Crossfire(Survival):
             self.scale[name] = velocity, max(0.1, min(1.5, count)) * spec.density
         super().__init__(
             spec.world,
+            start=start,
+            start_at_warning=start_at_warning,
             wave=wave,
             delay=spec.delay,
             ticks=ticks,
