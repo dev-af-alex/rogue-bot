@@ -25,6 +25,9 @@ from rogue_bot.domain.time_attack_sim import BOSSES
 
 def _metadata(args, weights, controls):
     root = Path(__file__).resolve().parents[1]
+    config = dict(capture="grpc", deadline_seconds=900, compensate=True, **asdict(controls))
+    if args.frost_filter:
+        config["frost_filter"] = True
     digest = hashlib.sha256()
     for path in [Path(__file__).resolve(), *sorted((root / "src/rogue_bot").rglob("*.py"))]:
         digest.update(path.relative_to(root).as_posix().encode() + b"\0")
@@ -50,7 +53,7 @@ def _metadata(args, weights, controls):
         controller="neural_boss"
         if args.neural_boss
         else ("tie_break" if weights else "planner"),
-        config=dict(capture="grpc", deadline_seconds=900, compensate=True, **asdict(controls)),
+        config=config,
     )
 
 
@@ -72,6 +75,9 @@ def main():
         "--swipe-guard",
         action="store_true",
         help="Check network dodges and exits across delays",
+    )
+    parser.add_argument(
+        "--frost-filter", action="store_true", help="Exclude Frost Crescent arcs from enemies"
     )
     parser.add_argument("--tempo", choices=("current", "fast", "adaptive"), default="current")
     parser.add_argument("--skills", choices=("current", "attack"), default="current")
@@ -154,6 +160,7 @@ def main():
                         neural_boss=args.neural_boss,
                         boss_policies=boss_policies,
                         controls=controls,
+                        frost_filter=args.frost_filter,
                     )
             except (Exception, KeyboardInterrupt) as exc:
                 if training:

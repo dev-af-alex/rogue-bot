@@ -46,8 +46,10 @@ class TimeAttackRunTest(unittest.TestCase):
             patch("rogue_bot.application.time_attack.monotonic", side_effect=lambda: now),
             patch.object(vision, "ready", return_value=True),
             patch.object(
-                vision, "observe", side_effect=lambda t: Arena((159, 525)) if t < end else None
-            ),
+                vision,
+                "observe",
+                side_effect=lambda t, **kw: Arena((159, 525)) if t < end else None,
+            ) as observe,
             patch.object(vision, "skills", return_value=None),
             patch.object(vision, "supplies", return_value=False),
             patch.object(vision, "result", return_value=None if lose_screen else "6:07.0"),
@@ -56,6 +58,9 @@ class TimeAttackRunTest(unittest.TestCase):
         ):
             session.return_value.__enter__.return_value = drag
             cli.main()
+            self.assertEqual(
+                observe.call_args.kwargs["frost_filter"], "--frost-filter" in options
+            )
             summary = next(Path(root).glob("time-attack/*/summary.json"))
             self.config = json.loads(summary.with_name("metadata.json").read_text())["config"]
             self.assertTrue(drag.release.called)
@@ -73,6 +78,13 @@ class TimeAttackRunTest(unittest.TestCase):
         self.assertEqual(summary["stop_reason"], "SIGTERM")
         self.assertFalse(self.config["wave_exits"])
         self.assertFalse(self.config["swipe_guard"])
+        self.assertNotIn("frost_filter", self.config)
+
+    def test_frost_filter_is_recorded_and_allows_release_on_stop(self):
+        summary, moves = self.simulate(stop_at=12, options=("--frost-filter",))
+        self.assertTrue(self.config["frost_filter"])
+        self.assertEqual(moves, 8)
+        self.assertEqual(summary["stop_reason"], "SIGTERM")
 
     def test_wave_exits_are_recorded_and_release_on_stop(self):
         summary, moves = self.simulate(

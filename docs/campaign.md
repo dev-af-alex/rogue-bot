@@ -107,6 +107,8 @@ With recording enabled, check `stop_reason` in the attempt's `summary.json`. Val
 
 The [recording format and local catalog](wukong-experiments.md#шаг-2-каталог-и-запись-попыток) describe optional labels for the game version (`--game-version`), event (`--event-version`), emulator (`--avd-profile`) and known talents (repeat `--talent`). Omit unknown values.
 
+The experimental [Frost Crescent filter](wukong-experiments.md#фильтр-frost-crescent) (`--frost-filter`) suppresses enemy detections on the hero’s own blue arcs. It is off by default. Overlapping enemies may be missed.
+
 ### Boss fights and movement
 
 The goal is survival time. The clock keeps running during a boss fight. Ordinary waves last about nine seconds, so the pilot clears nearby threats and caps the incentive to chase enemies or XP. Skill choices favor health, healing, Second Wind and crowd control. Cloud Orbs and Max HP can unlock Nimbus Shield.

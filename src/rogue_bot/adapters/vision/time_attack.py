@@ -222,9 +222,49 @@ def _boss(image) -> str | None:
     return "Boss"
 
 
-def _enemies(hsv, boss: str | None) -> tuple[tuple[Point, ...], Point | None]:
+def _frost_templates():
+    # Frost Crescent has a pale outer rim, a blue band and a hollow center.
+    y, x = np.ogrid[:54, -36:36]
+    outer = np.hypot(x, y - 34)
+    inner = np.hypot(x, y - 46)
+
+    def average(region):
+        # Match at one third of the arena resolution. Scores are fractions of
+        # the template region covered by a binary 0/255 mask.
+        patch = cv2.resize(region.astype(np.float32), (24, 18), interpolation=cv2.INTER_AREA)
+        return patch / (255 * patch.sum())
+
+    rim = average((outer <= 33) & (outer > 26) & (y <= 26))
+    band = average((outer <= 26) & (inner > 29) & (y < 37)) - average(inner < 25)
+    return rim, band, ((outer < 40) & (inner > 24)).astype(np.uint8) * 255
+
+
+_FROST_RIM, _FROST_BAND, _FROST_ARC = _frost_templates()
+
+
+def _frost_residual(hsv, blue):
+    def match(mask, template):
+        small = cv2.resize(mask, (106, 231), interpolation=cv2.INTER_AREA)
+        return cv2.matchTemplate(small.astype(np.float32), template, cv2.TM_CCORR)
+
+    cyan = cv2.inRange(hsv, (87, 45, 145), (108, 205, 255))
+    rim = match(cv2.inRange(hsv, (70, 5, 125), (115, 53, 255)), _FROST_RIM)
+    band = match(cyan, _FROST_BAND)
+    score = rim + band
+    peaks = score == cv2.dilate(score, np.ones((3, 3), np.uint8))
+    arcs = np.zeros_like(blue)
+    for y, x in np.argwhere(peaks & (rim >= 0.2) & (band >= 0.5) & (score >= 0.85)) * 3:
+        arcs[y : y + 54, x : x + 72] |= _FROST_ARC
+    # Closely spaced casts can merge into one peak. Keep other shades of blue.
+    return blue & ~(cyan & cv2.dilate(arcs, np.ones((5, 13), np.uint8)))
+
+
+def _enemies(
+    hsv, boss: str | None, *, frost_filter: bool = False
+) -> tuple[tuple[Point, ...], Point | None]:
     blue = cv2.inRange(hsv, (87, 45, 145), (153, 255, 255))
     groups = cv2.morphologyEx(blue, cv2.MORPH_CLOSE, np.ones((6, 10), np.uint8))
+    residual = _frost_residual(hsv, blue) if frost_filter else None
     enemies = []
     center = None
     largest = 0
@@ -236,6 +276,15 @@ def _enemies(hsv, boss: str | None) -> tuple[tuple[Point, ...], Point | None]:
             if area > largest:
                 center = x + w // 2, y + h // 2
                 largest = area
+            continue
+        # Preserve mixed groups when substantial blue remains outside the arcs.
+        if (
+            residual is not None
+            and 22 <= w <= 135
+            and 25 <= h <= 65
+            and cv2.countNonZero(residual[y : y + h, x : x + w]) < 60
+            and cv2.countNonZero(blue[y : y + h, x : x + w]) >= 300
+        ):
             continue
         # Touching wings often join a whole row into one component.
         cols, rows = max(1, round(w / 42)), max(1, round(h / 34))
@@ -296,7 +345,7 @@ def _damage_flash(image) -> bool:
     return bool(min(red(image[130:490, :8]), red(image[130:490, -8:])) >= 40)
 
 
-def observe(frame) -> Arena | None:
+def observe(frame, *, frost_filter: bool = False) -> Arena | None:
     image = _small(frame)
     if not _hud(image) or not (player := _hero(image) or _sliver_hero(frame, image)):
         return None
@@ -312,7 +361,7 @@ def observe(frame) -> Arena | None:
         for x, y, w, h, a in _blobs(green)
         if 7 <= w <= 15 and 6 <= h <= 12 and a >= 35
     )
-    enemies, center = _enemies(hsv, boss)
+    enemies, center = _enemies(hsv, boss, frost_filter=frost_filter)
     shots, large = _shots(hsv, image)
     return Arena(
         hero,

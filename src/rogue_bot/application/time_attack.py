@@ -34,6 +34,7 @@ def play(
     neural_boss: bool = False,
     boss_policies: dict[str, Preference] | None = None,
     controls: Controls = Controls(),
+    frost_filter: bool = False,
 ) -> int:
     """Never enter, retry, revive or dismiss the results screen."""
     if cancelled():
@@ -56,6 +57,7 @@ def play(
                 boss_policies=boss_policies,
                 controls=controls,
             ),
+            frost_filter=frost_filter,
         )
     finally:
         drag.release()
@@ -69,6 +71,7 @@ def _fly(
     training,
     motion: Motion,
     *,
+    frost_filter: bool = False,
     levels: Counter[str] | None = None,
     supplies_taken: int = 0,
     picked: bool = False,
@@ -95,7 +98,7 @@ def _fly(
                 training.event("stop", reason="screen_timeout")
             break
         frame = phone.frame()
-        if arena := vision.observe(frame):
+        if arena := vision.observe(frame, frost_filter=frost_filter):
             recognized = monotonic()
             health.append(arena.hp_width)
             picked = False

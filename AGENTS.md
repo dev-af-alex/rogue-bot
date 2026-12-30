@@ -20,6 +20,7 @@ Run `git status --short --branch` first. Preserve existing changes. Read the rel
 | Wukong candidate and paired confirmation | [Protocol and results](docs/wukong-experiments.md#шаг-9-выбор-кандидата) · [E5](tools/features_wukong.py) · [Frozen comparison](tools/confirm_wukong.py) · [Report](tools/compare_wukong.py) · [Tests](tests/test_wukong_confirmation.py) |
 | Wukong limited game trial | [Protocol and results](docs/wukong-experiments.md#шаг-10-проверка-в-игре) · [Offline CLI](tools/trial_wukong.py) · [Decision replay](tools/audit_wukong.py) · [Tests](tests/test_wukong_trial.py) |
 | Wukong swipe guard | [Regression and validation](docs/wukong-experiments.md#страховка-свайпа) · [Offline CLI](tools/swipe_wukong.py) · [Tests](tests/test_wukong_trial.py) |
+| Wukong Frost Crescent | [Offline checks](docs/wukong-experiments.md#фильтр-frost-crescent) · [Detector](src/rogue_bot/adapters/vision/time_attack.py) · [Pilot](tools/wukong_time_attack.py) (`--frost-filter`) · [Tests](tests/test_time_attack.py) |
 | Modes, actions, state, OCR, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
 | Character, Rogue HQ, Build Planner and Android catalogs | [Build (RU)](docs/build.md) · [Game and recognition](docs/task-map.md#game-and-recognition) · [Dashboard API](docs/dashboard.md#character-stats) |
 | Character stats, inventory scans, equipment, runes and damage | [Build (RU)](docs/build.md) · [Task map](docs/task-map.md#game-and-recognition) |

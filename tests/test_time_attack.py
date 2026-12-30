@@ -35,7 +35,56 @@ def battlefield(*, boss=False, low=False):
     return cv2.resize(image, (1272, 2772), interpolation=cv2.INTER_NEAREST)
 
 
+def frost_crescent(image, x, y):
+    rows, cols = np.ogrid[: image.shape[0], : image.shape[1]]
+    radius = np.hypot(cols - x, rows - y)
+    hollow = np.hypot(cols - x, rows - y - 12) > 28
+    image[hollow & (radius <= 34) & (rows < y + 20)] = (180, 176, 147)
+    image[hollow & (radius <= 27)] = (193, 159, 97)
+
+
 class TimeAttackTest(unittest.TestCase):
+    def test_own_crescents_are_not_four_enemies(self):
+        image = vision._small(battlefield())
+        frost_crescent(image, 127, 570)
+        frost_crescent(image, 145, 570)
+        cv2.circle(image, (145, 551), 4, (110, 46, 255), -1)
+        cv2.circle(image, (145, 551), 2, (255, 255, 255), -1)
+        original = vision.observe(image)
+        arena = vision.observe(image, frost_filter=True)
+        assert original and arena
+        self.assertEqual(len(original.enemies), 5)
+        self.assertIn((145, 551), arena.shots)
+        self.assertEqual(len(arena.enemies), 1)
+        self.assertEqual(arena.shots, original.shots)
+        image[59, 271] = 0
+        self.assertIsNone(vision.observe(image, frost_filter=True))
+
+    def test_frost_filter_keeps_overlapping_enemies_and_boss(self):
+        for boss, width in ((False, 28), (True, 96)):
+            with self.subTest(boss=boss):
+                image = vision._small(battlefield(boss=boss))
+                frost_crescent(image, 150, 300)
+                image[290 : 290 + width, 130 : 130 + width] = (230, 145, 60)
+                original = vision.observe(image)
+                assert original
+                if boss:
+                    self.assertIsNotNone(original.boss_center)
+                else:
+                    self.assertGreater(len(original.enemies), 1)
+                self.assertEqual(vision.observe(image, frost_filter=True), original)
+
+    def test_frost_filter_keeps_shield_and_solid_blue_sprites(self):
+        image = vision._small(battlefield())
+        cv2.circle(image, (159, 500), 38, (200, 180, 95), 2)
+        frost_crescent(image, 160, 300)
+        cv2.circle(image, (160, 312), 29, (193, 159, 97), -1)
+        original = vision.observe(image)
+        assert original
+        self.assertEqual(original.hero, (159, 500))
+        self.assertGreater(len(original.enemies), 1)
+        self.assertEqual(vision.observe(image, frost_filter=True), original)
+
     def test_shield_confirms_occluded_hero_before_cloud_decoy(self):
         image = vision._small(battlefield(boss=True))
         image[81:90, 109:210] = 255
