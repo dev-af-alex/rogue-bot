@@ -63,6 +63,10 @@ def _check_action(row, contact, issues):
             row["sent_at"],
         ):
             issues["contact_mismatch"] += 1
+        if row.get("motion_at") is not None:
+            if pressed:
+                times.append(contact["finished"])
+            times.append(row["motion_at"])
     elif row["sent_at"] is not None or (
         pressed
         and not (

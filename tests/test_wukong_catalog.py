@@ -69,6 +69,35 @@ class RecordingTest(unittest.TestCase):
         source.write_text("".join(json.dumps(row) + "\n" for row in rows))
         self.assertIn("contact_id", attempt(log)["issues"])
 
+    def test_motion_timestamp_used_after_contact_is_recorded(self):
+        phone = Mock()
+
+        def frame():
+            phone.last = VideoFrame(self.frame, phone.frame.call_count, monotonic(), 1)
+            return self.frame
+
+        phone.frame.side_effect = frame
+        phone._guard_input_frame.side_effect = lambda: (None, phone.last)
+        with (
+            closing(TrainingLog(self.root)) as log,
+            patch.object(vision, "ready", return_value=True),
+            patch.object(vision, "observe", return_value=Arena((159, 600))),
+            patch.object(Motion, "sent", autospec=True) as sent,
+        ):
+            drag = Drag(
+                phone, lambda point, pressure: log.contact(point, pressure, monotonic())
+            )
+            play(phone, lambda: sent.called, drag=drag, training=log)
+        events = list(
+            map(json.loads, (log.directory / "samples.jsonl").read_text().splitlines())
+        )
+        contact, flight, release = events[-3:]
+        self.assertEqual(flight["motion_at"], sent.call_args.args[-1] - log.start)
+        self.assertGreaterEqual(flight["motion_at"], contact["finished"])
+        self.assertLessEqual(flight["motion_at"], flight["elapsed"])
+        self.assertFalse(release["pressure"])
+        self.assertEqual(attempt(log.directory)["issues"], {})
+
     def test_press_without_flight_is_incomplete(self):
         log = self.command_log(abrupt=True)
         self.assertIn("missing_flight", attempt(log)["issues"])

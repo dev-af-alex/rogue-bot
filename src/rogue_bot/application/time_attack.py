@@ -61,12 +61,22 @@ def play(
         drag.release()
 
 
-def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
+def _fly(
+    phone,
+    cancelled,
+    report,
+    drag,
+    training,
+    motion: Motion,
+    *,
+    levels: Counter[str] | None = None,
+    supplies_taken: int = 0,
+    picked: bool = False,
+) -> int:
     last_seen = monotonic()
-    picked = False
     moves = 0
-    levels: Counter[str] = Counter()
-    supplies_taken = 0
+    if levels is None:
+        levels = Counter()
     health: deque[int] = deque(maxlen=6)
     shots, enemies = Tracker(), Tracker(90)
     generation = None
@@ -141,6 +151,7 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
             path = decision.path
             move = path[0] if path else None
             sent = False
+            motion_at = None
             skip = None
             if training:
                 training.begin_command()
@@ -160,7 +171,8 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
 
                     sent = drag.move(arena.hero, move, stop)
                     if sent:
-                        motion.sent(arena.hero, move, monotonic())
+                        motion_at = monotonic()
+                        motion.sent(arena.hero, move, motion_at)
                         moves += 1
                     else:
                         skip = drag.skip_reason
@@ -189,6 +201,7 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
                         recognized=recognized,
                         planning=planning,
                         decided=decided,
+                        motion_at=motion_at,
                         decision=decision,
                         skip_reason=skip,
                         contact=drag.point,

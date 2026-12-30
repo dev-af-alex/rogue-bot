@@ -135,6 +135,30 @@ class TimeAttackTest(unittest.TestCase):
         self.assertEqual(low.hp_width, 6)
         self.assertIsNotNone(vision.observe(battlefield(boss=True)))
 
+    def test_subpixel_health_requires_bar_number_hero_cloud_and_hud(self):
+        frame = battlefield()
+        frame[1857:1878, 449:586] = (23, 12, 31)
+        frame[1860:1874, 452:454] = (73, 72, 255)
+        frame[1812:1832, 452:466] = 245
+        frame[1930:1970, 616:656] = (45, 59, 230)
+        # A two-pixel strip disappears when the frame is reduced fourfold.
+        self.assertIsNone(vision._hero(vision._small(frame)))
+        arena = vision.observe(frame)
+        assert arena
+        self.assertEqual((arena.hero, arena.hp_width), ((159, 500), 1))
+        for region in (
+            np.s_[1857:1878, 455:586],
+            np.s_[1860:1874, 452:454],
+            np.s_[1812:1832, 452:466],
+            np.s_[1930:1970, 616:656],
+            np.s_[2040:2100],
+            np.s_[:400],
+        ):
+            with self.subTest(region=region):
+                copy = frame.copy()
+                copy[region] = 0
+                self.assertIsNone(vision.observe(copy))
+
     def test_no_hud_or_hero(self):
         for region in [np.s_[:400], np.s_[1800:]]:
             frame = battlefield()

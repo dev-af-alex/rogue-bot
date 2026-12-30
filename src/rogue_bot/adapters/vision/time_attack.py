@@ -127,6 +127,35 @@ def _hero(image) -> tuple[Point, int] | None:
     return _shielded_hero(image) or _cloud_hero(image)
 
 
+def _sliver_hero(frame, image) -> tuple[Point, int] | None:
+    # At 2 HP only two native columns remain. Averaging four columns erases red.
+    if frame.shape[:2] != (2772, 1272):
+        return None
+    red = cv2.inRange(frame[1400:2496, :1008], (62, 63, 240), (86, 87, 255))
+    for left, top, w, h, area in _blobs(red):
+        if not (1 <= w <= 4 and 12 <= h <= 16 and area >= 0.9 * w * h):
+            continue
+        x, y = left // 4, 350 + top // 4
+        if not (4 <= x < 252 and 350 < y < 620):
+            continue
+        # Require the empty dark bar, its white value, red costume and gold cloud.
+        bar = image[y : y + 5, x + 1 : x + 32]
+        if cv2.countNonZero(cv2.inRange(bar, (15, 5, 20), (35, 20, 40))) < 90:
+            continue
+        number = image[y - 13 : y - 2, x - 1 : x + 9]
+        if cv2.countNonZero(cv2.inRange(number, (175, 175, 175), (255, 255, 255))) < 7:
+            continue
+        cx, cy = _marker(image, x + 46, y + 35)
+        costume = image[cy - 27 : cy + 5, cx - 13 : cx + 13]
+        cloud = image[cy + 6 : cy + 30, cx - 20 : cx + 20]
+        if (
+            cv2.countNonZero(cv2.inRange(costume, (0, 0, 180), (120, 125, 255))) >= 60
+            and cv2.countNonZero(cv2.inRange(cloud, (0, 115, 180), (145, 255, 255))) > 140
+        ):
+            return (cx, cy), 1
+    return None
+
+
 def _cloud_hero(image) -> tuple[Point, int] | None:
     # The left edge stays fixed when the HP bar shrinks and turns red.
     bars = cv2.inRange(image, (65, 185, 65), (120, 237, 120))
@@ -269,7 +298,7 @@ def _damage_flash(image) -> bool:
 
 def observe(frame) -> Arena | None:
     image = _small(frame)
-    if not _hud(image) or not (player := _hero(image)):
+    if not _hud(image) or not (player := _hero(image) or _sliver_hero(frame, image)):
         return None
     hero, width = player
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
