@@ -1,0 +1,274 @@
+"""Wukong Time Attack on the English 1272 × 2772 layout."""
+
+import re
+
+import cv2
+import numpy as np
+
+from rogue_bot.adapters.vision import ocr
+from rogue_bot.domain.time_attack import Arena, Point
+
+COLUMNS = (65, 159, 253)
+# The countdown shrinks onto a fixed 56 px white rim.
+_Y, _X = np.ogrid[-58:59, -58:59]
+_RIM = (np.abs(np.hypot(_X, _Y) - 56) < 1.5).astype(np.uint8)
+
+
+def _small(frame):
+    return cv2.resize(frame, (318, 693), interpolation=cv2.INTER_AREA)
+
+
+def _hud(image, dim=False):
+    # The skull, EXP badge and timer background remain fixed as the map scrolls.
+    # Animated rays behind rewards can brighten the dimmed HUD.
+    tolerance = 30 if dim else 14
+    factor = 0.3 if dim else 1.0
+
+    def matches(*samples):
+        return all(
+            np.max(np.abs(image[y, x] - np.array(color) * factor)) < tolerance
+            for x, y, color in samples
+        )
+
+    # The reward animation can cover the left side of the timer with stars.
+    timer = matches((271, 59, (45, 21, 26))) and (dim or matches((177, 60, (45, 21, 26))))
+    wave = matches(
+        (110, 50, (186, 194, 227)),
+        (102, 55, (157, 164, 198)),
+        (36, 52, (48, 147, 73)),
+        (221, 50, (45, 21, 26)),
+    )
+    # The skull replaces the EXP badge and a boss health bar appears.
+    boss = matches(
+        (35, 50, (186, 194, 227)), (27, 55, (162, 170, 203)), (300, 81, (42, 19, 24))
+    )
+    return timer and (wave or boss)
+
+
+def ready(frame) -> bool:
+    return (
+        _hud(_small(frame))
+        and ocr.read(frame, (94, 234, 225, 262)) == "Time Attack"
+        and ocr.read(frame, (47, 610, 270, 636)) == "Hold and drag below Wukong"
+    )
+
+
+def supplies(frame) -> bool:
+    image = _small(frame)
+    return (
+        _hud(image, dim=True)
+        and all(
+            np.max(np.abs(image[500, x].astype(int) - (59, 224, 192))) < 14 for x in (108, 210)
+        )
+        and ocr.read(frame, (83, 144, 234, 178)) == "Battle Supplies"
+        and ocr.read(frame, (98, 484, 220, 518)) == "Take"
+    )
+
+
+def skills(frame) -> tuple[str, ...] | None:
+    if not _hud(_small(frame), dim=True):
+        return None
+    # Opening the synergies row shifts the entire panel up.
+    for offset in (0, -15):
+        if (
+            ocr.read(frame, (111, 151 + offset, 202, 181 + offset)) == "Level Up!"
+            and ocr.read(frame, (105, 187 + offset, 215, 205 + offset)) == "Pick one skill"
+        ):
+            names = tuple(
+                ocr.read(frame, (x - 45, 285 + offset, x + 45, 306 + offset)) for x in COLUMNS
+            )
+            return names if all(sum(c.isalpha() for c in name) >= 3 for name in names) else None
+    return None
+
+
+def _blobs(mask):
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(mask)[2][1:]:
+        yield int(x), int(y), int(w), int(h), int(area)
+
+
+def _marker(image, cx: int, cy: int) -> Point:
+    # The white contact disc is centered on Wukong. A projectile can
+    # obscure the leading part of the HP bar and bias its x coordinate.
+    patch = image[cy - 10 : cy + 11, cx - 18 : cx + 13]
+    white = cv2.inRange(patch, (175, 175, 175), (255, 255, 255))
+    for x, y, w, h, area in _blobs(white):
+        if 9 <= w <= 13 and 9 <= h <= 13 and 65 <= area <= 135:
+            return cx - 18 + x + w // 2, cy - 10 + y + h // 2
+    return cx, cy
+
+
+def _hero(image) -> tuple[Point, int] | None:
+    # The left edge stays fixed when the HP bar shrinks and turns red.
+    bars = cv2.inRange(image, (65, 185, 65), (120, 237, 120))
+    bars |= cv2.inRange(image, (62, 63, 240), (86, 87, 255))
+    for x, y, w, h, area in _blobs(bars):
+        if x < 252 and 350 < y < 620 and 1 <= w <= 35 and 2 <= h <= 4 and area >= w * 1.5:
+            cx, cy = x + 46, y + 35
+            if x < 10:
+                # The HP bar sticks to the border while the hero keeps moving.
+                gold = cv2.inRange(image[cy + 6 : cy + 30, :76], (0, 115, 180), (145, 255, 255))
+                pixels = np.nonzero(gold)[1]
+                if len(pixels) > 140:
+                    cx = int(np.median(pixels))
+            if cx >= 18:
+                cx, cy = _marker(image, cx, cy)
+            cloud = image[cy + 6 : cy + 30, max(0, cx - 20) : cx + 20]
+            if cv2.countNonZero(cv2.inRange(cloud, (0, 115, 180), (145, 255, 255))) > 140:
+                return (cx, cy), w
+    return None
+
+
+def _warnings(image, hero_y: int) -> tuple[Point, ...]:
+    # The Owl telegraphs a fan of red lanes. Ignore isolated red sprites.
+    mask = cv2.inRange(image, (32, 18, 98), (85, 75, 183))
+    if cv2.countNonZero(mask[300:640]) < 4500:
+        return ()
+    strip = mask[hero_y - 60 : hero_y + 60]
+    cells = cv2.resize(strip, (32, 12), interpolation=cv2.INTER_AREA)
+    return tuple(
+        (int(x) * 10 + 5, hero_y - 55 + int(y) * 10) for y, x in np.argwhere(cells > 85)
+    )
+
+
+def _shelter(image) -> Point | None:
+    field = image[290:]
+    red = cv2.subtract(field[:, :, 2], field[:, :, 0])
+    if np.count_nonzero(red > 14) < red.size * 0.6:
+        return None
+    white = cv2.inRange(field, (170, 170, 170), (255, 255, 255))
+    # Padding allows a clipped rim and keeps coordinates relative to the center.
+    scores = cv2.matchTemplate(np.pad(white, 58), _RIM, cv2.TM_CCORR)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score >= 460 * 255 and y >= 80:
+        return x, y + 290
+    return None
+
+
+def _boss(image) -> str | None:
+    # Only use this after _hud. The skull moves left during a boss fight.
+    if image[50, 35, 2] < 180:
+        return None
+    white = cv2.inRange(image[79:94, 70:248], (175, 175, 175), (255, 255, 255))
+    # Stable caption widths on this layout avoid OCR in the flight loop.
+    left, _, width, _ = cv2.boundingRect(white)
+    if abs(left + width / 2 - 89) < 4:
+        for expected, name in (
+            (59, "Bat Queen"),
+            (101, "Thunder Owl King"),
+            (87, "Lantern Demon"),
+            (73, "Frost Dragon"),
+        ):
+            if abs(width - expected) <= 3:
+                return name
+    return "Boss"
+
+
+def _enemies(hsv, boss: str | None) -> tuple[tuple[Point, ...], Point | None]:
+    blue = cv2.inRange(hsv, (87, 45, 145), (153, 255, 255))
+    groups = cv2.morphologyEx(blue, cv2.MORPH_CLOSE, np.ones((6, 10), np.uint8))
+    enemies = []
+    center = None
+    largest = 0
+    for x, y, w, h, area in _blobs(groups):
+        if w < 15 or h < 13 or area < 150 or area < w * h * 0.16:
+            continue
+        # Do not model a single large boss as a formation of smaller enemies.
+        if boss and w >= 78 and h >= 70 and area > 2600 and w < 235:
+            if area > largest:
+                center = x + w // 2, y + h // 2
+                largest = area
+            continue
+        # Touching wings often join a whole row into one component.
+        cols, rows = max(1, round(w / 42)), max(1, round(h / 34))
+        for i in range(cols):
+            for j in range(rows):
+                enemies.append((x + int((i + 0.5) * w / cols), y + int((j + 0.5) * h / rows)))
+    if boss == "Thunder Owl King":
+        # Pale wing feathers stay visible through the Owl's damage flashes.
+        panel = hsv[130:390]
+        feathers = cv2.inRange(panel, (16, 40, 180), (32, 255, 255))
+        feathers |= cv2.inRange(panel, (87, 24, 112), (135, 255, 255))
+        wings = cv2.morphologyEx(feathers, cv2.MORPH_CLOSE, np.ones((9, 12), np.uint8))
+        for x, y, w, h, area in _blobs(wings):
+            if 80 < w < 177 and 70 < h < 180 and area > 3200:
+                center = x + w // 2, 130 + y + h // 2
+                break
+    # Lantern Demon is red. Restrict its search to the upper boss area to
+    # avoid matching Wukong, his clones or the red warning lanes.
+    red = cv2.inRange(hsv[110:400], (0, 165, 114), (6, 255, 255))
+    demon = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((14, 20), np.uint8))
+    for x, y, w, h, area in _blobs(demon):
+        if 85 <= w <= 165 and 75 <= h <= 145 and area > 3800:
+            demon_center = (x + w // 2, 110 + y + h // 2)
+            if boss:
+                center = demon_center
+            else:
+                enemies.append(demon_center)
+    return tuple(enemies), center
+
+
+def _shots(hsv, image) -> tuple[tuple[Point, ...], tuple[Point, ...]]:
+    pink = cv2.inRange(hsv, (165, 155, 190), (179, 255, 255))
+    orange = cv2.inRange(hsv, (5, 180, 210), (22, 255, 255))
+    purple = cv2.inRange(hsv, (131, 120, 190), (141, 255, 255))
+    # Neighbouring rings merge in a volley. Their bright cores stay separate.
+    rims = pink | orange | purple
+    cores = cv2.inRange(image, (165, 165, 165), (255, 255, 255))
+    cores &= cv2.dilate(rims, np.ones((9, 9), np.uint8))
+    shots = []
+    large = []
+    for x, y, w, h, area in _blobs(cores):
+        if not (3 <= w <= 9 and 3 <= h <= 9 and 7 <= area <= 65):
+            continue
+        cx, cy = x + w // 2, y + h // 2
+        if cx < 5 or cy < 5:
+            continue
+        if cv2.countNonZero(rims[cy - 5 : cy + 6, cx - 5 : cx + 6]) >= 16:
+            shots.append((cx, cy))
+            if w >= 7 or h >= 7:
+                large.append((cx, cy))
+    return tuple(shots), tuple(large)
+
+
+def observe(frame) -> Arena | None:
+    image = _small(frame)
+    if not _hud(image) or not (player := _hero(image)):
+        return None
+    hero, width = player
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    boss = _boss(image)
+    hsv[: 105 if boss else 72] = 0
+    # Ignore wave progress on the left.
+    hsv[245:466, :40] = 0
+    green = cv2.inRange(hsv, (32, 140, 170), (70, 255, 255))
+    gems = tuple(
+        (x + w // 2, y + h // 2)
+        for x, y, w, h, a in _blobs(green)
+        if 7 <= w <= 15 and 6 <= h <= 12 and a >= 35
+    )
+    enemies, center = _enemies(hsv, boss)
+    shots, large = _shots(hsv, image)
+    return Arena(
+        hero,
+        enemies,
+        shots,
+        gems,
+        _warnings(image, hero[1]),
+        width,
+        boss,
+        center,
+        large,
+        shelter=_shelter(image) if boss == "Lantern Demon" else None,
+    )
+
+
+def result(frame) -> str | None:
+    # A missing hero is usually a hit flash, not the end of the run.
+    if _hud(_small(frame)):
+        return None
+    if ocr.read(frame, (104, 166, 215, 196)) != "Run over":
+        return None
+    if ocr.read(frame, (104, 195, 216, 220)) != "Time Attack":
+        return None
+    value = ocr.read(frame, (107, 235, 212, 276))
+    return value if re.fullmatch(r"\d+:[0-5]\d[.]\d", value) else None

@@ -5,6 +5,10 @@ Run `git status --short --branch` first. Preserve existing changes. Read the rel
 | Task | Start here |
 |---|---|
 | Daily Routine, rewards and Dungeon Dive | [Daily tasks](docs/task-map.md#game-and-recognition) · [Running](docs/running.md#daily-routine) · [Session (RU)](docs/session.md#daily-routine) |
+| Wukong Time Attack | [One attempt and training data](docs/campaign.md#wukong-time-attack) · [Linux user service](tools/wukong_time_attack.sh) · [Skills](docs/cloud-flight.md) · [Task map](docs/task-map.md#game-and-recognition) |
+| Wukong dodge simulator and PPO | [Fine-tuning and boss models](docs/campaign.md#offline-dodge-training) · [Training CLI](tools/train_wukong.py) · [Simulation tests](tests/test_wukong_sim.py) |
+| Wukong survival and RL data | [Mechanics and commands](docs/wukong-rl.md) · [Recording analysis](tools/profile_wukong.py) · [Rollouts and PPO](tools/rollout_wukong.py) · [Tests](tests/test_wukong_survival.py) |
+| Wukong boss exercises and long trials | [Training and comparison](docs/wukong-rl.md#тренировка-атак-боссов) · [CLI](tools/boss_wukong.py) · [Tests](tests/test_wukong_boss.py) |
 | Modes, actions, state, OCR, fishing and minigames | [Game and recognition](docs/task-map.md#game-and-recognition) · [Behavior](README.md) · [Session (RU)](docs/session.md) |
 | Character, Rogue HQ, Build Planner and Android catalogs | [Build (RU)](docs/build.md) · [Game and recognition](docs/task-map.md#game-and-recognition) · [Dashboard API](docs/dashboard.md#character-stats) |
 | Character stats, inventory scans, equipment, runes and damage | [Build (RU)](docs/build.md) · [Task map](docs/task-map.md#game-and-recognition) |

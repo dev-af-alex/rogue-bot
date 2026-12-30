@@ -62,7 +62,7 @@ uv run --locked rogue-doctor
 uv run --locked rogue-panel --port 8766
 ```
 
-For the CLI, use the same environment or pass `--capture grpc` with `ANDROID_SERIAL` set. The bot matches the AVD name and ports against the emulator's local discovery file and reads the token there. ADB still checks focus and sends input.
+For the CLI, use the same environment or pass `--capture grpc` with `ANDROID_SERIAL` set. The bot matches the AVD name and ports against the emulator's local discovery file and reads the token there. ADB checks focus and sends input. The standalone [Time Attack pilot](campaign.md#wukong-time-attack) uses gRPC for continuous touch and ADB for menu taps.
 
 ## Manual control in the emulator
 

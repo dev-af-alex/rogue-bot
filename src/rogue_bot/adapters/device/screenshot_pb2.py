@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n*rogue_bot/adapters/device/screenshot.proto\x12\x12rogue_bot.emulator\"~\n\x0eImageTransport\x12;\n\x07\x63hannel\x18\x01 \x01(\x0e\x32*.rogue_bot.emulator.ImageTransport.Channel\x12\x0e\n\x06handle\x18\x02 \x01(\t\"\x1f\n\x07\x43hannel\x12\n\n\x06INLINE\x10\x00\x12\x08\n\x04MMAP\x10\x01\"\xc8\x01\n\x0bImageFormat\x12\x36\n\x06\x66ormat\x18\x01 \x01(\x0e\x32&.rogue_bot.emulator.ImageFormat.Format\x12\r\n\x05width\x18\x03 \x01(\r\x12\x0e\n\x06height\x18\x04 \x01(\r\x12\x35\n\ttransport\x18\x06 \x01(\x0b\x32\".rogue_bot.emulator.ImageTransport\"+\n\x06\x46ormat\x12\x07\n\x03PNG\x10\x00\x12\x0c\n\x08RGBA8888\x10\x01\x12\n\n\x06RGB888\x10\x02\"j\n\x05Image\x12/\n\x06\x66ormat\x18\x01 \x01(\x0b\x32\x1f.rogue_bot.emulator.ImageFormat\x12\r\n\x05image\x18\x04 \x01(\x0c\x12\x0b\n\x03seq\x18\x05 \x01(\r\x12\x14\n\x0ctimestamp_us\x18\x06 \x01(\x04\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n*rogue_bot/adapters/device/screenshot.proto\x12\x12rogue_bot.emulator\"~\n\x0eImageTransport\x12;\n\x07\x63hannel\x18\x01 \x01(\x0e\x32*.rogue_bot.emulator.ImageTransport.Channel\x12\x0e\n\x06handle\x18\x02 \x01(\t\"\x1f\n\x07\x43hannel\x12\n\n\x06INLINE\x10\x00\x12\x08\n\x04MMAP\x10\x01\"\xc8\x01\n\x0bImageFormat\x12\x36\n\x06\x66ormat\x18\x01 \x01(\x0e\x32&.rogue_bot.emulator.ImageFormat.Format\x12\r\n\x05width\x18\x03 \x01(\r\x12\x0e\n\x06height\x18\x04 \x01(\r\x12\x35\n\ttransport\x18\x06 \x01(\x0b\x32\".rogue_bot.emulator.ImageTransport\"+\n\x06\x46ormat\x12\x07\n\x03PNG\x10\x00\x12\x0c\n\x08RGBA8888\x10\x01\x12\n\n\x06RGB888\x10\x02\"j\n\x05Image\x12/\n\x06\x66ormat\x18\x01 \x01(\x0b\x32\x1f.rogue_bot.emulator.ImageFormat\x12\r\n\x05image\x18\x04 \x01(\x0c\x12\x0b\n\x03seq\x18\x05 \x01(\r\x12\x14\n\x0ctimestamp_us\x18\x06 \x01(\x04\"C\n\x05Touch\x12\t\n\x01x\x18\x01 \x01(\x05\x12\t\n\x01y\x18\x02 \x01(\x05\x12\x12\n\nidentifier\x18\x03 \x01(\x05\x12\x10\n\x08pressure\x18\x04 \x01(\x05\"8\n\nTouchEvent\x12*\n\x07touches\x18\x01 \x03(\x0b\x32\x19.rogue_bot.emulator.Touchb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -41,4 +41,8 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_IMAGEFORMAT_FORMAT']._serialized_end=395
   _globals['_IMAGE']._serialized_start=397
   _globals['_IMAGE']._serialized_end=503
+  _globals['_TOUCH']._serialized_start=505
+  _globals['_TOUCH']._serialized_end=572
+  _globals['_TOUCHEVENT']._serialized_start=574
+  _globals['_TOUCHEVENT']._serialized_end=630
 # @@protoc_insertion_point(module_scope)

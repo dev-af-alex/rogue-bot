@@ -1,4 +1,4 @@
-"""Authenticated local Android Emulator screenshot stream. Input stays on ADB."""
+"""Authenticated local Android Emulator screenshot stream. Time Attack uses a separate touch channel."""
 
 import logging
 import mmap

@@ -57,3 +57,17 @@ class Image(Message):
         seq: int | None = ...,
         timestamp_us: int | None = ...,
     ) -> None: ...
+
+class Touch(Message):
+    x: int
+    y: int
+    identifier: int
+    pressure: int
+    def __init__(
+        self, *, x: int = ..., y: int = ..., identifier: int = ..., pressure: int = ...
+    ) -> None: ...
+
+class TouchEvent(Message):
+    @property
+    def touches(self) -> list[Touch]: ...
+    def __init__(self, *, touches: list[Touch] = ...) -> None: ...

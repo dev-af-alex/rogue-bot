@@ -30,3 +30,15 @@ message Image {
   uint32 seq = 5;
   uint64 timestamp_us = 6;
 }
+
+// sendTouch updates a persistent contact. Zero pressure releases it.
+message Touch {
+  int32 x = 1;
+  int32 y = 2;
+  int32 identifier = 3;
+  int32 pressure = 4;
+}
+
+message TouchEvent {
+  repeated Touch touches = 1;
+}

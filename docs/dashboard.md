@@ -38,7 +38,7 @@ The browser modules separate coordination (`panel.js`), launch and recovery (`la
 
 [Manual control](../src/rogue_bot/application/manual.py) retains frame metadata only. The controller serializes handover, input, stop, disconnect and resume. A running worker must acknowledge the pause before manual input. An idle viewer must acquire the same device lock as the CLI. Disconnect revokes input and preserves a requested pause. Run `tests.test_manual`, `tests.test_http` and the browser smoke test for changes to this flow.
 
-The [protobuf schema](../src/rogue_bot/adapters/device/screenshot.proto) contains the fields used by `streamScreenshot` from the SDK's `emulator/lib/emulator_controller.proto`. Keep the field numbers and enum values compatible. After a schema change, regenerate the Python module from the repository root.
+The [protobuf schema](../src/rogue_bot/adapters/device/screenshot.proto) contains the fields used by `streamScreenshot` and the [Time Attack](campaign.md#wukong-time-attack) pilot’s `sendTouch` from the SDK's `emulator/lib/emulator_controller.proto`. Keep the field numbers and enum values compatible. After a schema change, regenerate the Python module from the repository root.
 
 ```sh
 uv run --locked --with grpcio-tools==1.86.1 python -m grpc_tools.protoc -I src --python_out=src src/rogue_bot/adapters/device/screenshot.proto
