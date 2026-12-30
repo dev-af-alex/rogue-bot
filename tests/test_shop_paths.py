@@ -18,6 +18,36 @@ from tests.support import decide, make_session, target
 
 
 class ShopRecognitionTest(unittest.TestCase):
+    def test_free_shop_moves_silver_onto_the_skill_button_probe(self):
+        from rogue_bot.adapters.vision.verification import preview, stale
+
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        ocr.crop(frame, (253, 350, 259, 356))[:] = (242, 203, 152)
+        frame[343 * 4, 250 * 4] = (0, 193, 249)
+        labels = {
+            (40, 640, 123, 670): "Exit",
+            (150, 632, 238, 657): "Reroll",
+            (264, 344, 296, 361): "FREE",
+            (85, 307, 290, 328): "Ice Weapon",
+            (24, 71, 69, 92): "276",
+        }
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")):
+            view = screens.local(frame)
+            self.assertIsNotNone(view)
+            self.assertEqual(view["skills"], ["Ice Weapon", "", ""])
+            series = Series(1, phase="playing")
+            point = target(view, "Ice Weapon")
+            self.assertEqual(decide(view, {"Fragile Cold"}), "Ice Weapon")
+            snapshot = preview(frame)
+            self.assertFalse(stale(frame, view, point, series, snapshot))
+            labels[264, 344, 296, 361] = "90"
+            self.assertTrue(stale(frame, view, point, series, snapshot))
+            labels[264, 344, 296, 361] = "FREE"
+            frame[343 * 4, 250 * 4] = 90
+            self.assertTrue(stale(frame, view, point, series, snapshot))
+            del labels[150, 632, 238, 657]
+            self.assertIsNone(screens.local(frame))
+
     def test_higher_shop_price_icon_can_cover_the_yellow_probe(self):
         frame = np.full((2772, 1272, 3), 75, np.uint8)
         ocr.crop(frame, (258, 422, 264, 426))[:] = (242, 203, 152)

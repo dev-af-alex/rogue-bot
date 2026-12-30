@@ -25,28 +25,42 @@ def token_layout(frame):
     return HIGHER if silver_icon(frame, (4, 42, 26, 49)) else STANDARD
 
 
+def free_skill_icon(frame, y):
+    return silver_icon(frame, (253, y + 43, 259, y + 49))
+
+
 def silver_shop_layout(frame, offset=0):
     # Both SHOP and BLACK MARKET have the same silver tokens and bottom controls.
-    for x, y in [(171, 283), (261, 360), (261, 445), (261, 535), (259, 284)]:
+    prices = ((171, 283), (261, 360), (261, 445), (261, 535), (259, 284))
+    # FREE pushes the silver icon left on both upgrades and skills.
+    for x, y in (*prices, (165, 282), (253, 282)):
         y -= offset
         if silver_icon(frame, (x - 3, y - 3, x + 3, y + 3)) or (
             offset and silver_icon(frame, (x - 3, y - 7, x + 3, y - 1))
         ):
-            return (
-                ocr.read(frame, (40, 640, 123, 670)) == "Exit"
-                and ocr.read(frame, (150, 632, 238, 657)) == "Reroll"
-            )
-    return False
+            break
+    else:
+        if not any(free_skill_icon(frame, y - offset) for y in STANDARD.shop_rows):
+            return False
+    return (
+        ocr.read(frame, (40, 640, 123, 670)) == "Exit"
+        and ocr.read(frame, (150, 632, 238, 657)) == "Reroll"
+    )
 
 
 def shop(frame, layout=STANDARD, profile=RecognitionProfile()):
     offset = layout.shop
     names = []
     for y in layout.shop_rows:
-        # A wider price label moves the coin across the original yellow probe.
+        # FREE can cover the usual probe. Check the yellow edge and the price together.
         if not (
             enabled(frame, 250, y + 45, profile)
             or (offset and enabled(frame, 250, y + 41, profile))
+            or (
+                free_skill_icon(frame, y)
+                and enabled(frame, 250, y + 36, profile)
+                and ocr.read(frame, (264, y + 37, 296, y + 54)) == "FREE"
+            )
         ):
             names.append("")
             continue

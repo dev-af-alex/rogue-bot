@@ -159,6 +159,11 @@ def event_notice(frame):
         frame, (100, 288, 218, 320), 0
     ) == "Please Rate Us!":
         return {"screen": "notice", "footer_y": y}
+    # Daily Login has a close button below the calendar, above the usual footer.
+    if (y := footer_cross(frame, 558, 563)) and read(
+        frame, (102, 122, 216, 150)
+    ) == "Daily Login":
+        return {"screen": "notice", "footer_y": y}
     # The dim footer fades in after the promotion. Never tap the Go Now button.
     if (
         label(frame, (95, 655, 223, 674), 25) == "TAPANYWHERETOCLOSE"

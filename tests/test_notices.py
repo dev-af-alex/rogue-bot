@@ -81,17 +81,22 @@ class EventNoticeTest(unittest.TestCase):
         run.phone.tap.assert_not_called()
 
     def test_rating_dialog_requires_title_and_cross_below_the_stars(self):
+        self.check_titled_notice(444, (100, 288, 218, 320), "Please Rate Us!")
+
+    def test_daily_login_requires_title_and_cross_below_the_calendar(self):
+        self.check_titled_notice(560, (102, 122, 216, 150), "Daily Login")
+
+    def check_titled_notice(self, y, title_box, title):
         import numpy as np
 
         from rogue_bot.adapters.vision import entry, verification
 
         image = np.zeros((2772, 1272, 3), dtype=np.uint8)
-        y = 444
         image[4 * (y - 18) : 4 * (y + 18), 560:712] = (69, 38, 50)
         for dx in range(-9, 10):
             for sign in (-1, 1):
                 image[4 * (y + sign * dx), 4 * (159 + dx)] = (195, 228, 255)
-        labels = {(100, 288, 218, 320): "Please Rate Us!"}
+        labels = {title_box: title}
         series = Series(2, phase="returning", completed=1)
         with patch.object(entry, "read", lambda _, box, *args: labels.get(box, "")):
             view = entry.entry_screen(image, 82)
@@ -100,7 +105,7 @@ class EventNoticeTest(unittest.TestCase):
             self.assertFalse(verification.stale(image, view, (159, y), series, None))
             labels.clear()
             self.assertTrue(verification.stale(image, view, (159, y), series, None))
-            labels[100, 288, 218, 320] = "Please Rate Us!"
+            labels[title_box] = title
             image[4 * (y + 8), 4 * 167] = 0
             self.assertTrue(verification.stale(image, view, (159, y), series, None))
 

@@ -16,7 +16,7 @@ class OverlayHandler:
         if (
             view.get("screen") != "notice"
             or type(y) is not int
-            or not (440 <= y <= 449 or 600 <= y <= 670)
+            or not (440 <= y <= 449 or 558 <= y <= 562 or 600 <= y <= 670)
         ):
             return None, None
         return "close_notice", (159, y)
