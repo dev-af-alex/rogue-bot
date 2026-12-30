@@ -72,6 +72,7 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
             break
         frame = phone.frame()
         if arena := vision.observe(frame):
+            recognized = monotonic()
             health.append(arena.hp_width)
             picked = False
             last_seen = monotonic()
@@ -83,8 +84,23 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
                 shots.tracks.clear()
                 enemies.tracks.clear()
                 generation = video.generation
-                shots.update(arena.shots, video.timestamp)
-                enemies.update(arena.enemies, video.timestamp)
+                bullets = shots.update(arena.shots, video.timestamp)
+                targets = enemies.update(arena.enemies, video.timestamp)
+                if training:
+                    training.boundary()
+                    training.sample(
+                        frame,
+                        video.timestamp,
+                        arena,
+                        bullets,
+                        targets,
+                        None,
+                        False,
+                        video=video,
+                        recognized=recognized,
+                        skip_reason="warmup",
+                        levels=levels,
+                    )
                 continue
             bullets = shots.update(arena.shots, video.timestamp)
             targets = enemies.update(arena.enemies, video.timestamp)
@@ -101,34 +117,57 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
             else:
                 last_center = None
             last_boss = arena.boss
-            decision = motion.plan(arena, bullets, targets, video.timestamp, monotonic())
+            planning = monotonic()
+            decision = motion.plan(arena, bullets, targets, video.timestamp, planning)
+            decided = monotonic()
             path = decision.path
-            if not path:
-                drag.release()
-                motion.reset()
-                continue
-            move = path[0]
-            if cancelled():
-                break
-            sent = drag.move(arena.hero, move, cancelled)
-            if sent:
-                motion.sent(arena.hero, move, monotonic())
-            elif drag.point is None:
-                motion.reset()
-            moves += int(sent)
+            move = path[0] if path else None
+            sent = False
+            skip = None
             if training:
-                training.sample(
-                    frame,
-                    video.timestamp,
-                    arena,
-                    bullets,
-                    targets,
-                    move,
-                    sent,
-                    path=path,
-                    tactic=decision.tactic,
-                    plan_origin=decision.origin,
-                )
+                training.begin_command()
+            try:
+                if move is None:
+                    skip = "no_path"
+                    drag.release()
+                    motion.reset()
+                elif cancelled():
+                    skip = "cancelled"
+                    drag.release()
+                    break
+                else:
+                    sent = drag.move(arena.hero, move, cancelled)
+                    if sent:
+                        motion.sent(arena.hero, move, monotonic())
+                        moves += 1
+                    else:
+                        skip = drag.skip_reason
+                        if drag.point is None:
+                            motion.reset()
+            except (Exception, KeyboardInterrupt) as exc:
+                skip = type(exc).__name__
+                raise
+            finally:
+                if training:
+                    training.sample(
+                        frame,
+                        video.timestamp,
+                        arena,
+                        bullets,
+                        targets,
+                        move,
+                        sent,
+                        video=video,
+                        recognized=recognized,
+                        planning=planning,
+                        decided=decided,
+                        decision=decision,
+                        skip_reason=skip,
+                        contact=drag.point,
+                        levels=levels,
+                    )
+                    if drag.point is None:
+                        training.boundary()
             continue
 
         drag.release()
@@ -155,6 +194,8 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
                         "supplies" if reward == "Battle Supplies" else "skill",
                         name=name,
                         offer=reward,
+                        point=point,
+                        levels=dict(levels),
                     )
                 last_seen = monotonic()
         elif monotonic() - last_result_check > 0.4:

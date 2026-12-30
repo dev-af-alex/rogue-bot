@@ -1,5 +1,6 @@
 """Small CPU policy shared by offline rollouts and optional live tie breaking."""
 
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
@@ -157,7 +158,7 @@ class DodgePolicy:
             np.savez(file, version=self.version, hidden=self.hidden, output=self.output)
 
     @classmethod
-    def load(cls, path: Path):
+    def load(cls, path: Path | BytesIO):
         with np.load(path, allow_pickle=False) as data:
             return cls(
                 data["hidden"].astype(np.float32),

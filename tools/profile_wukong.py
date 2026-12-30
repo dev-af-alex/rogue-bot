@@ -3,11 +3,11 @@
 import argparse
 import json
 from collections import Counter, defaultdict
-from itertools import groupby
 from math import hypot, sin
 from pathlib import Path
 from statistics import median
 
+from rogue_bot.adapters.storage.volleys import segments
 from rogue_bot.domain.time_attack_survival import Survival
 
 
@@ -84,19 +84,9 @@ def profile(paths):
     groups = defaultdict(lambda: defaultdict(list))
     used = 0
     for path in sorted(set(p.resolve() for p in paths)):
-        with (path / "samples.jsonl").open(encoding="utf-8") as file:
-            rows = [
-                r
-                for line in file
-                if line.endswith("\n")
-                and (r := json.loads(line))["event"] == "flight"
-                and "boss" in r
-            ]
-        if not rows:
-            continue
-        used += 1
-        for boss, run in groupby(rows, lambda r: r["boss"]):
-            frames = list(run)
+        for i, frames in enumerate(segments(path)):
+            used += int(i == 0)
+            boss = frames[0]["boss"]
             data = groups[boss or "wave"]
             duration, warnings = intervals(frames)
             data["segments_s"].append(duration)

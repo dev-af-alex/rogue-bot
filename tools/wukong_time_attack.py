@@ -1,10 +1,13 @@
 """Play one Wukong Time Attack from the English 'Hold and drag below Wukong' screen."""
 
 import argparse
+import hashlib
 import os
 import re
 import signal
+import subprocess
 from contextlib import closing, nullcontext
+from io import BytesIO
 from pathlib import Path
 from time import monotonic
 
@@ -19,9 +22,43 @@ from rogue_bot.domain.time_attack import Preference
 from rogue_bot.domain.time_attack_sim import BOSSES
 
 
+def _metadata(args, weights):
+    root = Path(__file__).resolve().parents[1]
+    digest = hashlib.sha256()
+    for path in [Path(__file__).resolve(), *sorted((root / "src/rogue_bot").rglob("*.py"))]:
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    try:
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+        ).strip()
+    except OSError, subprocess.SubprocessError:
+        revision = None
+    return dict(
+        game_version=args.game_version,
+        event_version=args.event_version,
+        talents=args.talent,
+        emulator_profile=args.avd_profile,
+        revision=revision,
+        source_sha256=digest.hexdigest(),
+        weights=weights,
+        controller="neural_boss"
+        if args.neural_boss
+        else ("tie_break" if weights else "planner"),
+        config=dict(capture="grpc", deadline_seconds=900, compensate=True),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL", "emulator-5554"))
+    for option in ("game-version", "event-version", "avd-profile"):
+        parser.add_argument("--" + option, help="Optional label for local recording metadata")
+    parser.add_argument("--talent", action="append", help="Known talent, repeat for each")
     parser.add_argument(
         "--dodge-model", type=Path, help="Local PPO weights to rank equally safe dodges"
     )
@@ -46,12 +83,20 @@ def main():
         parser.error("Choose an Android emulator with gRPC capture.")
     if args.neural_boss and not args.dodge_model:
         parser.error("--neural-boss requires --dodge-model")
-    policy = DodgePolicy.load(args.dodge_model) if args.dodge_model else None
+    weights = {}
+
+    def load(name, path):
+        data = Path(path).read_bytes()
+        model = DodgePolicy.load(BytesIO(data))
+        weights[name] = dict(sha256=hashlib.sha256(data).hexdigest(), version=model.version)
+        return model
+
+    policy = load("default", args.dodge_model) if args.dodge_model else None
     boss_policies: dict[str, Preference] = {}
     for name, path in args.boss_model:
         if not policy or name not in BOSSES or name in boss_policies:
             parser.error("--boss-model requires --dodge-model and a unique known boss name")
-        boss_policies[name] = DodgePolicy.load(Path(path))
+        boss_policies[name] = load(name, path)
     os.environ["ANDROID_SERIAL"] = args.serial
     stopping = False
 
@@ -67,7 +112,7 @@ def main():
         logs = (
             nullcontext()
             if args.no_record
-            else closing(TrainingLog(data_dir() / "time-attack"))
+            else closing(TrainingLog(data_dir() / "time-attack", _metadata(args, weights)))
         )
         with logs as training:
             if training:

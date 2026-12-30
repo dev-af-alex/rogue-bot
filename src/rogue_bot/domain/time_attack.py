@@ -464,6 +464,18 @@ class Decision:
     origin: Point
     tactic: Tactic
     path: tuple[Point, ...]
+    proposed: Point | None = None
+    source: str = "planner"
+    effective_shelter: Point | None = None
+
+    @property
+    def mask(self) -> tuple[bool, ...]:
+        """Geometric first-step limits before collision ranking, in MOVES order."""
+        x, y = self.origin
+        bottom = (
+            max(608, y - 18) if self.source != "network" and self.tactic != "shelter" else 608
+        )
+        return tuple(50 <= x + dx <= 270 and 414 <= y + dy <= bottom for dx, dy in MOVES)
 
 
 class Motion:
@@ -546,7 +558,9 @@ class Motion:
             hazards = _forecast(projected, shots, enemies, at)
             policy = self.boss_policies.get(arena.boss, self.policy)
             preferences = policy(origin, hazards, arena.warnings, projected)
+        source = "shelter" if self.shelter else "planner"
         if self.neural_boss and preferences:
+            source = "network"
             tactic = "evade"
             # Keep the network's ranking among moves with the fewest immediate
             # collisions. An isolated safe endpoint can hide a crossing.
@@ -563,15 +577,22 @@ class Motion:
                 ),
             )
         else:
+            if preferences:
+                source = "tie_break"
             path = plan_path(
                 projected, shots, enemies, at, tactic=tactic, preferences=preferences
             )
+        proposed = (
+            max(preferences, key=preferences.__getitem__)
+            if preferences
+            else (path[0] if path else None)
+        )
         if path:
             # Drag resolves its target from the observed position, not the forecast.
             dx, dy = path[0]
             first = (origin[0] + dx - arena.hero[0], origin[1] + dy - arena.hero[1])
             path = (first, *path[1:])
-        return Decision(origin, tactic, path)
+        return Decision(origin, tactic, path, proposed, source, projected.shelter)
 
 
 def steer(

@@ -24,6 +24,7 @@ def drag_session(phone, training=None):
 
         def send(point: Point, pressure: int):
             touch = Touch(x=point[0] * 4, y=point[1] * 4, identifier=7, pressure=pressure)
+            started = monotonic()
             try:
                 rpc(
                     TouchEvent(touches=[touch]),
@@ -31,9 +32,12 @@ def drag_session(phone, training=None):
                     metadata=(("authorization", "Bearer " + token),),
                 )
             except grpc.RpcError as error:
-                raise TransportInterrupted(rpc_status(error).name) from None
+                status = rpc_status(error).name
+                if training:
+                    training.contact(point, pressure, started, error=status)
+                raise TransportInterrupted(status) from None
             if training:
-                training.event("contact", point=point, pressure=pressure)
+                training.contact(point, pressure, started)
 
         drag = Drag(phone, send)
         try:
@@ -48,6 +52,7 @@ class Drag:
         self.phone = phone
         self.send = send
         self.point: Point | None = None
+        self.skip_reason: str | None = None
 
     def release(self):
         # UP must also be possible after cancellation or loss of focus.
@@ -56,7 +61,9 @@ class Drag:
             self.point = None
 
     def move(self, hero: Point, delta: Point, cancelled) -> bool:
+        self.skip_reason = None
         if cancelled():
+            self.skip_reason = "cancelled"
             self.release()
             return False
         # The renderer is several frames behind input. Resolve a destination
@@ -71,6 +78,7 @@ class Drag:
             580 + round((hero[1] + dy - oy) / 1.14),
         )
         if not (24 <= target[0] <= 294 and 300 <= target[1] <= 665):
+            self.skip_reason = "out_of_bounds"
             self.release()
             return False
         # A boss flash can hide the hero on the very next frame. Send the
@@ -88,12 +96,16 @@ class Drag:
         try:
             _, frame = self.phone._guard_input_frame()
         except StaleFrame:
+            self.skip_reason = "stale_frame"
             self.release()
             return False
-        if monotonic() - frame.timestamp > 0.14 or cancelled():
+        stale = monotonic() - frame.timestamp > 0.14
+        if stale or cancelled():
+            self.skip_reason = "stale_frame" if stale else "cancelled"
             self.release()
             return False
         if target == self.point:
+            self.skip_reason = "unchanged"
             return False
         # Record ownership before the RPC in case the reply is lost.
         self.point = target

@@ -7,52 +7,79 @@ from rogue_bot.domain.time_attack import Arena, Track
 from rogue_bot.domain.time_attack_sim import BOSSES, VolleyFrame
 
 
-def _frame(row: dict) -> VolleyFrame:
+def frame_from_sample(row: dict) -> VolleyFrame:
     at = row["capture"]
 
-    def tracks(key):
+    def tracks(key, hits_key):
+        hits = row.get(hits_key)
         return tuple(
-            Track(ident, (x, y), vx, vy, at - age, 1 if vx == 0 and vy in (175, 90) else 2)
-            for ident, x, y, vx, vy, age in row.get(key, ())
+            Track(
+                ident,
+                (x, y),
+                vx,
+                vy,
+                at - age,
+                hits[i] if hits is not None else (1 if vx == 0 and vy in (175, 90) else 2),
+            )
+            for i, (ident, x, y, vx, vy, age) in enumerate(row.get(key, ()))
         )
 
-    shots = tracks("shots")
-    enemies = tracks("enemies")
+    def detections(key, group):
+        if "detections" in row:
+            return tuple((x, y) for x, y in row["detections"][key])
+        return tuple(t.position for t in group if t.seen == at)
+
+    shots = tracks("shots", "shot_hits")
+    enemies = tracks("enemies", "enemy_hits")
     arena = Arena(
         tuple(row["hero"]),
         boss=row["boss"],
         boss_center=tuple(row["boss_center"]) if row.get("boss_center") else None,
         shelter=tuple(row["shelter"]) if row.get("shelter") else None,
-        shots=tuple(t.position for t in shots if t.seen == at),
-        enemies=tuple(t.position for t in enemies if t.seen == at),
+        shots=detections("shots", shots),
+        enemies=detections("enemies", enemies),
+        hp_width=row.get("hp_width", 0),
+        gems=tuple((x, y) for x, y in row.get("gems", ())),
         warnings=tuple((x, y) for x, y in row.get("warnings", ())),
         large_shots=tuple((x, y) for x, y in row.get("large_shots", ())),
     )
     return VolleyFrame(at, arena, shots, enemies)
 
 
-def volleys(directory: Path) -> list[tuple[VolleyFrame, ...]]:
-    clips = []
+def segments(directory: Path):
+    """Keep only uninterrupted observations, including legacy logs without episode IDs."""
     current = []
-
-    def flush():
-        if len(current) > 1:
-            clips.append(tuple(current))
-        current.clear()
-
     with (directory / "samples.jsonl").open(encoding="utf-8") as file:
         for line in file:
-            row = json.loads(line)
-            if row["event"] == "contact":
-                continue
-            if row["event"] != "flight" or row.get("boss") not in BOSSES:
-                flush()
-                continue
-            if current and (
-                current[-1].arena.boss != row["boss"]
-                or not 0 < row["capture"] - current[-1].capture <= 0.24
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                if line.endswith("\n"):
+                    raise
+                break
+            if row["event"] == "buffered_image" or (
+                row["event"] == "contact" and row.get("pressure") and not row.get("error")
             ):
-                flush()
-            current.append(_frame(row))
-    flush()
-    return clips
+                continue
+            flight = row["event"] == "flight" and "boss" in row
+            if current and (
+                not flight
+                or any(
+                    current[-1].get(k) != row.get(k) for k in ("boss", "episode", "generation")
+                )
+                or not 0 < row["capture"] - current[-1]["capture"] <= 0.24
+            ):
+                yield current
+                current = []
+            if flight:
+                current.append(row)
+    if current:
+        yield current
+
+
+def volleys(directory: Path) -> list[tuple[VolleyFrame, ...]]:
+    return [
+        tuple(map(frame_from_sample, group))
+        for group in segments(directory)
+        if len(group) > 1 and group[0]["boss"] in BOSSES
+    ]
