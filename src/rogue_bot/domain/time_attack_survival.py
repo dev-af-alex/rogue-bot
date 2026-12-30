@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from math import hypot
 from random import Random
 
-from rogue_bot.domain.time_attack import HERO_RADIUS, Arena, Point, Track
+from rogue_bot.domain.time_attack import HERO_RADIUS, Arena, Point, Skills, Track, choose_skill
 from rogue_bot.domain.time_attack_patterns import ENEMIES, Encounter, Enemy, aim, fan
 from rogue_bot.domain.time_attack_sim import TICK, Projectile, crosses
 
@@ -48,6 +48,7 @@ class Survival:
         start_at_warning: bool = False,
         upgrade_seed: int | None = None,
         protection_ms: int = HIT_COOLDOWN * 50,
+        skills: Skills | None = None,
     ):
         if protection_ms <= 0 or protection_ms % 50:
             raise ValueError("Protection must be a positive multiple of 50 ms")
@@ -66,6 +67,8 @@ class Survival:
         self.hp = BASE_HP
         self.invulnerable_until = 0
         self.skills = Counter({"Staff Shot": 1})
+        self.offers = []
+        self.strategy = skills
         self.level = 1
         self.xp = 0
         self.serial = 0
@@ -132,9 +135,19 @@ class Survival:
         ]
         if not free:
             return
-        skill = self.upgrades.choice(free)
+        offer = ()
+        if self.strategy is None:
+            skill = self.upgrades.choice(free)
+        else:
+            offer = tuple(self.upgrades.sample(free, min(3, len(free))))
+            index = choose_skill(
+                offer, self.skills, round(33 * self.hp / self.maximum), strategy=self.strategy
+            )
+            skill = offer[index]
         self.level += 1
         self.skills[skill] += 1
+        if offer:
+            self.offers.append((self.tick, offer, skill, dict(self.skills)))
         self._emit("level", self.level)
         self._emit(skill, self.skills[skill])
         if skill == "Max HP":

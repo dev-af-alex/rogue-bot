@@ -260,6 +260,13 @@ def _shots(hsv, image) -> tuple[tuple[Point, ...], tuple[Point, ...]]:
     return tuple(shots), tuple(large)
 
 
+def _damage_flash(image) -> bool:
+    def red(strip):
+        return np.median(strip[:, :, 2].astype(np.int16) - strip[:, :, 0])
+
+    return bool(min(red(image[130:490, :8]), red(image[130:490, -8:])) >= 40)
+
+
 def observe(frame) -> Arena | None:
     image = _small(frame)
     if not _hud(image) or not (player := _hero(image)):
@@ -289,6 +296,7 @@ def observe(frame) -> Arena | None:
         center,
         large,
         shelter=_shelter(image) if boss == "Lantern Demon" else None,
+        damage_flash=_damage_flash(image),
     )
 
 

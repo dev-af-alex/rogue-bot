@@ -84,7 +84,8 @@ def _check_action(row, contact, issues):
     if row["mask"] != list(mask) or not all(type(bit) is bool for bit in row["mask"]):
         issues["mask"] += 1
     chosen, proposed = row["chosen"], row["proposed"]
-    for move in (chosen, proposed):
+    nominal = row.get("nominal", chosen)
+    for move in (chosen, proposed, nominal):
         if move is not None and (
             tuple(move) not in MOVES or not mask[MOVES.index(tuple(move))]
         ):
@@ -96,7 +97,12 @@ def _check_action(row, contact, issues):
     expected = [origin[i] + chosen[i] - row["hero"][i] for i in (0, 1)]
     if not row["path"] or row["path"][0] != expected or row["delta"] != expected:
         issues["delta"] += 1
-    if row["source"] == "network" and (row["guard"] == "collision") != (proposed != chosen):
+    if row["guard"] in ("exits", "blink"):
+        if nominal == chosen or row["source"] == "shelter":
+            issues["guard"] += 1
+    elif nominal != chosen or (
+        row["source"] == "network" and (row["guard"] == "collision") != (proposed != chosen)
+    ):
         issues["guard"] += 1
 
 

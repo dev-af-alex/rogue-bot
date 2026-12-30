@@ -11,6 +11,16 @@ from typing import Literal
 type Point = tuple[int, int]
 type Tactic = Literal["wave", "stall", "evade", "finish", "shelter"]
 EARLY_BOSSES = ("Bat Queen", "Thunder Owl King", "Lantern Demon")
+type Tempo = Literal["current", "fast", "adaptive"]
+type Skills = Literal["current", "attack"]
+
+
+@dataclass(frozen=True)
+class Controls:
+    exits: bool = False
+    blink: bool = False
+    tempo: Tempo = "current"
+    skills: Skills = "current"
 
 
 @dataclass(frozen=True)
@@ -31,11 +41,14 @@ class Arena:
 class Pacing:
     """Spend time on manageable bosses while the health bar stays stable."""
 
-    def __init__(self):
+    def __init__(self, tempo: Tempo = "current"):
+        self.tempo = tempo
         self.boss: str | None = None
         self.widths: deque[int] = deque(maxlen=18)
         self.peak = 0
         self.finish = False
+        self.recheck = 0.0
+        self.hold = False
 
     def update(
         self,
@@ -49,6 +62,7 @@ class Pacing:
             self.widths.clear()
             self.peak = 0
             self.finish = False
+            self.recheck = 0.0
         if not self.boss:
             return "wave"
         # A projectile can temporarily cover part of the 33 px bar. Do not
@@ -63,6 +77,9 @@ class Pacing:
                 self.finish = True
         hx, hy = arena.hero
         incoming = sum(abs(x - hx) <= 100 and hy - 180 <= y <= hy + 30 for x, y in arena.shots)
+        if self.tempo == "adaptive" and now >= self.recheck:
+            self.hold = hp >= 23 and self.peak - hp < 5 and incoming < 6
+            self.recheck = now + 0.75
         if arena.warnings or incoming >= 10:
             return "evade"
         if shots is None:
@@ -73,7 +90,8 @@ class Pacing:
         _, hold_risk = _risk(hx, hy, 0, 0, _forecast(arena, shots, enemies, now))
         if hold_risk:
             return "evade"
-        if not self.finish and hp > 16 and self.boss in EARLY_BOSSES:
+        stall = self.tempo == "current" or (self.tempo == "adaptive" and self.hold)
+        if stall and not self.finish and hp > 16 and self.boss in EARLY_BOSSES:
             return "stall"
         return "finish"
 
@@ -136,12 +154,15 @@ def choose_skill(
     hp_width: int = 0,
     *,
     supplies_taken: int = 0,
+    strategy: Skills = "current",
 ) -> int:
     owned = levels or {}
 
     def score(name: str) -> int:
         if name == "Max HP" and 0 < hp_width <= 20:
             return 200
+        if strategy == "attack" and name in ("Attack", "Staff Shot", "Fire Rate"):
+            return 170
         if name == "Nimbus Shield":
             return 190
         if name == "Blizzard":
@@ -460,6 +481,139 @@ def plan_path(
     return beam[0][3]
 
 
+# Reserve 300 ms of the reported second for detection and timing error.
+# A protected command must also leave room for a slow queue and one full step.
+BLINK_WINDOW = 0.70
+ARRIVAL_BUDGET = 0.15 + STEP
+
+
+class Blink:
+    """A red flash alone, an obscured HP bar or a lost frame never grants protection."""
+
+    def __init__(self):
+        self.widths: deque[int] = deque(maxlen=4)
+        self.last: float | None = None
+        self.hit: float | None = None
+        self.until: float | None = None
+        self.boss: str | None = None
+
+    def cancel(self):
+        # A reset revokes the move, but the same hit may still be flashing.
+        # Keep its monotonic capture time for the entire 950 ms cooldown.
+        self.until = None
+        self.widths.clear()
+
+    def observe(self, arena: Arena, capture: float) -> float | None:
+        if self.last is not None and (
+            not 0 < capture - self.last <= 0.24 or arena.boss != self.boss
+        ):
+            self.cancel()
+        self.last = capture
+        self.boss = arena.boss
+        if arena.boss in ("Lantern Demon", "Boss") or arena.shelter:
+            self.cancel()
+            return None
+        width = arena.hp_width
+        if (
+            arena.damage_flash
+            and 0 < width < max(self.widths, default=0)
+            and (self.hit is None or capture - self.hit >= 0.95)
+        ):
+            self.hit = capture
+            self.until = capture + BLINK_WINDOW
+        self.widths.append(width)
+        if self.until is not None and capture >= self.until:
+            self.until = None
+        return self.until
+
+
+def _interval(hazards: list[Obstacle], start: float, length: float) -> list[Obstacle]:
+    return [
+        (
+            x + vx * start / STEP,
+            y + vy * start / STEP,
+            vx * length / STEP,
+            vy * length / STEP,
+            r,
+        )
+        for x, y, vx, vy, r in hazards
+    ]
+
+
+def _legal(x: int, y: int):
+    for dx, dy in MOVES:
+        if 50 <= x + dx <= 270 and 414 <= y + dy <= 608:
+            yield dx, dy
+
+
+def _escape(
+    arena: Arena, hazards: list[Obstacle], planned: Point, observed: Point, *, protected: bool
+) -> Point | None:
+    """Check a short swipe, then count continuations able to withstand a late frame."""
+    x, y = arena.hero
+    if arena.warnings or not (50 <= x <= 270 and 414 <= y <= 608):
+        return None
+    local = [
+        h
+        for h in hazards
+        if abs(h[0] - x) <= 72 + h[4] + abs(h[2]) * 3
+        and abs(h[1] - y) <= 72 + h[4] + abs(h[3]) * 3
+    ]
+    if not local:
+        return None
+    first = _interval(local, 0, 0.05)
+    if protected:
+        # Only projectiles can be crossed. Avoid bodies throughout, even on a hit.
+        bodies = [h for h in hazards if h[4] >= 20]
+        if not _risk(x, y, *planned, local)[1] and not _risk(x, y, 0, 0, local)[1]:
+            return None
+        # The destination itself must remain clear over a range of arrival times.
+        arrival = _interval(local, 0.05, 0.30)
+        choices = []
+        for move in _legal(x, y):
+            dx, dy = move
+            delta = x + dx - observed[0], y + dy - observed[1]
+            if _risk(x, y, dx, dy, bodies)[0] or _risk(*observed, *delta, bodies)[0]:
+                continue
+            if _risk(x + dx, y + dy, 0, 0, arrival)[1]:
+                continue
+            choices.append((hypot(dx, dy), move))
+        return min(choices)[1] if choices else None
+
+    if not _risk(x, y, *planned, first)[1] and not _risk(x, y, 0, 0, local)[1]:
+        return None
+    second = _interval(local, 0.05, 0.05)
+    pause = _interval(local, 0.10, 0.20)
+    safe = {}
+
+    def routes(move: Point):
+        dx, dy = move
+        hits, risk = _risk(x, y, dx, dy, first)
+        if hits:
+            return -1, -risk
+        px, py = x + dx, y + dy
+        exits = []
+        for ax, ay in _legal(px, py):
+            end = px + ax, py + ay
+            if end not in safe:
+                safe[end] = not _risk(*end, 0, 0, pause)[0]
+            if safe[end] and not _risk(px, py, ax, ay, second)[0]:
+                exits.append((ax, ay))
+        # Count independent directions as well as endpoints. Several sideways
+        # moves against a wall can still leave no room to move vertically.
+        if not exits:
+            return 0, -risk
+        xs, ys = zip(*exits)
+        span = max(xs) - min(xs) + max(ys) - min(ys)
+        return len(exits) + span / 18, -risk
+
+    current = routes(planned)
+    if current[0] >= 6:
+        return None
+    score, move = max((routes(m), m) for m in _legal(x, y))
+    return move if score[0] > max(0, current[0]) else None
+
+
 @dataclass(frozen=True)
 class Decision:
     origin: Point
@@ -468,6 +622,25 @@ class Decision:
     proposed: Point | None = None
     source: str = "planner"
     effective_shelter: Point | None = None
+    override: str | None = None
+    protected_until: float | None = None
+    nominal: Point | None = None
+
+    @property
+    def guard(self):
+        if self.override:
+            return self.override
+        if self.source == "shelter":
+            return "shelter"
+        if self.source == "network" and self.proposed != self.nominal:
+            return "collision"
+        return None
+
+    @property
+    def send_by(self) -> float | None:
+        if self.override == "blink" and self.protected_until is not None:
+            return self.protected_until - ARRIVAL_BUDGET
+        return None
 
     @property
     def mask(self) -> tuple[bool, ...]:
@@ -489,6 +662,7 @@ class Motion:
         policy: Preference | None = None,
         neural_boss: bool = False,
         boss_policies: dict[str, Preference] | None = None,
+        controls: Controls = Controls(),
     ):
         if neural_boss and policy is None:
             raise ValueError("A boss policy requires weights")
@@ -496,13 +670,23 @@ class Motion:
         self.policy = policy
         self.boss_policies = boss_policies or {}
         self.neural_boss = neural_boss
-        self.pacing = Pacing()
+        self.controls = controls
+        self.pacing = Pacing(controls.tempo)
+        self.blink = Blink()
         self.pending: tuple[Point, float] | None = None
         self.shelter: tuple[Point, float] | None = None
 
-    def reset(self):
+    def reset(self, *, gap: bool = False):
         self.pending = None
         self.shelter = None
+        # A first flash may only become visible on the warmup after a blink.
+        # Blink.observe invalidates both width history and deadline after 240 ms.
+        if not gap:
+            self.blink.cancel()
+
+    def warmup(self, arena: Arena, capture: float):
+        if self.controls.blink:
+            self.blink.observe(arena, capture)
 
     def sent(self, hero: Point, delta: Point, at: float):
         self.pending = ((hero[0] + delta[0], hero[1] + delta[1]), at)
@@ -527,6 +711,7 @@ class Motion:
     ) -> Decision:
         origin = self.project(arena.hero, capture)
         projected = replace(arena, hero=origin)
+        until = self.blink.observe(arena, capture) if self.controls.blink else None
         # Predict threats at movement onset, before the target is fully visible.
         onset = MOVEMENT_ONSET
         if self.neural_boss and arena.boss == "Frost Dragon":
@@ -588,12 +773,31 @@ class Motion:
             if preferences
             else (path[0] if path else None)
         )
+        nominal = path[0] if path else None
+        override = None
+        protected = until is not None and decision + ARRIVAL_BUDGET < until
+        if (
+            path
+            and not self.shelter
+            and (protected or self.controls.exits and tactic in ("wave", "evade"))
+        ):
+            early = _forecast(projected, shots, enemies, decision + 0.025)
+            exit_move = _escape(projected, early, path[0], arena.hero, protected=protected)
+            if source == "network" and exit_move and not protected:
+                # Retain the network's swept collision guard at its normal horizon.
+                if _risk(*origin, *exit_move, nearby)[0] > _risk(*origin, *path[0], nearby)[0]:
+                    exit_move = None
+            if exit_move is not None and exit_move != path[0]:
+                override = "blink" if protected else "exits"
+                path = (exit_move,)
         if path:
             # Drag resolves its target from the observed position, not the forecast.
             dx, dy = path[0]
             first = (origin[0] + dx - arena.hero[0], origin[1] + dy - arena.hero[1])
             path = (first, *path[1:])
-        return Decision(origin, tactic, path, proposed, source, projected.shelter)
+        return Decision(
+            origin, tactic, path, proposed, source, projected.shelter, override, until, nominal
+        )
 
 
 def steer(

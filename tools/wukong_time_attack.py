@@ -7,6 +7,7 @@ import re
 import signal
 import subprocess
 from contextlib import closing, nullcontext
+from dataclasses import asdict
 from io import BytesIO
 from pathlib import Path
 from time import monotonic
@@ -18,11 +19,11 @@ from rogue_bot.adapters.dodge import DodgePolicy
 from rogue_bot.adapters.storage.time_attack import TrainingLog
 from rogue_bot.application.time_attack import play
 from rogue_bot.bootstrap.config import data_dir
-from rogue_bot.domain.time_attack import Preference
+from rogue_bot.domain.time_attack import Controls, Preference
 from rogue_bot.domain.time_attack_sim import BOSSES
 
 
-def _metadata(args, weights):
+def _metadata(args, weights, controls):
     root = Path(__file__).resolve().parents[1]
     digest = hashlib.sha256()
     for path in [Path(__file__).resolve(), *sorted((root / "src/rogue_bot").rglob("*.py"))]:
@@ -49,7 +50,7 @@ def _metadata(args, weights):
         controller="neural_boss"
         if args.neural_boss
         else ("tie_break" if weights else "planner"),
-        config=dict(capture="grpc", deadline_seconds=900, compensate=True),
+        config=dict(capture="grpc", deadline_seconds=900, compensate=True, **asdict(controls)),
     )
 
 
@@ -59,6 +60,12 @@ def main():
     for option in ("game-version", "event-version", "avd-profile"):
         parser.add_argument("--" + option, help="Optional label for local recording metadata")
     parser.add_argument("--talent", action="append", help="Known talent, repeat for each")
+    parser.add_argument("--exits", action="store_true", help="Check routes out of a trap")
+    parser.add_argument(
+        "--blink", action="store_true", help="Allow a protected move after a confirmed hit"
+    )
+    parser.add_argument("--tempo", choices=("current", "fast", "adaptive"), default="current")
+    parser.add_argument("--skills", choices=("current", "attack"), default="current")
     parser.add_argument(
         "--dodge-model", type=Path, help="Local PPO weights to rank equally safe dodges"
     )
@@ -79,6 +86,7 @@ def main():
         help="Override the default weights for one named boss. Repeat for more bosses.",
     )
     args = parser.parse_args()
+    controls = Controls(args.exits, args.blink, args.tempo, args.skills)
     if not re.fullmatch(r"emulator-\d+", args.serial):
         parser.error("Choose an Android emulator with gRPC capture.")
     if args.neural_boss and not args.dodge_model:
@@ -112,7 +120,9 @@ def main():
         logs = (
             nullcontext()
             if args.no_record
-            else closing(TrainingLog(data_dir() / "time-attack", _metadata(args, weights)))
+            else closing(
+                TrainingLog(data_dir() / "time-attack", _metadata(args, weights, controls))
+            )
         )
         with logs as training:
             if training:
@@ -127,6 +137,7 @@ def main():
                         policy=policy,
                         neural_boss=args.neural_boss,
                         boss_policies=boss_policies,
+                        controls=controls,
                     )
             except (Exception, KeyboardInterrupt) as exc:
                 if training:

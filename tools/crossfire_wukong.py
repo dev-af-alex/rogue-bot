@@ -23,7 +23,9 @@ TEMPLATES = {
 
 
 class Crossfire(Survival):
-    def __init__(self, spec: Scenario, wave, ticks, protection_ms, profile, jitter=False):
+    def __init__(
+        self, spec: Scenario, wave, ticks, protection_ms, profile, jitter=False, skills=None
+    ):
         self.spec = spec
         self.groups = profile["groups"] if profile else {}
         self.pattern = Random(f"pattern:{spec.world}")
@@ -44,6 +46,7 @@ class Crossfire(Survival):
             ticks=ticks,
             upgrade_seed=spec.upgrades,
             protection_ms=protection_ms,
+            skills=skills,
         )
 
     def _formation(self):
@@ -197,9 +200,10 @@ def episode(
     mode="e1",
     profile=None,
     jitter=False,
+    skills=None,
 ):
     return Episode(
-        Crossfire(scenario(part, index), wave, ticks, protection_ms, profile, jitter),
+        Crossfire(scenario(part, index), wave, ticks, protection_ms, profile, jitter, skills),
         mode,
         jitter,
     )

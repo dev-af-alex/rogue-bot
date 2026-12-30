@@ -201,11 +201,7 @@ class TrainingLog:
             if delta is None
             else (arena.hero[0] + delta[0] - origin[0], arena.hero[1] + delta[1] - origin[1])
         )
-        guard = None
-        if decision and decision.source == "network" and decision.proposed != chosen:
-            guard = "collision"
-        elif decision and decision.source == "shelter":
-            guard = "shelter"
+        until = decision.protected_until if decision else None
         responses = self._responses(at, arena.hero)
         if sent and self.press_at is not None and self.command_id is not None:
             self.pending.append((self.command_id, self.press_at, arena.hero))
@@ -228,8 +224,11 @@ class TrainingLog:
             source=decision.source if decision else None,
             mask=decision.mask if decision else None,
             proposed=decision.proposed if decision else None,
+            nominal=decision.nominal if decision else None,
             chosen=chosen,
-            guard=guard,
+            guard=decision.guard if decision else None,
+            damage_flash=arena.damage_flash,
+            protected_until=until - self.start if until is not None else None,
             hero=arena.hero,
             plan_origin=origin,
             boss=arena.boss,

@@ -39,6 +39,7 @@ def frame_from_sample(row: dict) -> VolleyFrame:
         shots=detections("shots", shots),
         enemies=detections("enemies", enemies),
         hp_width=row.get("hp_width", 0),
+        damage_flash=row.get("damage_flash", False),
         gems=tuple((x, y) for x, y in row.get("gems", ())),
         warnings=tuple((x, y) for x, y in row.get("warnings", ())),
         large_shots=tuple((x, y) for x, y in row.get("large_shots", ())),

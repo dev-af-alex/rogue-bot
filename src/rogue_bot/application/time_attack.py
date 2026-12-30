@@ -7,7 +7,14 @@ from time import monotonic
 from typing import Literal
 
 from rogue_bot.adapters.vision import time_attack as vision
-from rogue_bot.domain.time_attack import Motion, Preference, Tracker, choose_skill, skill_name
+from rogue_bot.domain.time_attack import (
+    Controls,
+    Motion,
+    Preference,
+    Tracker,
+    choose_skill,
+    skill_name,
+)
 
 
 def _reward(frame) -> Literal["Battle Supplies"] | tuple[str, ...] | None:
@@ -26,6 +33,7 @@ def play(
     policy: Preference | None = None,
     neural_boss: bool = False,
     boss_policies: dict[str, Preference] | None = None,
+    controls: Controls = Controls(),
 ) -> int:
     """Never enter, retry, revive or dismiss the results screen."""
     if cancelled():
@@ -42,7 +50,12 @@ def play(
             report,
             drag,
             training,
-            Motion(policy=policy, neural_boss=neural_boss, boss_policies=boss_policies),
+            Motion(
+                policy=policy,
+                neural_boss=neural_boss,
+                boss_policies=boss_policies,
+                controls=controls,
+            ),
         )
     finally:
         drag.release()
@@ -57,6 +70,7 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
     health: deque[int] = deque(maxlen=6)
     shots, enemies = Tracker(), Tracker(90)
     generation = None
+    warmup = True
     last_result_check = 0.0
     last_boss = None
     last_center = None
@@ -77,9 +91,12 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
             picked = False
             last_seen = monotonic()
             video = phone.last
-            if generation != video.generation:
+            if warmup or generation != video.generation:
                 drag.release()
-                motion.reset()
+                if generation != video.generation:
+                    motion.reset()
+                motion.warmup(arena, video.timestamp)
+                warmup = False
                 last_boss = None
                 shots.tracks.clear()
                 enemies.tracks.clear()
@@ -120,6 +137,7 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
             planning = monotonic()
             decision = motion.plan(arena, bullets, targets, video.timestamp, planning)
             decided = monotonic()
+            deadline = decision.send_by
             path = decision.path
             move = path[0] if path else None
             sent = False
@@ -136,12 +154,22 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
                     drag.release()
                     break
                 else:
-                    sent = drag.move(arena.hero, move, cancelled)
+                    # Drag checks this again after verifying focus and before each press.
+                    def stop(limit=deadline):
+                        return cancelled() or (limit is not None and monotonic() >= limit)
+
+                    sent = drag.move(arena.hero, move, stop)
                     if sent:
                         motion.sent(arena.hero, move, monotonic())
                         moves += 1
                     else:
                         skip = drag.skip_reason
+                        if (
+                            skip == "cancelled"
+                            and deadline is not None
+                            and monotonic() >= deadline
+                        ):
+                            skip = "blink_expired"
                         if drag.point is None:
                             motion.reset()
             except (Exception, KeyboardInterrupt) as exc:
@@ -171,15 +199,21 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
             continue
 
         drag.release()
-        generation = None
+        warmup = True
+        motion.reset(gap=generation == phone.last.generation)
         if not picked and (reward := _reward(frame)):
+            motion.reset()
             if _reward(phone.frame()) != reward or cancelled():
                 continue
             if reward == "Battle Supplies":
                 point, name = (159, 500), reward
             else:
                 index = choose_skill(
-                    reward, levels, max(health, default=0), supplies_taken=supplies_taken
+                    reward,
+                    levels,
+                    max(health, default=0),
+                    supplies_taken=supplies_taken,
+                    strategy=motion.controls.skills,
                 )
                 point, name = (vision.COLUMNS[index], 250), skill_name(reward[index])
             if phone.tap(point, False, cancelled=cancelled):
@@ -196,6 +230,7 @@ def _fly(phone, cancelled, report, drag, training, motion: Motion) -> int:
                         offer=reward,
                         point=point,
                         levels=dict(levels),
+                        strategy=motion.controls.skills,
                     )
                 last_seen = monotonic()
         elif monotonic() - last_result_check > 0.4:
