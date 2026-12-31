@@ -179,6 +179,9 @@ def event_notice(frame):
             return {"screen": "notice", "footer_y": 665}
     if read(frame, (44, 149, 274, 179)) == "Album Ending Soon!":
         return {"screen": "wait", "reason": "notice opening"}
+    # Bounty Season places the dismissal prompt higher than other promotions.
+    if label(frame, (92, 627, 226, 647), 25) == "TAPANYWHERETOCLOSE":
+        return {"screen": "notice", "footer_y": 637}
     return None
 
 

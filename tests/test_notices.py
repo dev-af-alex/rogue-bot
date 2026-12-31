@@ -124,6 +124,19 @@ class EventNoticeTest(unittest.TestCase):
             image[4 * (y + 8), 4 * 167] = 0
             self.assertIsNone(footer_cross(image))
 
+    def test_bounty_season_requires_the_close_hint_at_its_footer(self):
+        from rogue_bot.adapters.vision import entry, verification
+
+        series = Series(2, phase="returning", completed=1)
+        labels = {(92, 627, 226, 647): "Tap anywhere to close"}
+        with patch.object(entry, "read", lambda _, box, *args: labels.get(box, "")):
+            view = entry.entry_screen(None, 82)
+            self.assertEqual(view, {"screen": "notice", "footer_y": 637})
+            self.assertEqual(plan(view, series, set(), None), ("close_notice", (159, 637)))
+            self.assertFalse(verification.stale(None, view, (159, 637), series, None))
+            labels[(92, 627, 226, 647)] = "Go Now"
+            self.assertTrue(verification.stale(None, view, (159, 637), series, None))
+
     def test_waits_until_dismiss_hint_is_visible(self):
         from rogue_bot.adapters.vision.entry import event_notice
 
@@ -132,7 +145,9 @@ class EventNoticeTest(unittest.TestCase):
             side_effect=["Go Now", "", "Album Ending Soon!"],
         ):
             self.assertEqual(event_notice(None)["screen"], "wait")
-        with patch("rogue_bot.adapters.vision.entry.read", side_effect=["Go Now", "", "Other"]):
+        with patch(
+            "rogue_bot.adapters.vision.entry.read", side_effect=["Go Now", "", "Other", ""]
+        ):
             self.assertIsNone(event_notice(None))
         with patch("rogue_bot.adapters.vision.entry.read", side_effect=["", "Tap to close"]):
             self.assertEqual(event_notice(None), {"screen": "notice"})
