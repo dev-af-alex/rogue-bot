@@ -133,11 +133,33 @@ def shared_buffer():
         raise SharedMemoryError from exc
 
 
-def decode(message, buffer):
+class SharedFrameReader:
+    """Keep one private RGBA snapshot per stream. Only the BGR result escapes."""
+
+    def __init__(self, buffer):
+        self.buffer = buffer
+        self.pixels = bytearray(WIDTH * HEIGHT * 4)
+        self.target = memoryview(self.pixels)
+        self.rgba = np.frombuffer(self.pixels, np.uint8).reshape(HEIGHT, WIDTH, 4)
+
+    def read(self):
+        # bytearray compares directly with the mapping via the buffer protocol.
+        # Verify every byte before OpenCV releases the GIL, without a second copy.
+        self.target[:] = self.buffer
+        if self.pixels != self.buffer:
+            raise FrameOverwritten
+        # Some Windows builds return metadata but leave the mapping all zero.
+        # A nonzero alpha proves it was written, even on a black display.
+        if not self.pixels[3] and not self.rgba.any():
+            raise SharedMemoryError
+        return cv2.cvtColor(self.rgba, cv2.COLOR_RGBA2BGR)
+
+
+def decode(message, reader):
     fmt = message.format
     if (fmt.width, fmt.height) != (WIDTH, HEIGHT):
         raise RuntimeError(Message("frame_size", width=fmt.width, height=fmt.height))
-    if buffer is None:
+    if reader is None:
         payload = message.image
         if fmt.format != ImageFormat.RGB888 or len(payload) != WIDTH * HEIGHT * 3:
             raise RuntimeError(Message("grpc_invalid"))
@@ -145,17 +167,7 @@ def decode(message, buffer):
         return cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR)
     if fmt.format != ImageFormat.RGBA8888 or message.image:
         raise SharedMemoryError
-    # The producer may reuse this region while OpenCV releases the GIL.
-    # Publish only a detached copy that matches a second read.
-    pixels = buffer[:]
-    if pixels != buffer[:]:
-        raise FrameOverwritten
-    rgba = np.frombuffer(pixels, np.uint8).reshape(HEIGHT, WIDTH, 4)
-    # Some Windows builds return valid metadata without writing to our mapping.
-    # A black display still has an alpha channel.
-    if not rgba.any():
-        raise SharedMemoryError
-    return cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
+    return reader.read()
 
 
 def receive(channel, token, frames, shared):
@@ -166,6 +178,7 @@ def receive(channel, token, frames, shared):
     )
     inline = nullcontext((ImageFormat(format=ImageFormat.RGB888), None))
     with shared_buffer() if shared else inline as (request, buffer):
+        reader = SharedFrameReader(buffer) if buffer is not None else None
         call = stream(request, metadata=(("authorization", "Bearer " + token),))
         last_seq = None
         overwrites = 0
@@ -182,7 +195,7 @@ def receive(channel, token, frames, shared):
                     raise RuntimeError(Message("grpc_invalid"))
                 last_seq = message.seq
                 try:
-                    image = decode(message, buffer)
+                    image = decode(message, reader)
                 except FrameOverwritten:
                     # A brief scheduling delay can corrupt adjacent reads. Invalidate
                     # the old decision immediately and wait for a new message.

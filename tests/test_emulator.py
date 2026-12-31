@@ -23,6 +23,16 @@ class RpcFailure(grpc.RpcError):
         return self.status
 
 
+class ChangingBuffer:
+    """Simulate an emulator write between acquiring and verifying a frame."""
+
+    def __init__(self, reads):
+        self.reads = iter(reads)
+
+    def __buffer__(self, flags):
+        return memoryview(next(self.reads))
+
+
 class EmulatorTest(unittest.TestCase):
     def latest_frame(self, frames: capture.FrameBuffer) -> capture.VideoFrame:
         frame = frames.latest
@@ -121,23 +131,32 @@ class EmulatorTest(unittest.TestCase):
                 emulator.decode(rgb, None)
             rgb.format.format = ImageFormat.RGBA8888
             buffer = bytearray([10, 20, 30, 255])
-            image = emulator.decode(rgb, buffer)
+            reader = emulator.SharedFrameReader(buffer)
+            image = emulator.decode(rgb, reader)
             buffer[0] = 0
+            self.assertEqual(emulator.decode(rgb, reader).tolist(), [[[30, 20, 0]]])
             self.assertEqual(image.tolist(), [[[30, 20, 10]]])
             rgb.format.height = 2
             with self.assertRaises(RuntimeError):
-                emulator.decode(rgb, buffer)
+                emulator.decode(rgb, reader)
+
+    def test_transparent_first_pixel_does_not_hide_valid_frame(self):
+        with patch.object(emulator, "WIDTH", 2), patch.object(emulator, "HEIGHT", 1):
+            image = Image(format=ImageFormat(width=2, height=1, format=ImageFormat.RGBA8888))
+            with mmap.mmap(-1, 8) as buffer:
+                reader = emulator.SharedFrameReader(buffer)
+                buffer[-1] = 255
+                self.assertEqual(emulator.decode(image, reader).tolist(), [[[0] * 3] * 2])
+                buffer[-1] = 0
+                with self.assertRaises(emulator.SharedMemoryError):
+                    emulator.decode(image, reader)
 
     def test_overwritten_shared_memory_is_never_published(self):
-        image = Image(
-            format=ImageFormat(
-                width=emulator.WIDTH, height=emulator.HEIGHT, format=ImageFormat.RGBA8888
-            )
-        )
-        buffer = MagicMock()
-        buffer.__getitem__.side_effect = [b"first", b"second"]
-        with self.assertRaises(emulator.SharedMemoryError):
-            emulator.decode(image, buffer)
+        with patch.object(emulator, "WIDTH", 2), patch.object(emulator, "HEIGHT", 1):
+            image = Image(format=ImageFormat(width=2, height=1, format=ImageFormat.RGBA8888))
+            buffer = ChangingBuffer([b"abcdefgh", b"abcdefgi"])
+            with self.assertRaises(emulator.FrameOverwritten):
+                emulator.decode(image, emulator.SharedFrameReader(buffer))
 
     def receive_shared(self, frames, reads, sequences=None):
         channel = Mock()
@@ -151,8 +170,7 @@ class EmulatorTest(unittest.TestCase):
             )
             for i in range(len(reads) // 2)
         ]
-        buffer = MagicMock()
-        buffer.__getitem__.side_effect = reads
+        buffer = ChangingBuffer(reads)
         self.addCleanup(call.cancel.assert_called_once)
         with (
             patch.object(emulator, "WIDTH", 1),
@@ -173,7 +191,7 @@ class EmulatorTest(unittest.TestCase):
         pixel = bytes([10, 20, 30, 255])
         # End of the simulated stream after both valid frames were consumed.
         with self.assertRaisesRegex(RuntimeError, "Video stream lost"):
-            self.receive_shared(frames, [b"first", b"second", pixel, pixel] * 2)
+            self.receive_shared(frames, [b"aaaa", b"bbbb", pixel, pixel] * 2)
         self.assertEqual(frames.sequence, 3)
         current = self.latest_frame(frames)
         self.assertEqual(current.image.tolist(), [[[30, 20, 10]]])
@@ -192,7 +210,7 @@ class EmulatorTest(unittest.TestCase):
         old = frames.latest
         pixel = bytes([10, 20, 30, 255])
         with self.assertRaisesRegex(RuntimeError, "Video stream lost"):
-            self.receive_shared(frames, [b"first", b"second"] * 2 + [pixel, pixel])
+            self.receive_shared(frames, [b"aaaa", b"bbbb"] * 2 + [pixel, pixel])
         self.assertEqual(frames.overwrites, 2)
         self.assertEqual(frames.sequence, 2)
         current = self.latest_frame(frames)
@@ -206,7 +224,7 @@ class EmulatorTest(unittest.TestCase):
     def test_consecutive_overwrites_require_rgb_fallback(self):
         frames = capture.FrameBuffer()
         with self.assertRaises(emulator.SharedMemoryError):
-            self.receive_shared(frames, [b"first", b"second"] * emulator.MAX_OVERWRITES)
+            self.receive_shared(frames, [b"aaaa", b"bbbb"] * emulator.MAX_OVERWRITES)
         self.assertEqual(frames.overwrites, emulator.MAX_OVERWRITES)
         self.assertIsNone(frames.latest)
         self.assertEqual(frames.sequence, 0)
@@ -217,7 +235,7 @@ class EmulatorTest(unittest.TestCase):
             patch.object(emulator, "OVERWRITE_WINDOW", 0),
             self.assertRaises(emulator.FrameOverwritten),
         ):
-            self.receive_shared(frames, [b"first", b"second"])
+            self.receive_shared(frames, [b"aaaa", b"bbbb"])
         self.assertIsNone(frames.latest)
         self.assertEqual(frames.sequence, 0)
 
@@ -227,7 +245,7 @@ class EmulatorTest(unittest.TestCase):
         old = frames.latest
         pixel = bytes([0, 0, 0, 255])
         with self.assertRaises(RuntimeError):
-            self.receive_shared(frames, [b"first", b"second", pixel, pixel], sequences=[2, 1])
+            self.receive_shared(frames, [b"aaaa", b"bbbb", pixel, pixel], sequences=[2, 1])
         self.assertIsNone(frames.latest)
         self.assertEqual(frames.sequence, 1)
         self.assertEqual(frames.overwrites, 1)
@@ -242,7 +260,7 @@ class EmulatorTest(unittest.TestCase):
         )
         with emulator.shared_buffer() as (_, buffer):
             with self.assertRaises(emulator.SharedMemoryError):
-                emulator.decode(image, buffer)
+                emulator.decode(image, emulator.SharedFrameReader(buffer))
 
     def test_receive_checks_source_sequence_and_capture_time_and_cancels(self):
         for invalid in (
