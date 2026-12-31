@@ -515,7 +515,13 @@ def check_managed(browser, url):
         route.fulfill(json={"ok": True})
 
     def power(route):
+        assert route.request.method == "POST"
         commands.append(route.request.url.split("/")[-1])
+        if commands[-1] == "stop":
+            device.clear()
+            device.update(state="off", owned=False)
+            route.fulfill(json={"ok": True})
+            return
         device.update(
             state="game",
             owned=True,
@@ -540,13 +546,36 @@ def check_managed(browser, url):
     page.route(url + "/start*", launch)
     page.goto(url)
     expect(page.locator("#deviceState")).to_have_text("Выключено")
+    expect(page.locator("#powerActions")).to_be_hidden()
     expect(page.locator("#watch")).to_be_hidden()
     expect(page.locator("#shutdown")).not_to_be_checked()
     with page.expect_response("**/device/start"):
         page.locator("#startDevice").click()
     expect(page.locator("#deviceState")).to_have_text("Игра открыта")
+    expect(page.locator("#startDevice")).to_be_hidden()
+    restart = page.get_by_role("button", name="Перезапустить", exact=True)
+    shutdown = page.get_by_role("button", name="Выключить", exact=True)
+    expect(restart).to_be_visible()
+    expect(shutdown).to_be_visible()
+    for button in (restart, shutdown):
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        button.click()
     assert commands == ["start"]
-    state.update(device_action="updating")
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_response("**/device/restart"):
+        restart.click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_response("**/device/stop"):
+        shutdown.click()
+    expect(page.locator("#powerActions")).to_be_hidden()
+    page.get_by_role("button", name="Включить эмулятор").click()
+    expect(restart).to_be_visible()
+    assert commands == ["start", "restart", "stop", "start"]
+    assert not starts
+    state.update(viewing=True)
+    expect(page.locator("#powerActions")).to_be_hidden()
+    expect(page.locator("#powerLock")).to_contain_text("Закрой трансляцию")
+    state.update(viewing=False, device_action="updating")
     expect(page.locator("#deviceState")).to_contain_text("Google Play")
     expect(page.locator("#watch")).to_be_enabled()
     expect(page.locator("#start")).to_be_disabled()
@@ -560,13 +589,11 @@ def check_managed(browser, url):
     expect(page.locator("#renderer")).to_contain_text("Simulated GPU")
     expect(page.locator("#captureStats")).to_contain_text("22")
     expect(page.locator("#captureStats")).to_contain_text("grpc-rgb")
-    page.once("dialog", lambda dialog: dialog.dismiss())
-    page.locator("#stopDevice").click()
-    assert commands == ["start"]
     page.locator('[data-mode="daily"]').click()
     page.locator("#shutdown").check()
     page.locator("#start").click()
     expect(page.locator("#powerActions")).to_be_hidden()
+    expect(page.locator("#powerLock")).to_contain_text("останови серию")
     expect(page.locator("#monitor")).to_be_visible()
     assert starts[0][0].endswith("/start?shutdown=true")
     sent = starts[0][1]
@@ -585,6 +612,12 @@ def check_managed(browser, url):
     expect(page.locator("#intervene")).to_be_visible()
     expect(page.locator("#shutdown")).not_to_be_checked()
     page.set_viewport_size({"width": 360, "height": 800})
+    expect(restart).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    device.update(owned=False)
+    page.locator("#deviceDetails summary").click()
+    expect(page.locator("#powerLock")).to_contain_text("вне панели")
+    expect(page.locator("#powerActions")).to_be_hidden()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
     page.close()

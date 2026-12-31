@@ -27,12 +27,15 @@ function draw() {
   if (device?.capture) bind('captureStats', 'device.capture', device.capture);
   $('recovered').hidden = !s.recoveries;
   if (s.recoveries) bind('recovered', 'device.recovered', { count: s.recoveries });
-  const external = ['game', 'home', 'other'].includes(state) && !device.owned;
+  const online = ['game', 'home', 'other'].includes(state);
+  const external = online && !device.owned;
   $('shutdownField').hidden = s.active || external || state === 'foreign';
   if (external || state === 'foreign') $('shutdown').checked = false;
   if (state === 'foreign') $('start').disabled = $('resume').disabled = true;
   $('shutdownNote').hidden = !s.active || !s.shutdown;
-  $('viewerLock').hidden = !watching || s.active;
+  const lock = external ? 'external' : s.active ? 'running' : watching ? 'viewing' : null;
+  $('powerLock').hidden = !online || !!power || shuttingDown || !lock;
+  if (lock) bind('powerLock', 'device.' + lock);
   $('powerActions').hidden = !!blocked || !device?.owned;
   $('startDevice').hidden = !!blocked || !['off', 'home', 'other'].includes(state);
   bind('startDevice', state === 'off' ? 'device.start' : 'device.open');

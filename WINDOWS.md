@@ -20,7 +20,7 @@ On Windows the dashboard requests HighQoS for itself at startup and for the QEMU
 
 Install the Android SDK with Emulator and Platform-Tools. Create a Google Play x86_64 AVD named `RogueLegend37` at 1272×2772, 480 dpi. Use a visible window to install Rogue Legend and complete sign-in, then close the emulator. Set `ANDROID_HOME` if your SDK is outside `%LOCALAPPDATA%\Android\Sdk`.
 
-Run **StartEmulator.cmd** next to **RogueBot.exe**. The [emulator dashboard](http://127.0.0.1:8766) checks the tools and the installed profile while Android is off. Click **Go to game**, then **Start emulator**. The panel opens the game without starting a series. Use **Start stream** to check the screen. Close the stream and expand **Device** for restart and shutdown. Only the panel process that launched the AVD can power it off. Setup for a phone and for an AVD is confirmed separately.
+Run **StartEmulator.cmd** next to **RogueBot.exe**. The [emulator dashboard](http://127.0.0.1:8766) checks the tools and the installed profile while Android is off. Click **Go to game**, then **Start emulator**. The panel opens the game without starting a series. Use **Start stream** to check the screen. Stop any active series and close the stream to see **Restart** and **Power off** below **Device**. Only the panel process that launched the AVD can power it off. Setup for a phone and for an AVD is confirmed separately.
 
 ### Capture and OCR diagnostics
 

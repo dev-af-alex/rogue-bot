@@ -331,21 +331,21 @@
               <small id="renderer"></small>
               <small id="captureStats" hidden></small>
               <small id="recovered" hidden></small>
-              <small id="viewerLock" data-i18n="device.viewing" hidden></small>
               <small id="shutdownNote" data-i18n="device.shutdown" hidden></small>
               <div id="alertSettings"></div>
-              <div id="powerActions" hidden>
-                <button id="restartDevice" type="button" data-i18n="device.restart"></button>
-                <button id="stopDevice" type="button" data-i18n="device.stop"></button>
-              </div>
             </details>
+            <button type="button" id="startDevice" data-i18n="device.start" hidden></button>
+            <div id="powerActions" hidden>
+              <button id="restartDevice" type="button" data-i18n="device.restart"></button>
+              <button id="stopDevice" type="button" data-i18n="device.stop"></button>
+            </div>
+            <small id="powerLock" hidden></small>
             <label id="shutdownField" class="checkbox" hidden>
               <input type="checkbox" id="shutdown" />
               <span data-i18n="device.shutdown"></span>
             </label>
             <button type="button" id="cancelOpen" data-i18n="device.cancel_open" hidden></button>
             <small id="deviceError" role="alert" hidden></small>
-            <button type="button" id="startDevice" data-i18n="device.start" hidden></button>
           </div>
           <div class="row" id="viewHeader">
             <h2 id="viewTitle" data-i18n="video.watch"></h2>
