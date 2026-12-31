@@ -115,6 +115,21 @@ class BufferTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "disconnected"):
             self.frames.read(0, 0)
 
+    def test_mmap_overwrite_never_restores_a_decision_or_hides_a_reset(self):
+        frames = FrameBuffer("grpc-mmap")
+        frames.publish("original", time.monotonic())
+        original = frames.latest
+        assert original is not None
+        frames.reset(overwritten=True)
+        frames.publish("fresh", time.monotonic())
+        self.assertTrue(frames.only_overwrites_since(original.generation, frames.latest))
+        with self.assertRaises(RuntimeError):
+            frames.guard(original)
+        frames.reset()
+        frames.reset(overwritten=True)
+        frames.publish("restarted", time.monotonic())
+        self.assertFalse(frames.only_overwrites_since(original.generation, frames.latest))
+
     def test_reject_rotation_or_downscaling(self):
         for size in [(2768, 1272), (544, 1184), (1272, 2700)]:
             with self.assertRaises(RuntimeError):

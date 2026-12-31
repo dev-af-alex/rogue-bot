@@ -628,6 +628,36 @@ class FishingTest(unittest.TestCase):
         ]:
             self.assertEqual(release_line(color, tension), release)
 
+    def test_reel_tracks_a_fresh_sample_after_a_brief_mmap_overwrite_only(self):
+        for overwritten, gap, expected in (
+            (True, 0.035, 3),
+            (False, 0.035, 1),
+            (True, 0.12, 1),
+        ):
+            clock = Clock(1)
+            frames = FrameBuffer("grpc-mmap")
+            frames.publish(("green", 34), clock())
+            generation = frames.generation
+            updates = iter([(0.015, 34), (gap, 38), (0.017, 87)])
+
+            def update(after, timeout):
+                dt, tension = next(updates)
+                clock.advance(dt)
+                if tension == 38:
+                    frames.reset(overwritten=overwritten)
+                frames.publish(("red", tension), clock())
+                return frames.latest
+
+            with (
+                self.subTest(overwritten=overwritten, gap=gap),
+                patch.object(frames, "wait_update", side_effect=update),
+                patch("time.monotonic", clock),
+            ):
+                samples = Phone._watch_line(
+                    frames, generation, clock(), {}, lambda x: x, lambda: False
+                )
+                self.assertEqual(len(samples), expected)
+
     def test_reel_stops_on_cancel_or_high_tension(self):
         for cancelled in (True, False):
             phone = Phone.__new__(Phone)

@@ -361,7 +361,12 @@ class Phone:
         start = time.monotonic()
         process = subprocess.Popen(args, stdin=subprocess.PIPE)
         try:
-            samples = self._watch_line(frames, generation, start, rates, sample, cancelled)
+            metrics = {}
+            samples = self._watch_line(
+                frames, generation, start, rates, sample, cancelled, metrics
+            )
+            if hasattr(self, "frame_metrics"):
+                self.frame_metrics["reel"] = metrics
         finally:
             try:
                 process.communicate(input=b"up\n", timeout=6)
@@ -377,22 +382,36 @@ class Phone:
         return samples
 
     @staticmethod
-    def _watch_line(frames: FrameBuffer, generation, start, rates, sample, cancelled):
+    def _watch_line(
+        frames: FrameBuffer, generation, start, rates, sample, cancelled, metrics=None
+    ):
         samples = []
         after = start
+        skipped = 0
+        reason = "cancel_or_timeout"
         while time.monotonic() - start < 15 and not cancelled():
             frame = frames.wait_update(after, 0.16)
-            if (
-                frame is None
-                or frame.generation != generation
-                or time.monotonic() - frame.timestamp > 0.15
-            ):
+            if frame is None or time.monotonic() - frame.timestamp > 0.15:
+                reason = "stale"
                 break
+            if frame.generation != generation:
+                # Never reuse the overwritten image or start a new gesture from it.
+                # Require a fresh gauge on the same stream within the release margin.
+                if time.monotonic() - after > 0.075 or not frames.only_overwrites_since(
+                    generation, frame
+                ):
+                    reason = "stream_gap"
+                    break
+                skipped += frame.generation - generation
+                generation = frame.generation
             after = frame.timestamp
             color, tension = sample(frame.image)
             samples.append((after, color, tension))
             if release_line(color, tension, rates, latency=0.13 + time.monotonic() - after):
+                reason = "tension" if color and tension is not None else "tracking"
                 break
+        if metrics is not None:
+            metrics.update(overwrites=skipped, reason=reason)
         return samples
 
     def scroll_chapters(self, direction, *, cancelled=None):

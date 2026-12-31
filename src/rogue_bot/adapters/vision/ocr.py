@@ -115,6 +115,9 @@ def _read(frame, rect, threshold, green, multiline):
 
 
 CACHEABLE = {
+    # Fishing Event title in both layouts. The bait balance is read separately.
+    (2, 45, 113, 70),
+    (2, 10, 113, 35),
     (40, 640, 123, 670),
     (150, 632, 238, 657),
     (70, 197, 245, 232),

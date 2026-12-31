@@ -24,6 +24,8 @@ When the bait runs out or the series reaches its limit, the bot exchanges all el
 
 ## Screen layouts
 
+In the exchange dialog the button centres the broken tackle icon and the stock/cost text together. The icon moves left when either number gains a digit. Recognition checks the three icon positions and still requires the Bait label, Max control, price, multiplier and a matching shop balance. A live exchange of 11 tackle showed `11/1` before Max and `11/11` afterwards.
+
 The detector checks both positions of the Fishing Event title and reads the balance from the matching header. At 1272×2772 the higher layout moves the header and shop rows up 140 pixels and the Tasks, Event Packs and Retry Now dialogs up 72 pixels. The reel, exchange confirmation and reward prompt stay in place. On the Windows emulator a single ×1 cast, a declined retry and an exchange of one broken tackle restored the original bait balance. The task and pass rewards were inspected without claiming them.
 
 ## Event rewards
@@ -41,5 +43,7 @@ The bot tracks the brightest green stripe and the needle on two verified frames.
 The opening tap is an estimate for the following tap. A sudden change in game or input latency can still affect the grade. In `run.db`, the `step_details.metrics` JSON stores times in seconds under `verification[0]`. Inspect `aim.latency` for the measured response, `cast.age` for the latest frame age, `cast.correction` for the deadline adjustment, `cast.late` for lateness against that adjusted deadline and `cast.adb` for the duration of the ADB command. The interval from `inputs.issued` to `inputs.completed` includes the scheduled wait and focus check.
 
 The action log shows recognized grades and the estimated distance, icon color, tension, lower stop and hold duration. The bot monitors the gauge throughout each hold. It releases before the predicted peak reaches 92%, allowing for video age, touch latency and an immediate turn to red. It starts the next pull above the lower stop to account for the delay before touch-down. Stale video, lost tracking, pause or stop also end the hold.
+
+During an active reel hold, an overwritten gRPC MMAP frame is discarded. The hold can continue only if an intact frame from the same stream arrives within 75 ms of the last sample and the new gauge and marker are safe. A stream restart, lost marker, missing tension or unsafe pressure ends the hold. A discarded frame still invalidates any pending input decision. In `step_details.metrics`, `verification[0].reel` records the release reason and how many overwritten frames the hold bridged.
 
 The stop suggests rarity at ×1. The observed stops are near 18%, 34% and 50%. The 50% stop is treated as Legendary pending confirmation from a catch. The bot measures tension growth separately for each color during the current catch and uses the same release rate for all rarities. The game automatically moved to Tropical Coast at 60 kg. Fishing with Great Rod was verified there.

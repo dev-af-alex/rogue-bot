@@ -282,7 +282,7 @@ def overlay(frame, phase):
         return reward(frame)
     if phase in {"initial", "returning"} and fishing_fund(frame):
         return {"screen": "fishing_pass"}
-    if phase in {"initial", "returning"} and broken_bait(frame, 143, 419):
+    if phase in {"initial", "returning"} and exchange_currency(frame):
         # Downsample and restore to suppress video ringing around the
         # small multiplier and label. Recheck the entire dialog.
         dialog = exchange_dialog(frame)
@@ -394,9 +394,14 @@ def exchange_shop(frame, layout):
     return None
 
 
+def exchange_currency(frame):
+    # The icon and stock/cost text are centred together on the green button.
+    return any(broken_bait(frame, x, 419) for x in (143, 138, 133))
+
+
 def exchange_dialog(frame):
     if (
-        not broken_bait(frame, 143, 419)
+        not exchange_currency(frame)
         or read(frame, (104, 198, 212, 223)) != "Exchange"
         or not any(read(frame, (128, 311, 191, 334), t) == "Bait" for t in (180, 170, 100))
         or read(frame, (221, 347, 261, 369)) != "Max"

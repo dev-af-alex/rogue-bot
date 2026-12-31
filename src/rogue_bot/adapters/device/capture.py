@@ -54,6 +54,7 @@ class FrameBuffer:
         self.samples = deque(maxlen=240)
         self.sequence = 0
         self.generation = 0
+        self.last_stream_reset = 0
         self.error = None
         self.error_type = RuntimeError
         self._regions = []
@@ -79,12 +80,13 @@ class FrameBuffer:
     def reset(self, error=None, *, error_type=RuntimeError, overwritten=False):
         with self.changed:
             self.latest = None
+            self.generation += 1
             if overwritten:
                 # The stream continues. Keep timestamps for FPS, never the old decision.
                 self.overwrites += 1
             else:
                 self.samples.clear()
-            self.generation += 1
+                self.last_stream_reset = self.generation
             self.error = error
             self.error_type = error_type
             self.changed.notify_all()
@@ -144,6 +146,15 @@ class FrameBuffer:
             if self.error:
                 raise self.error_type(self.error)
             return self.latest
+
+    def only_overwrites_since(self, generation, frame):
+        """A new intact MMAP frame can continue observation of an existing hold."""
+        with self.changed:
+            return (
+                self.transport == frame.transport == "grpc-mmap"
+                and self.last_stream_reset <= generation < frame.generation == self.generation
+                and not self.error
+            )
 
     def guard(self, decision):
         with self.changed:

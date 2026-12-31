@@ -263,6 +263,33 @@ class FishingExchangeTest(unittest.TestCase):
             plan(dict(empty, exchange=exchange.record()), series, set(), None)[0], "leave_lake"
         )
 
+    def test_exchange_icon_follows_two_digit_stock_and_price(self):
+        import numpy as np
+
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        for x, quantity in ((138, 1), (133, 11)):
+            expected = dict(screen="exchange_bait", stock=11, quantity=quantity)
+            labels = {
+                (104, 198, 212, 223): "Exchange",
+                (128, 311, 191, 334): "Bait",
+                (221, 347, 261, 369): "Max",
+                (157, 405, 197, 433): f"11/{quantity}",
+                (142, 294, 175, 312): f"x{quantity}",
+            }
+            with (
+                self.subTest(quantity=quantity),
+                patch.object(
+                    fishing, "read", side_effect=lambda f, r, *args: labels.get(r, "")
+                ),
+                patch.object(
+                    fishing, "broken_bait", side_effect=lambda f, cx, cy: (cx, cy) == (x, 419)
+                ),
+            ):
+                self.assertEqual(fishing.detect(frame, "returning"), expected)
+                self.assertIsNone(verification.fishing_rejection(frame, expected, "returning"))
+                labels[142, 294, 175, 312] = "x2"
+                self.assertTrue(verification.fishing_rejection(frame, expected, "returning"))
+
     def test_exchange_displays_stock_before_unit_price(self):
         for price, stock in [("5/1", 5), ("1/1", 1), ("1/5", None), ("0/1", None)]:
             with (
