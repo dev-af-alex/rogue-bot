@@ -31,6 +31,11 @@ def launch():
         check_installation(Path(index().path).parents[1])
         print("Rogue Bot OK")
         return
+    if sys.platform == "win32":
+        from rogue_bot.adapters.device.windows import request_high_qos
+
+        request_high_qos()
+
     url = f"http://127.0.0.1:{args.port}"
     print("Rogue Bot", url, flush=True)
     server = uvicorn.Server(

@@ -9,10 +9,28 @@ from unittest.mock import Mock, call, patch
 
 from rogue_bot.adapters.device import managed
 from rogue_bot.application.autonomy import Autonomy, PreparationCancelled
-from rogue_bot.bootstrap import portable
+from rogue_bot.bootstrap import launcher, portable
 
 if sys.platform == "win32":
     from rogue_bot.adapters.device import windows
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows dashboard")
+class WindowsPanelTest(unittest.TestCase):
+    def test_panel_requests_high_qos_for_itself_before_serving(self):
+        with (
+            patch.object(sys, "argv", ["rogue-panel", "--no-browser"]),
+            patch("rogue_bot.interfaces.dashboard.create_app"),
+            patch("uvicorn.Server") as server,
+            patch.object(windows, "kernel32") as kernel,
+        ):
+            kernel.OpenProcess.return_value = 1234
+            kernel.SetProcessInformation.return_value = False
+            with self.assertLogs(windows.__name__, level="WARNING"):
+                launcher.launch()
+            kernel.OpenProcess.assert_called_once_with(0x1200, False, os.getpid())
+            kernel.CloseHandle.assert_called_once_with(1234)
+            server.return_value.run.assert_called_once()
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows emulator")
@@ -128,11 +146,25 @@ class WindowsAVDTest(unittest.TestCase):
         self.assertEqual(args[args.index("-memory") + 1], "8192")
         self.assertEqual(args.count("-memory"), 1)
 
-    def test_launch_avoids_host_opengl_for_headless_rendering(self):
+    def test_launch_uses_host_gpu_by_default(self):
+        os.environ.pop("ROGUE_GPU", None)
+        args = self.boot_args()
+        self.assertEqual(args.count("-gpu"), 1)
+        self.assertEqual(args[args.index("-gpu") + 1], "host")
+
+    def test_launch_allows_swiftshader_fallback(self):
+        os.environ["ROGUE_GPU"] = "swiftshader"
         args = self.boot_args()
         self.assertEqual(args.count("-gpu"), 1)
         self.assertEqual(args[args.index("-gpu") + 1], "swiftshader")
         self.assertNotIn("host", args)
+
+    def test_invalid_gpu_never_starts_emulator(self):
+        os.environ["ROGUE_GPU"] = "other"
+        with self.assertRaises(RuntimeError) as error:
+            self.avd.boot(lambda: False)
+        self.assertEqual(error.exception.args[0].key, "avd_gpu")
+        self.start.assert_not_called()
 
     def test_only_owned_qemu_gets_high_qos_and_keeps_timer_policy(self):
         def read_policy(handle, kind, output, size):

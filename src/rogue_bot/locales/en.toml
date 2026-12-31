@@ -421,6 +421,7 @@ build_stats = "Could not read all Stats Details rows. Snapshot discarded. Return
 permission_prompt = "Check the Android permission request in the live view."
 game_update = "Could not verify the Rogue Legend update. Check the emulator screen and the game page in Google Play."
 avd_busy = "Stop the series and close the stream before managing the emulator. Wait for any device operation to finish."
+avd_gpu = "Set ROGUE_GPU to host or swiftshader and restart the dashboard."
 avd_sdk = "Could not find emulator.exe. Check the Android Emulator installation and ANDROID_HOME."
 avd_missing = "Create {name} in Android Studio Device Manager."
 avd_boot = "Could not open the game. Check the emulator and the launcher log."

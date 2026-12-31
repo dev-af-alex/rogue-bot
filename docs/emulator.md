@@ -12,6 +12,8 @@ Both launchers serve the [managed dashboard](http://127.0.0.1:8766). Opening it 
 
 In [Windows Portable](../WINDOWS.md#android-emulator-instead-of-a-phone), use the script next to `RogueBot.exe`. From the source checkout, run [StartEmulator.cmd](../StartEmulator.cmd) or the IDEA configuration [Rogue Panel Emulator Windows](../.run/Rogue%20Panel%20Emulator%20Windows.run.xml). Set `ANDROID_HOME` if the SDK is outside `%LOCALAPPDATA%\Android\Sdk`. The [dashboard](http://127.0.0.1:8766) uses `emulator-5554` and authenticated `grpc` capture. It tries Windows named shared memory (`grpc-mmap`) first and falls back to `grpc-rgb` if necessary.
 
+Windows uses `-gpu host` by default. To switch to software rendering, shut down the AVD, close the dashboard process and set `$env:ROGUE_GPU = 'swiftshader'` before running `.\StartEmulator.cmd`. Use `host` to switch back.
+
 Click **Start emulator** to boot Android and open the game without starting a series. Use **Open game** to return from Android Home. Close the stream and expand **Device** to restart or shut down the AVD. Stop the AVD before closing the panel if you want to use these controls. A new panel can reuse a matching AVD but cannot shut down an instance it did not launch.
 
 ## Headless launcher on Linux

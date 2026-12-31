@@ -184,10 +184,9 @@ def receive(channel, token, frames, shared):
                 try:
                     image = decode(message, buffer)
                 except FrameOverwritten:
-                    frames.record_overwrite()
                     # A brief scheduling delay can corrupt adjacent reads. Invalidate
                     # the old decision immediately and wait for a new message.
-                    frames.reset()
+                    frames.reset(overwritten=True)
                     if not overwrites:
                         deadline = time.monotonic() + OVERWRITE_WINDOW
                         log.warning(

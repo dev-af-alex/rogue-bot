@@ -181,6 +181,7 @@ class EmulatorTest(unittest.TestCase):
         self.assertEqual(frames.generation, 2)
         self.assertEqual(frames.diagnostics()["overwrites"], 2)
         with patch("time.monotonic", return_value=20):
+            self.assertEqual(frames.diagnostics()["fps"], 3)
             frames.guard(current)
             with self.assertRaises(capture.StaleFrame):
                 frames.guard(old)

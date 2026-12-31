@@ -48,7 +48,7 @@ For distribution changes, build with `uv build --wheel`, then run `uv run --lock
 
 See [pyproject.toml](pyproject.toml) for entry points. Pass the series directory to `uv run --locked rogue-report`, `uv run --locked rogue-replay` or `uv run --locked rogue-benchmark`.
 
-Use a fake AVD for power and recovery tests. Check launchers without device access using `bash -n tools/emulator.sh` or `.\StartEmulator.cmd --self-test`.
+Both managed launchers default to `ROGUE_GPU=host`. Set `ROGUE_GPU=swiftshader` before launching the panel for software rendering on a cold boot. Use a fake AVD for power and recovery tests. Check launchers without device access using `bash -n tools/emulator.sh` or `.\StartEmulator.cmd --self-test`.
 
 ## Constraints
 

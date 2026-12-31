@@ -2,6 +2,7 @@
 
 import ctypes
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -50,16 +51,19 @@ kernel32.GetProcessInformation.argtypes = kernel32.SetProcessInformation.argtype
 ]
 
 
-def request_high_qos(child):
-    """Keep headless software rendering responsive without pinning CPU cores."""
-    handle = kernel32.OpenProcess(
-        PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, False, child.pid
-    )
+def request_high_qos(process=None):
+    """Request HighQoS for the current panel or its verified QEMU child."""
+    handle = None
     try:
+        if process is None:
+            process = psutil.Process()
+        handle = kernel32.OpenProcess(
+            PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, False, process.pid
+        )
         if not handle:
             raise WinError(get_last_error())
         # Verify process identity again after opening the handle in case of PID reuse.
-        if not child.is_running():
+        if not process.is_running():
             return
         policy = PowerThrottlingState(Version=1)
         args = (handle, PROCESS_POWER_THROTTLING, ctypes.byref(policy), ctypes.sizeof(policy))
@@ -70,7 +74,7 @@ def request_high_qos(child):
         if not kernel32.SetProcessInformation(*args):
             raise WinError(get_last_error())
     except OSError, psutil.Error:
-        log.warning("Could not request HighQoS for QEMU", exc_info=True)
+        log.warning("Could not request HighQoS for %s", process, exc_info=True)
     finally:
         if handle:
             kernel32.CloseHandle(handle)
@@ -167,6 +171,9 @@ class WindowsAVD(BaseAVD):
             raise RuntimeError(Message("avd_sdk"))
         if not self.stopped():
             raise RuntimeError(Message("avd_busy"))
+        gpu = os.getenv("ROGUE_GPU") or "host"
+        if gpu not in ("host", "swiftshader"):
+            raise RuntimeError(Message("avd_gpu"))
         args = [
             str(self.emulator),
             "-avd",
@@ -179,7 +186,7 @@ class WindowsAVD(BaseAVD):
             "-memory",
             "8192",
             "-gpu",
-            "swiftshader",
+            gpu,
             "-no-snapshot",
             "-no-audio",
             "-no-metrics",

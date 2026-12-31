@@ -57,20 +57,20 @@ class FrameBuffer:
         self.error = None
         self.error_type = RuntimeError
 
-    def record_overwrite(self):
-        with self.changed:
-            self.overwrites += 1
-
     def set_transport(self, transport):
         with self.changed:
             if self.transport == "grpc-mmap" and transport == "grpc-rgb":
                 self.fallbacks += 1
             self.transport = transport
 
-    def reset(self, error=None, *, error_type=RuntimeError):
+    def reset(self, error=None, *, error_type=RuntimeError, overwritten=False):
         with self.changed:
             self.latest = None
-            self.samples.clear()
+            if overwritten:
+                # The stream continues. Keep timestamps for FPS, never the old decision.
+                self.overwrites += 1
+            else:
+                self.samples.clear()
             self.generation += 1
             self.error = error
             self.error_type = error_type

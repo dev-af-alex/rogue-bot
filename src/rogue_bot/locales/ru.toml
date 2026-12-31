@@ -423,6 +423,7 @@ build_stats = "Не удалось прочитать все строки Stats 
 permission_prompt = "Проверь запрос разрешений Android в трансляции."
 game_update = "Не удалось подтвердить обновление Rogue Legend. Проверь экран эмулятора и страницу игры в Google Play."
 avd_busy = "Дождись завершения операции, останови серию и закрой трансляцию перед управлением эмулятором."
+avd_gpu = "Укажи host или swiftshader в ROGUE_GPU и перезапусти панель."
 avd_sdk = "Не найден emulator.exe. Проверь установку Android Emulator и путь ANDROID_HOME."
 avd_missing = "Создай {name} в Device Manager в Android Studio."
 avd_boot = "Не удалось открыть игру. Проверь эмулятор и журнал запуска."

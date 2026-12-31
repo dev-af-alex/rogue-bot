@@ -14,9 +14,9 @@ Once connected, subsequent launches open the dashboard. Use **Setup** to repeat 
 
 ### Android Emulator instead of a phone
 
-The Windows dashboard starts Android with 8 GiB of RAM and SwiftShader software rendering. Keep enough memory free for Windows and the dashboard as well. SwiftShader avoids the host OpenGL driver and can increase CPU usage. These settings apply at launch and leave the saved AVD profile unchanged.
+The Windows dashboard starts Android with 8 GiB of RAM and host GPU rendering. If your graphics driver is unstable, shut down the AVD, close the panel, set `$env:ROGUE_GPU = 'swiftshader'` in PowerShell and run `.\StartEmulator.cmd` from that shell. Set `$env:ROGUE_GPU = 'host'` before the next panel launch to restore hardware rendering. Keep enough memory free for Windows and the dashboard as well. SwiftShader avoids the host OpenGL driver and can increase CPU usage. These settings apply at launch and leave the saved AVD profile unchanged.
 
-The dashboard requests Windows HighQoS for its own QEMU process to keep headless rendering responsive. This may increase power use while the emulator is running. It leaves the system power plan and CPU affinity unchanged. **Capture** shows the incoming gRPC frame rate. The Windows video stream can display up to 30 fps.
+On Windows the dashboard requests HighQoS for itself at startup and for the QEMU process it launches. This may increase power use. The system power plan and CPU affinity stay unchanged. If Windows declines the request, the dashboard logs a warning and continues. **Capture** shows the incoming gRPC frame rate. The Windows video stream can display up to 30 fps.
 
 Install the Android SDK with Emulator and Platform-Tools. Create a Google Play x86_64 AVD named `RogueLegend37` at 1272×2772, 480 dpi. Use a visible window to install Rogue Legend and complete sign-in, then close the emulator. Set `ANDROID_HOME` if your SDK is outside `%LOCALAPPDATA%\Android\Sdk`.
 
