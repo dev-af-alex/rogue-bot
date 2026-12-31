@@ -4,7 +4,7 @@ cd /d "%~dp0" || exit /b 1
 set "PYTHONUTF8=1"
 set "ANDROID_SERIAL=emulator-5554"
 set "ROGUE_MANAGED_AVD=1"
-set "ROGUE_CAPTURE=grpc-rgb"
+set "ROGUE_CAPTURE=grpc"
 if exist "%~dp0RogueBot.exe" (
     "%~dp0RogueBot.exe" --port 8766 %*
 ) else (

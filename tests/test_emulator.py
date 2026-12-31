@@ -35,6 +35,7 @@ class EmulatorTest(unittest.TestCase):
             self.skipTest("Windows named mappings")
         size = emulator.WIDTH * emulator.HEIGHT * 4
         with emulator.shared_buffer() as (request, buffer):
+            self.assertEqual((request.width, request.height), (1272, 2772))
             handle = request.transport.handle
             self.assertFalse(handle.startswith("file:"))
             with mmap.mmap(-1, size, tagname="SHM_" + handle) as producer:
@@ -43,6 +44,25 @@ class EmulatorTest(unittest.TestCase):
             with emulator.shared_buffer() as (other, _):
                 self.assertNotEqual(handle, other.transport.handle)
         self.assertTrue(buffer.closed)
+
+    def test_explicit_mmap_size_must_not_hide_a_different_display_size(self):
+        with (
+            patch.object(emulator, "adb_executable", return_value="adb"),
+            patch.object(emulator.subprocess, "check_output") as size,
+        ):
+            size.return_value = "Physical size: 1272x2772\n"
+            emulator.verify_display_size("emulator-5554")
+            self.assertEqual(
+                size.call_args.args[0], ["adb", "-s", "emulator-5554", "shell", "wm", "size"]
+            )
+            for output in (
+                "Physical size: 2544x5544",
+                "Physical size: 1272x2772\nOverride size: 636x1386",
+                "",
+            ):
+                with self.subTest(output=output), self.assertRaises(RuntimeError):
+                    size.return_value = output
+                    emulator.verify_display_size("emulator-5554")
 
     def test_grpc_requires_fresh_frame_and_cancels_after_reset(self):
         with (

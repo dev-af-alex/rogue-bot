@@ -33,7 +33,22 @@ def discovery_dir():
     return Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home() / ".android") / "avd/running"
 
 
-def endpoint(serial):
+def verify_display_size(serial):
+    # Explicit screenshot dimensions allow scaling. Input coordinates require native pixels.
+    output = subprocess.check_output(
+        [adb_executable() or "adb", "-s", serial, "shell", "wm", "size"],
+        text=True,
+        timeout=5,
+    )
+    sizes = re.findall(r"^(?:Physical|Override) size: (\d+)x(\d+)$", output, re.MULTILINE)
+    if not sizes:
+        raise RuntimeError(Message("grpc_device"))
+    for width, height in sizes:
+        if (int(width), int(height)) != (WIDTH, HEIGHT):
+            raise RuntimeError(Message("frame_size", width=int(width), height=int(height)))
+
+
+def endpoint(serial, *, check_size=False):
     match = re.fullmatch(r"emulator-(\d+)", serial)
     if not match:
         raise RuntimeError(Message("grpc_device"))
@@ -74,6 +89,8 @@ def endpoint(serial):
             continue
     if len(matches) != 1:
         raise RuntimeError(Message("grpc_device"))
+    if check_size:
+        verify_display_size(serial)
     return matches[0]
 
 
@@ -108,6 +125,9 @@ def shared_buffer():
                 format=ImageFormat.RGBA8888,
                 transport=ImageTransport(channel=ImageTransport.MMAP, handle=handle),
             )
+            if os.name == "nt":
+                # b/537802959: Emulator 37.1.11 caches a zero-sized region otherwise.
+                request.width, request.height = WIDTH, HEIGHT
             yield request, buffer
     except OSError as exc:
         raise SharedMemoryError from exc
@@ -192,7 +212,7 @@ def rpc_status(error: grpc.RpcError) -> grpc.StatusCode:
 
 
 def produce(source):
-    port, token = endpoint(source.serial)
+    port, token = endpoint(source.serial, check_size=os.name == "nt" and source.mode == "grpc")
     with grpc.insecure_channel(
         f"127.0.0.1:{port}",
         options=[

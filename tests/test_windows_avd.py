@@ -27,7 +27,7 @@ class WindowsAVDTest(unittest.TestCase):
                     "ANDROID_HOME": str(self.sdk),
                     "ROGUE_MANAGED_AVD": "1",
                     "ANDROID_SERIAL": managed.SERIAL,
-                    "ROGUE_CAPTURE": "grpc-rgb",
+                    "ROGUE_CAPTURE": "grpc",
                     "LOCALAPPDATA": str(root),
                 },
             )
