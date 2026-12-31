@@ -46,24 +46,30 @@ def cast_delay(first, latest, elapsed, latency):
     return abs(remaining) / velocity - latency
 
 
-def cast_on_target(previous, latest, elapsed, age, latency):
-    """Veto a scheduled tap if the live sweep no longer predicts Perfect."""
+def cast_center(previous, latest, elapsed, latency):
+    """Re-estimate dispatch time from the approach after the focus check."""
     if latency is None or not 0 < latency <= MAX_CAST_LATENCY:
-        return False
+        return None
     if not previous or not latest or abs(previous["target"] - latest["target"]) > 4:
-        return False
-    if not 0.06 <= elapsed <= 0.45 or not 0 <= age <= 0.06:
-        return False
+        return None
+    if not 0.06 <= elapsed <= 0.45:
+        return None
     delta = latest["needle"] - previous["needle"]
     remaining = latest["target"] - latest["needle"]
     speed = abs(delta / elapsed)
     if delta * remaining <= 0 or not 265 <= speed <= 390:
+        return None
+    return abs(remaining) / ((speed + SWEEP_SPEED) / 2) - latency
+
+
+def cast_on_target(previous, latest, elapsed, age, latency):
+    """Both projections must still be close to the centre at dispatch."""
+    if not 0 <= age <= 0.06 or cast_center(previous, latest, elapsed, latency) is None:
         return False
-    # Keep a margin inside the roughly 20 px bright band. Both the measured
-    # motion and the nominal sweep must put the needle near its centre.
+    remaining = abs(latest["target"] - latest["needle"])
+    speed = abs(latest["needle"] - previous["needle"]) / elapsed
     return all(
-        abs(abs(remaining) - velocity * (age + latency)) <= 6
-        for velocity in (SWEEP_SPEED, speed)
+        abs(remaining - velocity * (age + latency)) <= 3 for velocity in (SWEEP_SPEED, speed)
     )
 
 

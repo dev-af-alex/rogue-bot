@@ -16,7 +16,7 @@ from rogue_bot.application.device_errors import InputNotStarted, TransportInterr
 from rogue_bot.bootstrap.config import Capture, defaults
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
-from rogue_bot.domain.fishing import MAX_CAST_LATENCY, cast_on_target, release_line
+from rogue_bot.domain.fishing import MAX_CAST_LATENCY, cast_center, cast_on_target, release_line
 
 GAME = "com.pockethaven.roguelegend/"
 
@@ -222,27 +222,15 @@ class Phone:
         self.frame_metrics["aim"] = dict(latency=self.cast_latency, adb=finished - started)
         return True
 
-    def _cast_ready(self, frames, decision, sample):
+    @staticmethod
+    def _sweep_frame(frames, decision):
         try:
             frame = frames.wait_update(decision.timestamp, 0)
         except RuntimeError as exc:
             raise InputNotStarted(*exc.args) from exc
         if frame is None or frame.generation != decision.generation:
-            return False
-        previous = sample(decision.image)
-        latest = sample(frame.image)
-        age = time.monotonic() - frame.timestamp
-        elapsed = frame.timestamp - decision.timestamp
-        ready = cast_on_target(previous, latest, elapsed, age, self.cast_latency)
-        self.frame_metrics["cast"] = dict(
-            latency=self.cast_latency,
-            previous=previous,
-            latest=latest,
-            elapsed=elapsed,
-            age=age,
-            ready=ready,
-        )
-        return ready
+            return None
+        return frame
 
     def cast(self, point, at, cancelled, sample):
         # Budget twice the last focus check. It runs before the deadline and
@@ -252,22 +240,53 @@ class Phone:
         start = time.monotonic()
         self._verify_input_focus()
         verified = time.monotonic()
-        time.sleep(max(0, at - verified))
         x, y = (str(n * 4) for n in point)
         try:
             frames, decision = self._guard_input_frame()
             if cancelled() or time.monotonic() - at > 0.012:
                 return False
-            if not self._cast_ready(frames, decision, sample):
+            # Use the remaining wait to correct the initial two-frame forecast.
+            frame = self._sweep_frame(frames, decision)
+            if frame is None:
                 return False
+            previous = sample(decision.image)
+            latest = sample(frame.image)
+            offset = cast_center(
+                previous, latest, frame.timestamp - decision.timestamp, self.cast_latency
+            )
+            if offset is None:
+                return False
+            corrected = frame.timestamp + offset
+            if corrected > at + 0.012:
+                return False
+            time.sleep(max(0, corrected - time.monotonic()))
+            fresh = self._sweep_frame(frames, decision)
+            if fresh is None:
+                return False
+            if fresh is not frame:
+                latest = sample(fresh.image)
             frames.guard(decision)
         except StaleFrame:
             return False
-        if cancelled() or time.monotonic() - at > 0.012:
+        if cancelled() or time.monotonic() - min(at, corrected) > 0.012:
+            return False
+        elapsed = fresh.timestamp - decision.timestamp
+        age = time.monotonic() - fresh.timestamp
+        ready = cast_on_target(previous, latest, elapsed, age, self.cast_latency)
+        self.frame_metrics["cast"] = dict(
+            latency=self.cast_latency,
+            previous=previous,
+            latest=latest,
+            elapsed=elapsed,
+            age=age,
+            ready=ready,
+            correction=corrected - at,
+        )
+        if not ready:
             return False
         started, finished = self._send_input("tap", x, y)
         self.frame_metrics["cast"].update(
-            focus=verified - start, late=started - at, adb=finished - started
+            focus=verified - start, late=started - corrected, adb=finished - started
         )
         return True
 

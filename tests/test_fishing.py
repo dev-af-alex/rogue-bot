@@ -25,7 +25,7 @@ from rogue_bot.bootstrap.config import Options
 from rogue_bot.domain.fishing import REEL, Exchange, Line, cast_delay, pull_ms, release_line
 from rogue_bot.domain.modes import DEFAULT_LEVEL
 from rogue_bot.domain.series import Series
-from tests.support import fishing_scale, simulated_phone
+from tests.support import Clock, fishing_scale, simulated_phone
 
 
 class FishingTest(unittest.TestCase):
@@ -320,6 +320,69 @@ class FishingTest(unittest.TestCase):
             ):
                 self.assertIs(phone.cast(REEL, 1.0, lambda: False, fishing.casting_scale), sent)
                 self.assertEqual(phone.adb.call_count, int(sent))
+
+    def test_cast_rejects_the_marginal_pass_that_scored_good(self):
+        from rogue_bot.domain.fishing import cast_on_target
+
+        # A recorded pass reached the old 6 px margin before the tap was sent.
+        previous = dict(target=216, needle=95)
+        latest = dict(target=216, needle=173)
+        self.assertFalse(cast_on_target(previous, latest, 0.227979, 0.019988, 0.122951))
+        self.assertFalse(cast_on_target(previous, latest, 0.227979, 0.021601, 0.122951))
+        # A separate trial scored Perfect after the timing correction.
+        self.assertTrue(
+            cast_on_target(
+                dict(target=157, needle=68),
+                dict(target=157, needle=117),
+                0.149891,
+                0.027276,
+                0.099562,
+            )
+        )
+
+    def test_cast_retimes_both_directions_and_checks_again_after_sleep(self):
+        for direction, drift, pause in (
+            (1, 0, False),
+            (-1, 0, False),
+            (1, 8, False),
+            (1, 0, True),
+        ):
+            clock = Clock(0.88)
+            phone = Phone.__new__(Phone)
+            phone.mode = "grpc"
+            phone.cast_latency = 0.100
+            phone.frame_metrics = {"focus": 0.040}
+            phone.adb = Mock()
+            frames = FrameBuffer()
+            phone.source = Mock(frames=frames)
+            target = 160
+
+            def scale(distance):
+                return dict(needle=target - direction * distance, target=target)
+
+            frames.publish(scale(111), 0.750)
+            phone.last = frames.latest
+
+            def focus():
+                clock.advance(0.040)
+                frames.publish(scale(47), 0.940)
+
+            phone.verify = focus
+
+            def sleep(seconds):
+                clock.advance(seconds)
+                if clock.now >= 0.963:
+                    frames.publish(scale(40 - drift), 0.963)
+
+            with (
+                self.subTest(direction=direction, drift=drift, pause=pause),
+                patch("time.monotonic", clock),
+                patch("time.sleep", sleep),
+            ):
+                sent = phone.cast(REEL, 1.0, lambda: pause and clock.now > 0.975, lambda d: d)
+            self.assertEqual(sent, not drift and not pause)
+            self.assertEqual(phone.adb.call_count, int(sent))
+            self.assertAlmostEqual(clock.now, 0.981, places=3)
 
     def test_aim_measures_feedback_from_dispatch_to_video_timestamp(self):
         from rogue_bot.adapters.device.gestures import send_gesture
