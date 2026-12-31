@@ -43,7 +43,7 @@ class ActionVerifier:
             if first is None or current is None or first.generation != current.generation:
                 return Rejected("generation")
             if cast:
-                return self._verify_cast(latest, view, first, current)
+                return self._verify_cast(latest, view, first, current, phone.cast_latency)
         reason = verification.rejection(
             latest,
             view,
@@ -55,9 +55,11 @@ class ActionVerifier:
         return Rejected(reason) if reason else Verified()
 
     @staticmethod
-    def _verify_cast(latest, view, first, current):
+    def _verify_cast(latest, view, first, current, latency):
+        if latency is None:
+            raise RuntimeError(Message("cast_latency"))
         delay = verification.verified_cast_delay(
-            latest, view, current.timestamp - first.timestamp
+            latest, view, current.timestamp - first.timestamp, latency
         )
         if delay is None:
             return Rejected("aim")

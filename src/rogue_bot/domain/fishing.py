@@ -20,8 +20,14 @@ RISE = {
 }
 
 
-def cast_delay(first, latest, elapsed):
+SWEEP_SPEED = 330
+MAX_CAST_LATENCY = 0.2
+
+
+def cast_delay(first, latest, elapsed, latency):
     """Seconds from the second frame timestamp to dispatching the tap."""
+    if latency is None or not 0 < latency <= MAX_CAST_LATENCY:
+        return None
     if not latest or abs(first["target"] - latest["target"]) > 4:
         return None
     if not 0.03 <= elapsed <= 0.19:
@@ -36,9 +42,29 @@ def cast_delay(first, latest, elapsed):
     if not 85 <= abs(remaining) <= 144:
         return None
     # Two frames are noisy at 20 fps. Blend with the measured sweep speed.
-    velocity = 0.8 * 330 + 0.2 * speed
-    # Includes Android input and presentation, excludes the separate focus check.
-    return abs(remaining) / velocity - 0.108
+    velocity = 0.8 * SWEEP_SPEED + 0.2 * speed
+    return abs(remaining) / velocity - latency
+
+
+def cast_on_target(previous, latest, elapsed, age, latency):
+    """Veto a scheduled tap if the live sweep no longer predicts Perfect."""
+    if latency is None or not 0 < latency <= MAX_CAST_LATENCY:
+        return False
+    if not previous or not latest or abs(previous["target"] - latest["target"]) > 4:
+        return False
+    if not 0.06 <= elapsed <= 0.45 or not 0 <= age <= 0.06:
+        return False
+    delta = latest["needle"] - previous["needle"]
+    remaining = latest["target"] - latest["needle"]
+    speed = abs(delta / elapsed)
+    if delta * remaining <= 0 or not 265 <= speed <= 390:
+        return False
+    # Keep a margin inside the roughly 20 px bright band. Both the measured
+    # motion and the nominal sweep must put the needle near its centre.
+    return all(
+        abs(abs(remaining) - velocity * (age + latency)) <= 6
+        for velocity in (SWEEP_SPEED, speed)
+    )
 
 
 @dataclass

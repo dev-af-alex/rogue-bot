@@ -69,15 +69,20 @@ class BufferTest(unittest.TestCase):
             patch.object(
                 FrameBuffer,
                 "read",
-                side_effect=[RuntimeError("disconnected"), Mock(image="frame")],
+                side_effect=[
+                    RuntimeError("disconnected"),
+                    Mock(image="frame", timestamp=time.monotonic()),
+                ],
             ),
         ):
             phone = Phone("grpc")
             phone.verify = Mock()
             with self.assertRaises(RuntimeError):
                 phone.frame()
+            phone.cast_latency = 0.090
             phone.close()
             phone.close()
+            self.assertIsNone(phone.cast_latency)
             self.assertIsNone(capture._source)
             self.assertEqual(phone.frame(), "frame")
             phone.close()

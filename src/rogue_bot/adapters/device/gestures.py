@@ -3,7 +3,12 @@
 from collections.abc import Callable
 from typing import assert_never
 
-from rogue_bot.adapters.vision.fishing import line_sample
+from rogue_bot.adapters.vision.fishing import (
+    REEL_LABEL,
+    aim_started,
+    casting_scale,
+    line_sample,
+)
 from rogue_bot.application.commands import (
     Cast,
     Gesture,
@@ -24,7 +29,7 @@ def send_gesture(phone, command: Gesture, cancelled: Callable[[], bool]) -> Sent
             # Even zero samples can mean the touch started and was released.
             return NotSent.CANCELLED if samples is None else Sent(tuple(samples))
         case Cast(point, at):
-            sent = phone.cast(point, at, cancelled)
+            sent = phone.cast(point, at, cancelled, casting_scale)
             if sent is False and not cancelled():
                 return NotSent.MISSED_CAST
         case ScrollDaily("scroll_modes"):
@@ -39,6 +44,8 @@ def send_gesture(phone, command: Gesture, cancelled: Callable[[], bool]) -> Sent
             sent = phone.scroll_chapters(direction, cancelled=cancelled)
         case Hold(point, duration_ms):
             sent = phone.hold(point, duration_ms, cancelled=cancelled)
+        case Tap("aim", point):
+            sent = phone.aim(point, REEL_LABEL, aim_started, cancelled)
         case Tap(_, point):
             sent = phone.tap(point, False, cancelled=cancelled)
         case _:

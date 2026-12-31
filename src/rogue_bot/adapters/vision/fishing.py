@@ -9,7 +9,7 @@ from rogue_bot.adapters.vision.entry import button_color, entry_screen
 from rogue_bot.adapters.vision.ocr import read
 from rogue_bot.adapters.vision.pixels import resample
 from rogue_bot.domain.home import Card, PanelPage
-from rogue_bot.domain.layout import STANDARD, layout_of
+from rogue_bot.domain.layout import HIGHER, STANDARD, layout_of
 
 
 def casting_scale(frame):
@@ -33,9 +33,24 @@ def casting_scale(frame):
     return dict(screen="aim", target=target, needle=round(float(yellow.nonzero()[1].mean())))
 
 
+REEL_LABEL = np.s_[2200:2360:2, 580:690:2]
+
+
+def aim_started(before, current):
+    # The bait cost disappears from the reel when the aiming scale opens.
+    # Ignore a transient darkening of the whole button on touch-down.
+    yellow = cv2.inRange(current, (0, 150, 200), (110, 255, 255))
+    had_label = (before[:, :, 2] < 170).mean() > 0.05
+    return had_label and cv2.countNonZero(yellow) > 0.94 * yellow.size
+
+
 def grade(frame):
-    text = read(frame, (108, 191, 212, 214), 110, green=True).rstrip("!")
-    return text if text in {"Good", "Perfect"} else None
+    box = (108, 191, 212, 214)
+    for rect in (box, HIGHER.dialog(*box), HIGHER.header(*box)):
+        text = read(frame, rect, 110, green=True).rstrip("!")
+        if text in {"Good", "Perfect"}:
+            return text
+    return None
 
 
 # Centerline of the thinner tension gauge (in a 636×1386 preview).

@@ -436,6 +436,7 @@ exchange_balance = "Bait balance after exchange differs from the expected amount
 fishing_entry = "Open Fishing Journey or its lake screen in the game."
 fishing_capture = "Fishing Journey requires scrcpy or gRPC video capture."
 fishing_cost = "Cannot confirm a one-bait cast. Set the multiplier to ×1."
+cast_latency = "Could not measure the reel response. No cast was sent."
 parameters = "Check the parameters and series status."
 active = "A series is already running."
 finish_setup = "Complete setup first."

@@ -54,8 +54,8 @@ def button_changed(before, after, point):
     return changed(before[area], after[area])
 
 
-def verified_cast_delay(latest, view, elapsed):
-    return cast_delay(view, fishing.detect(latest, "aiming"), elapsed)
+def verified_cast_delay(latest, view, elapsed, latency):
+    return cast_delay(view, fishing.detect(latest, "aiming"), elapsed, latency)
 
 
 def stale(latest, view, point, series, snapshot, *, profile=RecognitionProfile(), metrics=None):

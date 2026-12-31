@@ -43,6 +43,7 @@ class CaptureTest(unittest.TestCase):
         phone.mode = "grpc"
         phone.source = Mock()
         phone.source.frames.read.return_value.transport = "grpc-mmap"
+        phone.source.frames.read.return_value.timestamp = 0.480
         phone.after_input = 0
         for elapsed in (0.499, 0.5, 0.501):
             self.verify.reset_mock()
@@ -52,6 +53,7 @@ class CaptureTest(unittest.TestCase):
             self.assertEqual("refocus" in phone.frame_metrics, elapsed > 0.5)
             self.assertAlmostEqual(phone.frame_metrics["frame_wait"], elapsed - 0.01)
             self.assertEqual(phone.frame_metrics["transport"], "grpc-mmap")
+            self.assertAlmostEqual(phone.frame_metrics["frame_age"], elapsed - 0.480)
         self.verify.side_effect = [None, RuntimeError("foreground")]
         with (
             patch("time.monotonic", side_effect=[0, 0.01, 0.501]),

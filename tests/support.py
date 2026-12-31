@@ -30,6 +30,7 @@ def simulated_phone(**kwargs):
     phone.hold.return_value = True
     phone.scroll_chapters.return_value = True
     phone.cast.return_value = True
+    phone.aim.return_value = True
     phone.reel.return_value = []
     return phone
 

@@ -56,6 +56,19 @@ class FrameBuffer:
         self.generation = 0
         self.error = None
         self.error_type = RuntimeError
+        self._regions = []
+
+    @contextmanager
+    def watch_region(self, area):
+        """Keep small timestamped crops while a synchronous input is in flight."""
+        queue = Queue(maxsize=32)
+        with self.changed:
+            self._regions.append((area, queue))
+        try:
+            yield queue
+        finally:
+            with self.changed:
+                self._regions.remove((area, queue))
 
     def set_transport(self, transport):
         with self.changed:
@@ -83,6 +96,12 @@ class FrameBuffer:
             self.latest = VideoFrame(
                 image, self.sequence, timestamp, self.generation, self.transport
             )
+            for area, queue in self._regions:
+                try:
+                    queue.put_nowait((timestamp, self.generation, image[area].copy()))
+                except Full:
+                    # Preserve the earliest responses. Never stall the video producer.
+                    pass
             self.changed.notify_all()
 
     def diagnostics(self):

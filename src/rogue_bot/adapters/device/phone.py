@@ -5,6 +5,7 @@ import subprocess
 import time
 import zlib
 from contextlib import ExitStack
+from queue import Empty
 from typing import get_args
 
 import cv2
@@ -15,7 +16,7 @@ from rogue_bot.application.device_errors import InputNotStarted, TransportInterr
 from rogue_bot.bootstrap.config import Capture, defaults
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
-from rogue_bot.domain.fishing import release_line
+from rogue_bot.domain.fishing import MAX_CAST_LATENCY, cast_on_target, release_line
 
 GAME = "com.pockethaven.roguelegend/"
 
@@ -43,6 +44,8 @@ class Phone:
         self._subscriptions = ExitStack()
         self.before_input = None
         self.after_input = 0
+        self.cast_latency: float | None = None
+        self.frame_metrics: dict = {}
         self.compress = True
         self.executable = adb_executable()
         if not self.executable:
@@ -74,6 +77,7 @@ class Phone:
             self.last = self.source.frames.read(max(self.after_input, requested))
             received = time.monotonic()
             metrics["frame_wait"] = received - verified
+            metrics["frame_age"] = received - self.last.timestamp
             metrics["transport"] = self.last.transport or self.mode
             if received - requested > 0.5:
                 self.verify()
@@ -129,6 +133,7 @@ class Phone:
 
     def close(self):
         self.source = self.last = self.before_input = None
+        self.cast_latency = None
         self._subscriptions.close()
 
     def screenshot(self):
@@ -178,13 +183,96 @@ class Phone:
         source.frames.guard(decision)
         return source.frames, decision
 
-    def send_input(self, *args, at=None, cancelled=None):
-        if at is not None:
-            # Leave time for the foreground check, then absorb its variable latency.
-            time.sleep(max(0, at - time.monotonic() - 0.105))
+    @staticmethod
+    def _measure_response(samples, before, generation, started, feedback, cancelled):
+        # The producer timestamps the frame before decoding. Neither ADB's
+        # return time nor the time we inspect the crop is the response time.
+        deadline = started + MAX_CAST_LATENCY
+        while not cancelled():
+            try:
+                stamp, stream, crop = samples.get(timeout=max(0, deadline - time.monotonic()))
+            except Empty:
+                break
+            if stream != generation or stamp > deadline:
+                break
+            if stamp > started and feedback(before, crop):
+                return stamp - started
+        return None
+
+    def aim(self, point, area, feedback, cancelled):
+        """Measure this attempt using the normal tap that opens the scale."""
+        self.cast_latency = None
         self._verify_input_focus()
-        if at is not None:
-            time.sleep(max(0, at - time.monotonic()))
+        try:
+            frames, decision = self._guard_input_frame()
+        except StaleFrame:
+            return False
+        x, y = (str(n * 4) for n in point)
+        with frames.watch_region(area) as samples:
+            if cancelled():
+                return False
+            try:
+                frames.guard(decision)
+            except StaleFrame:
+                return False
+            started, finished = self._send_input("tap", x, y)
+            self.cast_latency = self._measure_response(
+                samples, decision.image[area], decision.generation, started, feedback, cancelled
+            )
+        self.frame_metrics["aim"] = dict(latency=self.cast_latency, adb=finished - started)
+        return True
+
+    def _cast_ready(self, frames, decision, sample):
+        try:
+            frame = frames.wait_update(decision.timestamp, 0)
+        except RuntimeError as exc:
+            raise InputNotStarted(*exc.args) from exc
+        if frame is None or frame.generation != decision.generation:
+            return False
+        previous = sample(decision.image)
+        latest = sample(frame.image)
+        age = time.monotonic() - frame.timestamp
+        elapsed = frame.timestamp - decision.timestamp
+        ready = cast_on_target(previous, latest, elapsed, age, self.cast_latency)
+        self.frame_metrics["cast"] = dict(
+            latency=self.cast_latency,
+            previous=previous,
+            latest=latest,
+            elapsed=elapsed,
+            age=age,
+            ready=ready,
+        )
+        return ready
+
+    def cast(self, point, at, cancelled, sample):
+        # Budget twice the last focus check. It runs before the deadline and
+        # its duration is never added to the tap-to-display measurement.
+        focus = getattr(self, "frame_metrics", {}).get("focus", 0)
+        time.sleep(max(0, at - time.monotonic() - 2 * focus))
+        start = time.monotonic()
+        self._verify_input_focus()
+        verified = time.monotonic()
+        time.sleep(max(0, at - verified))
+        x, y = (str(n * 4) for n in point)
+        try:
+            frames, decision = self._guard_input_frame()
+            if cancelled() or time.monotonic() - at > 0.012:
+                return False
+            if not self._cast_ready(frames, decision, sample):
+                return False
+            frames.guard(decision)
+        except StaleFrame:
+            return False
+        if cancelled() or time.monotonic() - at > 0.012:
+            return False
+        started, finished = self._send_input("tap", x, y)
+        self.frame_metrics["cast"].update(
+            focus=verified - start, late=started - at, adb=finished - started
+        )
+        return True
+
+    def send_input(self, *args, cancelled=None):
+        self._verify_input_focus()
         if self.mode != "adb":
             try:
                 self._guard_input_frame()
@@ -194,17 +282,17 @@ class Phone:
                 return False
         if cancelled is not None and cancelled():
             return False
-        if at is not None and time.monotonic() - at > 0.012:
-            return False
-        self.adb("shell", "input", *args)
-        self.before_input = self.last
-        self.after_input = time.monotonic() + 0.15
-        self.last = None
+        self._send_input(*args)
         return True
 
-    def cast(self, point, at, cancelled):
-        x, y = (str(n * 4) for n in point)
-        return self.send_input("tap", x, y, at=at, cancelled=cancelled)
+    def _send_input(self, *args):
+        started = time.monotonic()
+        self.adb("shell", "input", *args)
+        finished = time.monotonic()
+        self.before_input = self.last
+        self.after_input = finished + 0.15
+        self.last = None
+        return started, finished
 
     def gesture(self, start, end, duration):
         """Manual viewer coordinates already use native display pixels."""

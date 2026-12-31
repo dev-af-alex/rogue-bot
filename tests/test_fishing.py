@@ -9,7 +9,7 @@ from unittest.mock import ANY, Mock, patch
 
 import numpy as np
 
-from rogue_bot.adapters.device.capture import StaleFrame, VideoFrame
+from rogue_bot.adapters.device.capture import FrameBuffer, StaleFrame, VideoFrame
 from rogue_bot.adapters.device.phone import Phone
 from rogue_bot.adapters.storage import journal
 from rogue_bot.adapters.storage.history import recent, saved_options
@@ -78,11 +78,16 @@ class FishingTest(unittest.TestCase):
         first = fishing.casting_scale(fishing_scale(88))
         latest = fishing.casting_scale(fishing_scale(121))
         self.assertEqual(latest, dict(screen="aim", target=231, needle=121))
-        self.assertAlmostEqual(cast_delay(first, latest, 0.1), 110 / 330 - 0.108)
-        self.assertAlmostEqual(
-            cast_delay(dict(target=90, needle=233), dict(target=90, needle=200), 0.1),
-            110 / 330 - 0.108,
-        )
+        for latency in (0.055, 0.095, 0.145):
+            self.assertAlmostEqual(cast_delay(first, latest, 0.1, latency), 110 / 330 - latency)
+            self.assertAlmostEqual(
+                cast_delay(
+                    dict(target=90, needle=233), dict(target=90, needle=200), 0.1, latency
+                ),
+                110 / 330 - latency,
+            )
+        for latency in (None, 0, -0.02, 0.5):
+            self.assertIsNone(cast_delay(first, latest, 0.1, latency))
 
     def test_no_guess_on_good_only_wrong_direction_or_stale_sample(self):
         self.assertIsNone(fishing.casting_scale(fishing_scale(100, bright=False)))
@@ -96,7 +101,7 @@ class FishingTest(unittest.TestCase):
             (dict(latest, target=211), 0.1),
             (dict(latest, needle=148), 0.1),
         ]:
-            self.assertIsNone(cast_delay(first, other, elapsed))
+            self.assertIsNone(cast_delay(first, other, elapsed, 0.075))
 
     def test_tension_shape_and_release(self):
         frame = np.zeros((2772, 1272, 3), np.uint8)
@@ -278,12 +283,132 @@ class FishingTest(unittest.TestCase):
         phone.source = Mock()
         phone.last = Mock()
         with patch("rogue_bot.adapters.device.phone.time.monotonic", return_value=1.0):
-            self.assertFalse(phone.cast(REEL, 0.98, lambda: False))
-            self.assertFalse(phone.cast(REEL, 1.0, lambda: True))
+            self.assertFalse(phone.cast(REEL, 0.98, lambda: False, fishing.casting_scale))
+            self.assertFalse(phone.cast(REEL, 1.0, lambda: True, fishing.casting_scale))
             phone.verify.side_effect = RuntimeError("foreground")
             with self.assertRaises(RuntimeError):
-                phone.cast(REEL, 1.0, lambda: False)
+                phone.cast(REEL, 1.0, lambda: False, fishing.casting_scale)
         phone.adb.assert_not_called()
+
+    def test_cast_rechecks_the_moving_needle_immediately_before_dispatch(self):
+        # A measured 80 ms tap and a 20 ms old frame leave 33 px to travel.
+        for needle, stamp, bright, reset, sent in (
+            (198, 0.980, True, False, True),
+            (185, 0.980, True, False, False),  # slowed down
+            (211, 0.980, True, False, False),  # sped up
+            (139, 0.980, True, False, False),  # stalled
+            (198, 0.980, False, False, False),
+            (178, 0.920, True, False, False),  # latest frame too old
+            (198, 0.980, True, True, False),
+        ):
+            phone = Phone.__new__(Phone)
+            phone.verify = Mock()
+            phone.adb = Mock()
+            phone.mode = "grpc"
+            phone.frame_metrics = {}
+            phone.cast_latency = 0.080
+            frames = FrameBuffer()
+            phone.source = Mock(frames=frames)
+            frames.publish(fishing_scale(139), 0.8)
+            phone.last = frames.latest
+            if reset:
+                frames.reset()
+            frames.publish(fishing_scale(needle, bright=bright), stamp)
+            with (
+                self.subTest(needle=needle, stamp=stamp, bright=bright, reset=reset),
+                patch("rogue_bot.adapters.device.phone.time.monotonic", return_value=1.0),
+            ):
+                self.assertIs(phone.cast(REEL, 1.0, lambda: False, fishing.casting_scale), sent)
+                self.assertEqual(phone.adb.call_count, int(sent))
+
+    def test_aim_measures_feedback_from_dispatch_to_video_timestamp(self):
+        from rogue_bot.adapters.device.gestures import send_gesture
+        from rogue_bot.application.commands import Sent, Tap
+
+        phone = Phone.__new__(Phone)
+        phone.mode = "grpc"
+        phone.frame_metrics = {}
+        phone.verify = Mock()
+        lake = np.zeros((2772, 1272, 3), np.uint8)
+        aim = lake.copy()
+        aim[2200:2360, 580:690] = (28, 205, 255)
+        lake[2200:2360, 580:690] = (28, 205, 255)
+        lake[2210:2240, 580:690] = 0
+        for stamp, generation, latency in [
+            (1.072, 1, 0.072),
+            (1.134, 1, 0.134),
+            (1.225, 1, None),
+            (1.1, 2, None),
+        ]:
+            frames = FrameBuffer()
+            phone.source = Mock(frames=frames)
+            frames.publish(lake, 0.95)
+            phone.last = frames.latest
+
+            def dispatch(*args):
+                frames.publish(aim, 0.995)
+                frames.publish(lake, 1.042)
+                if generation == 2:
+                    frames.reset()
+                frames.publish(aim, stamp)
+                frames.publish(aim, stamp + 0.030)
+
+            phone.adb = dispatch
+            with patch("time.monotonic", return_value=1.0):
+                self.assertEqual(send_gesture(phone, Tap("aim", REEL), lambda: False), Sent())
+            if latency is None:
+                self.assertIsNone(phone.cast_latency)
+            else:
+                assert phone.cast_latency is not None
+                self.assertAlmostEqual(phone.cast_latency, latency)
+
+    def test_aim_cancelled_before_input_clears_previous_measurement(self):
+        phone = Phone.__new__(Phone)
+        phone.cast_latency = 0.09
+        phone.verify = Mock()
+        phone.adb = Mock()
+        frames = FrameBuffer()
+        phone.source = Mock(frames=frames)
+        frames.publish(fishing_scale(139), time.monotonic())
+        phone.last = frames.latest
+        self.assertFalse(phone.aim(REEL, fishing.REEL_LABEL, fishing.aim_started, lambda: True))
+        phone.adb.assert_not_called()
+        self.assertIsNone(phone.cast_latency)
+
+    def test_verifier_applies_current_latency_once_from_frame_time(self):
+        from rogue_bot.application.actions import ActionVerifier, Verified
+        from rogue_bot.application.context import GameContext
+
+        verifier = ActionVerifier(
+            GameContext(activity=Series(None, mode="fishing", phase="aiming"))
+        )
+        first = dict(screen="aim", target=231, needle=88)
+        latest = dict(first, needle=121)
+        for latency in (0.072, 0.134, None):
+            phone = simulated_phone(mode="grpc", cast_latency=latency)
+            phone.last = VideoFrame(fishing_scale(88), 1, 1.0, 0)
+
+            def read():
+                phone.last = VideoFrame(fishing_scale(121), 2, 1.1, 0)
+                return phone.last.image
+
+            phone.frame.side_effect = read
+            with patch.object(fishing, "detect", return_value=latest):
+                if latency is None:
+                    with self.assertRaisesRegex(RuntimeError, "measure the reel response"):
+                        verifier.verify(phone, None, first, REEL)
+                else:
+                    result = verifier.verify(phone, None, first, REEL)
+                    self.assertEqual(result, Verified(cast_at=1.1 + (110 / 330 - latency)))
+
+    def test_grade_checks_shifted_dialog_and_header_positions(self):
+        for y, text in ((191, "Perfect!"), (173, "Good!"), (156, "Perfect!")):
+            with patch.object(
+                fishing,
+                "read",
+                side_effect=lambda f, box, *args, **kw: text if box[1] == y else "",
+            ):
+                self.assertEqual(fishing.grade(None), text.rstrip("!"))
 
     def test_resume_cannot_enable_codex(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -365,6 +490,7 @@ class FishingTest(unittest.TestCase):
         phone.last = VideoFrame(blank, 0, 0, 0)
         phone.frame.side_effect = frame
         phone.cast.side_effect = [False, True, True]
+        phone.cast_latency = 0.085
         phone.reel.return_value = [(1.0, "green", 18), (1.1, "green", 19)]
         lake = dict(screen="lake", cost=1, bait=2)
         aim = dict(screen="aim", target=231, needle=88)
