@@ -24,7 +24,8 @@ def _needle(green, yellow):
     if cv2.countNonZero(green) < 1000 or not 150 <= cv2.countNonZero(yellow) <= 650:
         return None
     _, _, width, height = cv2.boundingRect(green)
-    if not (32 <= width <= 120 and height >= 60 and cv2.boundingRect(yellow)[3] >= 55):
+    # Wide targets span 130 preview pixels, with slight variation at the curved edges.
+    if not (32 <= width <= 136 and height >= 60 and cv2.boundingRect(yellow)[3] >= 55):
         return None
     return round(float(yellow.nonzero()[1].mean()))
 

@@ -92,6 +92,26 @@ class FishingTest(unittest.TestCase):
         for latency in (None, 0, -0.02, 0.5):
             self.assertIsNone(cast_delay(first, latest, 0.1, latency))
 
+    def test_wide_cast_band_and_verification(self):
+        def wide_scale(needle):
+            frame = fishing_scale(needle)
+            strip = frame[fishing.CAST_STRIP]
+            strip[5:103, 179:309] = (0, 198, 43)
+            strip[13:91, 216:261] = (0, 243, 54)
+            return frame
+
+        first, latest = wide_scale(88), wide_scale(121)
+        with patch.object(fishing, "read", return_value="Fishing Event"):
+            view = fishing.detect(first, "aiming")
+            self.assertEqual(view, dict(screen="aim", target=238, needle=88))
+            self.assertEqual(fishing.cast_marker(latest[fishing.CAST_STRIP]), 121)
+            series = Series(None, mode="fishing", phase="aiming")
+            self.assertEqual(plan(view, series, set(), None), ("cast", REEL))
+            delay = verification.verified_cast_delay(latest, view, 0.1, 0.07)
+            self.assertAlmostEqual(delay, 117 / 330 - 0.07)
+            latest[fishing.CAST_STRIP][5:103, 150:179] = (0, 198, 43)
+            self.assertIsNone(verification.verified_cast_delay(latest, view, 0.1, 0.07))
+
     def test_no_guess_on_good_only_wrong_direction_or_stale_sample(self):
         self.assertIsNone(fishing.casting_scale(fishing_scale(100, bright=False)))
         first = fishing.casting_scale(fishing_scale(88))
