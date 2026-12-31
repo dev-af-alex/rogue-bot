@@ -11,17 +11,40 @@ from rogue_bot.adapters.vision.pixels import resample
 from rogue_bot.domain.home import Card, PanelPage
 from rogue_bot.domain.layout import HIGHER, STANDARD, layout_of
 
+CAST_STRIP = np.s_[1812:2028:2, 312:960:2]
+
+
+def _scale_masks(strip):
+    green = cv2.inRange(strip, (0, 130, 0), (100, 255, 130))
+    yellow = cv2.inRange(strip, (0, 125, 180), (115, 255, 255))
+    return green, yellow
+
+
+def _needle(green, yellow):
+    if cv2.countNonZero(green) < 1000 or not 150 <= cv2.countNonZero(yellow) <= 650:
+        return None
+    _, _, width, height = cv2.boundingRect(green)
+    if not (32 <= width <= 120 and height >= 60 and cv2.boundingRect(yellow)[3] >= 55):
+        return None
+    return round(float(yellow.nonzero()[1].mean()))
+
+
+def cast_marker(strip):
+    # Near the centre the needle itself can obscure the bright target.
+    green, yellow = _scale_masks(strip)
+    if cv2.countNonZero(green) < 100 and cv2.countNonZero(yellow) < 30:
+        return "hidden"
+    return _needle(green, yellow)
+
 
 def casting_scale(frame):
     # Work in half-resolution pixels. The thin yellow needle splits the green band.
-    strip = frame[1812:2028:2, 312:960:2]
-    green = cv2.inRange(strip, (0, 130, 0), (100, 255, 130))
-    yellow = cv2.inRange(strip, (0, 125, 180), (115, 255, 255))
-    if cv2.countNonZero(green) < 1000 or not 150 <= cv2.countNonZero(yellow) <= 650:
+    strip = frame[CAST_STRIP]
+    green, yellow = _scale_masks(strip)
+    needle = _needle(green, yellow)
+    if needle is None:
         return None
-    x, _, width, height = cv2.boundingRect(green)
-    if not (32 <= width <= 120 and height >= 60 and cv2.boundingRect(yellow)[3] >= 55):
-        return None
+    x, _, width, _ = cv2.boundingRect(green)
     # Perfect is the brightest stripe. On a curved scale its centroid can be
     # several pixels from the midpoint of the entire green bounding box.
     bright = cv2.inRange(strip, (0, 227, 0), (55, 255, 110))
@@ -30,7 +53,7 @@ def casting_scale(frame):
     target = round(float(bright.nonzero()[1].mean()))
     if abs(target - (x + width / 2)) > 9:
         return None
-    return dict(screen="aim", target=target, needle=round(float(yellow.nonzero()[1].mean())))
+    return dict(screen="aim", target=target, needle=needle)
 
 
 REEL_LABEL = np.s_[2200:2360:2, 580:690:2]

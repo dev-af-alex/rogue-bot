@@ -106,6 +106,10 @@ class FrameBuffer:
                     pass
             self.changed.notify_all()
 
+    def frame_timestamps(self):
+        with self.changed:
+            return tuple(self.samples)
+
     def diagnostics(self):
         with self.changed:
             if not self.latest:

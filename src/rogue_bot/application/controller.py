@@ -121,6 +121,8 @@ class Controller:
         self.cancel_open = Event()
         self.shutdown_after = False
         self.recoveries = 0
+        self._fishing_stream = None
+        self._fishing_samples = ()
 
     def _require_setup(self):
         if self.wizard:
@@ -377,6 +379,11 @@ class Controller:
                 )
             )
         )
+        if options.mode == "fishing" and phone.last is not None:
+            self._reuse_cast_samples(phone)
+        else:
+            self._fishing_stream = None
+            self._fishing_samples = ()
         run.pause_wait = self._pause_wait
         if autonomy:
             autonomy.cancelled = lambda: (folder / "stop").exists()
@@ -388,6 +395,15 @@ class Controller:
             self.recorder = recorder
             self.status = "running"
         return run
+
+    def _reuse_cast_samples(self, phone):
+        # A series of one can still use the preceding series' measured stops.
+        # Retain only the bounded observations, never a phone or a video frame.
+        stream = (phone.serial, phone.last.transport or phone.mode)
+        if stream == self._fishing_stream:
+            phone.cast_timing.recent.extend(self._fishing_samples)
+        self._fishing_stream = stream
+        self._fishing_samples = phone.cast_timing.recent
 
     def _power_off(self):
         with self.lock:

@@ -29,6 +29,9 @@ from tests.support import Clock, fishing_scale, simulated_phone
 
 
 class FishingTest(unittest.TestCase):
+    def cast(self, phone, at, cancelled, sample):
+        return phone.cast(REEL, at, cancelled, sample, fishing.CAST_STRIP, fishing.cast_marker)
+
     def reel_session(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         phone = Phone.__new__(Phone)
@@ -283,11 +286,11 @@ class FishingTest(unittest.TestCase):
         phone.source = Mock()
         phone.last = Mock()
         with patch("rogue_bot.adapters.device.phone.time.monotonic", return_value=1.0):
-            self.assertFalse(phone.cast(REEL, 0.98, lambda: False, fishing.casting_scale))
-            self.assertFalse(phone.cast(REEL, 1.0, lambda: True, fishing.casting_scale))
+            self.assertFalse(self.cast(phone, 0.98, lambda: False, fishing.casting_scale))
+            self.assertFalse(self.cast(phone, 1.0, lambda: True, fishing.casting_scale))
             phone.verify.side_effect = RuntimeError("foreground")
             with self.assertRaises(RuntimeError):
-                phone.cast(REEL, 1.0, lambda: False, fishing.casting_scale)
+                self.cast(phone, 1.0, lambda: False, fishing.casting_scale)
         phone.adb.assert_not_called()
 
     def test_cast_rechecks_the_moving_needle_immediately_before_dispatch(self):
@@ -302,6 +305,7 @@ class FishingTest(unittest.TestCase):
             (198, 0.980, True, True, False),
         ):
             phone = Phone.__new__(Phone)
+            phone._reset_cast_timing()
             phone.verify = Mock()
             phone.adb = Mock()
             phone.mode = "grpc"
@@ -309,16 +313,19 @@ class FishingTest(unittest.TestCase):
             phone.cast_latency = 0.080
             frames = FrameBuffer()
             phone.source = Mock(frames=frames)
-            frames.publish(fishing_scale(139), 0.8)
+            original = fishing_scale(139)
+            frames.publish(original, 0.8)
             phone.last = frames.latest
             if reset:
                 frames.reset()
+            for step in range(1, 9):
+                frames.publish(original, 0.8 + (stamp - 0.8) * step / 9)
             frames.publish(fishing_scale(needle, bright=bright), stamp)
             with (
                 self.subTest(needle=needle, stamp=stamp, bright=bright, reset=reset),
                 patch("rogue_bot.adapters.device.phone.time.monotonic", return_value=1.0),
             ):
-                self.assertIs(phone.cast(REEL, 1.0, lambda: False, fishing.casting_scale), sent)
+                self.assertIs(self.cast(phone, 1.0, lambda: False, fishing.casting_scale), sent)
                 self.assertEqual(phone.adb.call_count, int(sent))
 
     def test_cast_rejects_the_marginal_pass_that_scored_good(self):
@@ -340,6 +347,205 @@ class FishingTest(unittest.TestCase):
             )
         )
 
+    def test_slow_stream_skips_aligned_pass_then_recovers_without_extra_tap(self):
+        from rogue_bot.adapters.device.gestures import send_gesture
+        from rogue_bot.application.commands import Cast, Sent
+
+        phone = Phone.__new__(Phone)
+        phone._reset_cast_timing()
+        phone.verify = Mock()
+        phone.adb = Mock()
+        phone.cast_latency = 0.080
+        phone.frame_metrics = {"focus": 0.030}
+        frames = FrameBuffer("grpc-mmap")
+        phone.source = Mock(frames=frames)
+        clock = Clock(1)
+
+        def pass_at(now, gaps):
+            clock.now = now
+            original = fishing_scale(139)
+            frames.publish(original, now - 0.2)
+            phone.last = frames.latest
+            for gap in gaps:
+                frames.publish(original, now - gap)
+            frames.publish(fishing_scale(198), now - 0.02)
+            return send_gesture(phone, Cast(REEL, now), lambda: False)
+
+        with patch("time.monotonic", clock):
+            missed = pass_at(1, [0.18, 0.16, 0.14, 0.12, 0.10, 0.08])
+            self.assertIs(missed, NotSent.MISSED_CAST)
+            self.assertEqual(phone.frame_metrics["cast"]["skip"], "frame_gap")
+            phone.adb.assert_not_called()
+            self.assertEqual(
+                pass_at(2, [0.18, 0.16, 0.14, 0.12, 0.10, 0.08, 0.06, 0.04]), Sent()
+            )
+        phone.adb.assert_called_once()
+
+    def test_cast_confidence_uses_live_frame_cadence_and_focus_cost(self):
+        from rogue_bot.domain.fishing import sweep_issue
+
+        steady = [i / 60 for i in range(20)]
+        self.assertIsNone(sweep_issue(steady, 0.016, 0.032, 0.031))
+        self.assertEqual(sweep_issue(steady, 0.045, 0.032, 0.031), "old_frame")
+        self.assertEqual(sweep_issue(steady, 0.016, 0.090, 0.031), "slow_focus")
+        self.assertEqual(sweep_issue(steady[:2], 0.016, 0.032, 0.031), "warming_up")
+        self.assertIsNone(sweep_issue([i / 30 for i in range(20)], 0.04, 0.032, 0.031))
+
+    def test_stop_measurement_uses_first_stationary_frame_in_either_direction(self):
+        from rogue_bot.domain.fishing import needle_stop
+
+        for direction in (1, -1):
+            trace = [
+                (stamp, 150 + direction * offset)
+                for stamp, offset in zip(
+                    (0.014, 0.031, 0.048, 0.065, 0.082, 0.099, 0.116),
+                    (5, 10, 10, 21, 27, 27, 27),
+                )
+            ]
+            stop = needle_stop(trace, direction)
+            assert stop is not None
+            self.assertEqual((stop.source, stop.latency), ("stop", 0.082))
+            self.assertEqual(stop.position, 150 + direction * 27)
+            self.assertIsNone(needle_stop(trace, -direction))
+
+    def test_stop_requires_motion_and_confirmed_end_of_sweep(self):
+        from rogue_bot.domain.fishing import needle_stop
+
+        moving = [(0.01, 181), (0.026, 186), (0.042, 191)]
+        for trace in (
+            [],
+            moving,
+            [(0.01, 181), (0.03, 181), (0.05, 181)],
+            moving + [(0.058, "hidden")],
+            moving + [(0.058, None), (0.074, "hidden"), (0.09, "hidden")],
+            moving + [(0.14, "hidden"), (0.16, "hidden")],
+            moving + [(0.058, 191), (0.074, 191), (0.09, 206)],
+        ):
+            self.assertIsNone(needle_stop(trace, 1))
+        end = needle_stop(moving + [(0.058, "hidden"), (0.074, "hidden")], 1)
+        assert end is not None
+        self.assertEqual(end.source, "disappearance")
+        self.assertIsNone(end.position)
+        self.assertAlmostEqual(end.latency, 0.050)
+
+    def test_measured_stops_replace_opening_latency_and_resist_spikes(self):
+        from rogue_bot.domain.fishing import CastTiming, NeedleStop
+
+        timing = CastTiming()
+        self.assertEqual(timing.estimate(0.129), (0.129, "opening"))
+        timing.observe(NeedleStop("disappearance", 0.090))
+        self.assertEqual(timing.estimate(0.129), (0.090, "disappearance"))
+        for latency in [0.072, 0.071, 0.073, 0.180]:
+            timing.observe(NeedleStop("stop", latency, 230))
+        self.assertAlmostEqual(timing.estimate(0.129)[0], 0.072)
+        self.assertEqual(timing.estimate(0.129)[1], "stop")
+        for _ in range(7):
+            timing.observe(NeedleStop("stop", 0.106, 231))
+        self.assertEqual(timing.estimate(0.070), (0.106, "stop"))
+
+    def test_actual_stop_is_measured_during_adb_and_reused_on_next_aim(self):
+        from rogue_bot.adapters.device.gestures import send_gesture
+        from rogue_bot.application.commands import Cast, Sent, Tap
+
+        with (
+            patch("rogue_bot.adapters.device.phone.adb_executable", return_value="adb"),
+            patch("subprocess.check_output", return_value="test"),
+        ):
+            phone = Phone("grpc")
+        frames = FrameBuffer("grpc-mmap")
+        phone.source = Mock(frames=frames)
+        phone.verify = Mock()
+        phone.cast_latency = 0.080
+        original = fishing_scale(139)
+        frames.publish(original, 0.8)
+        phone.last = frames.latest
+        for i in range(1, 9):
+            frames.publish(original, 0.8 + i * 0.020)
+        frames.publish(fishing_scale(198), 0.98)
+        clock = Clock(1.0)
+
+        def cast(*args):
+            for i, needle in enumerate((208, 214, 219, 225, 225, 225)):
+                frames.publish(fishing_scale(needle), 1.010 + i * 0.017)
+            clock.advance(0.110)
+
+        phone.adb = cast
+        with patch("time.monotonic", clock):
+            self.assertEqual(send_gesture(phone, Cast(REEL, 1.0), lambda: False), Sent())
+            metrics = phone.frame_metrics["cast"]
+            self.assertAlmostEqual(metrics["stop_latency"], 0.061)
+            self.assertEqual(metrics["stop_position"], 225)
+            self.assertEqual(metrics["stop_source"], "stop")
+            self.assertAlmostEqual(metrics["latency"], 0.080)
+            phone.last = frames.latest
+            aim = fishing_scale(150)
+            aim[fishing.REEL_LABEL] = (28, 205, 255)
+            phone.adb = lambda *args: frames.publish(aim, 1.239)
+            self.assertEqual(send_gesture(phone, Tap("aim", REEL), lambda: False), Sent())
+            self.assertAlmostEqual(phone.frame_metrics["aim"]["latency"], 0.129)
+            self.assertAlmostEqual(phone.cast_latency, 0.061)
+        self.assertFalse(frames._regions)
+
+    def test_panel_reuses_measured_stops_only_on_the_same_device_and_transport(self):
+        from rogue_bot.domain.fishing import CastTiming, NeedleStop
+
+        panel = Controller(Path(self.enterContext(tempfile.TemporaryDirectory())))
+
+        def start(serial, transport):
+            phone = Mock(
+                serial=serial, last=Mock(transport=transport), cast_timing=CastTiming()
+            )
+            panel._reuse_cast_samples(phone)
+            return phone.cast_timing
+
+        first = start("device", "grpc-mmap")
+        first.observe(NeedleStop("stop", 0.079, 223))
+        second = start("device", "grpc-mmap")
+        self.assertEqual(second.estimate(0.126), (0.079, "stop"))
+        self.assertFalse(start("device", "grpc-rgb").recent)
+        self.assertFalse(start("other", "grpc-mmap").recent)
+
+    def test_bad_feedback_after_tap_never_retries_or_replaces_stop_history(self):
+        from rogue_bot.adapters.device.gestures import send_gesture
+        from rogue_bot.application.commands import Cast, Sent
+        from rogue_bot.domain.fishing import NeedleStop
+
+        for reason in ("stream_change", "cancelled", "unconfirmed"):
+            phone = Phone.__new__(Phone)
+            phone._reset_cast_timing()
+            phone.cast_timing.observe(NeedleStop("stop", 0.080, 230))
+            phone.cast_latency = 0.080
+            phone.cast_source = "stop"
+            phone.frame_metrics = {}
+            phone.verify = Mock()
+            frames = FrameBuffer("grpc-mmap")
+            phone.source = Mock(frames=frames)
+            frames.publish(fishing_scale(139), 0.8)
+            phone.last = frames.latest
+            for i in range(1, 10):
+                frames.publish(fishing_scale(139 + round(i * 59 / 9)), 0.8 + i * 0.020)
+            clock = Clock(1)
+
+            def dispatch(*args):
+                for i, needle in enumerate((208, 214, 219, 225, 225, 225)):
+                    if reason == "stream_change" and i == 3:
+                        frames.reset(overwritten=True)
+                    if reason == "unconfirmed":
+                        needle = 208 + i * 5
+                    frames.publish(fishing_scale(needle), 1.010 + i * 0.017)
+                clock.advance(0.210)
+
+            def cancelled():
+                return reason == "cancelled" and clock.now > 1
+
+            phone.adb = Mock(side_effect=dispatch)
+            with self.subTest(reason=reason), patch("time.monotonic", clock):
+                self.assertEqual(send_gesture(phone, Cast(REEL, 1.0), cancelled), Sent())
+                phone.adb.assert_called_once()
+                self.assertEqual(phone.frame_metrics["cast"]["stop_rejected"], reason)
+                self.assertEqual(len(phone.cast_timing.recent), 1)
+                self.assertFalse(frames._regions)
+
     def test_cast_retimes_both_directions_and_checks_again_after_sleep(self):
         for direction, drift, pause in (
             (1, 0, False),
@@ -349,6 +555,7 @@ class FishingTest(unittest.TestCase):
         ):
             clock = Clock(0.88)
             phone = Phone.__new__(Phone)
+            phone._reset_cast_timing()
             phone.mode = "grpc"
             phone.cast_latency = 0.100
             phone.frame_metrics = {"focus": 0.040}
@@ -365,6 +572,8 @@ class FishingTest(unittest.TestCase):
 
             def focus():
                 clock.advance(0.040)
+                for i in range(1, 10):
+                    frames.publish(scale(111 - i * 6), 0.750 + i * 0.019)
                 frames.publish(scale(47), 0.940)
 
             phone.verify = focus
@@ -379,7 +588,7 @@ class FishingTest(unittest.TestCase):
                 patch("time.monotonic", clock),
                 patch("time.sleep", sleep),
             ):
-                sent = phone.cast(REEL, 1.0, lambda: pause and clock.now > 0.975, lambda d: d)
+                sent = self.cast(phone, 1.0, lambda: pause and clock.now > 0.975, lambda d: d)
             self.assertEqual(sent, not drift and not pause)
             self.assertEqual(phone.adb.call_count, int(sent))
             self.assertAlmostEqual(clock.now, 0.981, places=3)
@@ -389,6 +598,7 @@ class FishingTest(unittest.TestCase):
         from rogue_bot.application.commands import Sent, Tap
 
         phone = Phone.__new__(Phone)
+        phone._reset_cast_timing()
         phone.mode = "grpc"
         phone.frame_metrics = {}
         phone.verify = Mock()

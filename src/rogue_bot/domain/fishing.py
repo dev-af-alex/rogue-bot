@@ -1,5 +1,6 @@
 """One attempt spends one bait, even when the fish escapes."""
 
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from statistics import median
@@ -22,6 +23,87 @@ RISE = {
 
 SWEEP_SPEED = 330
 MAX_CAST_LATENCY = 0.2
+
+
+@dataclass(frozen=True)
+class NeedleStop:
+    source: str
+    latency: float
+    position: int | None = None
+
+
+def needle_stop(trace, direction):
+    """Measure the end of a moving sweep from frame timestamps relative to dispatch."""
+    if len(trace) < 3 or direction not in (-1, 1):
+        return None
+    stamps = [stamp for stamp, _ in trace]
+    intervals = [b - a for a, b in zip(stamps, stamps[1:])]
+    if (
+        stamps[0] <= 0
+        or stamps[-1] > MAX_CAST_LATENCY
+        or min(intervals) <= 0
+        or max(intervals) > 2 * median(intervals)
+    ):
+        return None
+    hidden = trace[-1][1] == trace[-2][1] == "hidden"
+    visible = trace[:-2] if hidden else trace
+    if len(visible) < 2 or any(not isinstance(x, int) for _, x in visible):
+        return None
+    # A repeated frame during motion is not a stop. Require a stationary tail
+    # after forward travel and date it to its first frame, not its confirmation.
+    last = visible[-1][1]
+    start = len(visible) - 1
+    while start and abs(visible[start - 1][1] - last) <= 1:
+        start -= 1
+    if not start or (last - visible[0][1]) * direction <= 1:
+        return None
+    if any((b - a) * direction < -1 for (_, a), (_, b) in zip(visible, visible[1:])):
+        return None
+    if len(visible) - start >= 3:
+        return NeedleStop("stop", visible[start][0], last)
+    if hidden and start == len(visible) - 1:
+        # Some animations remove the scale while it is still moving. Keep this
+        # interval estimate separate from directly observed stationary positions.
+        return NeedleStop("disappearance", (visible[-1][0] + trace[-2][0]) / 2)
+    return None
+
+
+@dataclass
+class CastTiming:
+    """Rolling measured response, scoped to a single device stream."""
+
+    recent: deque[NeedleStop] = field(default_factory=lambda: deque(maxlen=7))
+    focus: deque[float] = field(default_factory=lambda: deque(maxlen=31))
+
+    def observe(self, sample: NeedleStop):
+        if 0 < sample.latency <= MAX_CAST_LATENCY:
+            self.recent.append(sample)
+
+    def estimate(self, opening):
+        for source in ("stop", "disappearance"):
+            values = [s.latency for s in self.recent if s.source == source]
+            if values:
+                # Filter relative to observed jitter. The raw window still moves
+                # with a persistent change in device or game performance.
+                centre = median(values)
+                mad = median(abs(x - centre) for x in values)
+                return median(x for x in values if abs(x - centre) <= 3 * mad), source
+        return opening, "opening"
+
+
+def sweep_issue(stamps, age, focus, usual_focus):
+    """Wait for a clean stretch of video and a normal ADB round trip."""
+    if len(stamps) < 5:
+        return "warming_up"
+    intervals = [b - a for a, b in zip(stamps, stamps[1:])]
+    cadence = median(intervals)
+    if any(not 0 < gap <= 2 * cadence for gap in intervals[-4:]):
+        return "frame_gap"
+    if not 0 <= age <= 2 * cadence:
+        return "old_frame"
+    if usual_focus and focus > usual_focus + max(cadence, usual_focus / 2):
+        return "slow_focus"
+    return None
 
 
 def cast_delay(first, latest, elapsed, latency):

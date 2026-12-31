@@ -6,6 +6,7 @@ import time
 import zlib
 from contextlib import ExitStack
 from queue import Empty
+from statistics import median
 from typing import get_args
 
 import cv2
@@ -16,7 +17,15 @@ from rogue_bot.application.device_errors import InputNotStarted, TransportInterr
 from rogue_bot.bootstrap.config import Capture, defaults
 from rogue_bot.bootstrap.messages import Message
 from rogue_bot.bootstrap.portable import adb_executable
-from rogue_bot.domain.fishing import MAX_CAST_LATENCY, cast_center, cast_on_target, release_line
+from rogue_bot.domain.fishing import (
+    MAX_CAST_LATENCY,
+    CastTiming,
+    cast_center,
+    cast_on_target,
+    needle_stop,
+    release_line,
+    sweep_issue,
+)
 
 GAME = "com.pockethaven.roguelegend/"
 
@@ -36,6 +45,8 @@ def visual_change(before, current, point=None):
 
 
 class Phone:
+    _cast_transport: str | None = None
+
     def __init__(self, capture=None):
         self.mode = capture or defaults().capture
         if self.mode not in get_args(Capture):
@@ -44,7 +55,7 @@ class Phone:
         self._subscriptions = ExitStack()
         self.before_input = None
         self.after_input = 0
-        self.cast_latency: float | None = None
+        self._reset_cast_timing()
         self.frame_metrics: dict = {}
         self.compress = True
         self.executable = adb_executable()
@@ -76,6 +87,10 @@ class Phone:
                 )
             self.last = self.source.frames.read(max(self.after_input, requested))
             received = time.monotonic()
+            if self._cast_transport is not None and self.last.transport != self._cast_transport:
+                self._reset_cast_timing()
+            if self._cast_transport is not None:
+                self.cast_timing.focus.append(verified - requested)
             metrics["frame_wait"] = received - verified
             metrics["frame_age"] = received - self.last.timestamp
             metrics["transport"] = self.last.transport or self.mode
@@ -133,8 +148,14 @@ class Phone:
 
     def close(self):
         self.source = self.last = self.before_input = None
-        self.cast_latency = None
+        self._reset_cast_timing()
         self._subscriptions.close()
+
+    def _reset_cast_timing(self):
+        self._cast_transport = None
+        self.cast_timing = CastTiming()
+        self.cast_latency: float | None = None
+        self.cast_source = None
 
     def screenshot(self):
         raw = self.raw_capture()
@@ -200,8 +221,9 @@ class Phone:
         return None
 
     def aim(self, point, area, feedback, cancelled):
-        """Measure this attempt using the normal tap that opens the scale."""
+        """Log opening feedback separately and freeze the estimate for this sweep."""
         self.cast_latency = None
+        self.cast_source = None
         self._verify_input_focus()
         try:
             frames, decision = self._guard_input_frame()
@@ -216,10 +238,13 @@ class Phone:
             except StaleFrame:
                 return False
             started, finished = self._send_input("tap", x, y)
-            self.cast_latency = self._measure_response(
+            opening = self._measure_response(
                 samples, decision.image[area], decision.generation, started, feedback, cancelled
             )
-        self.frame_metrics["aim"] = dict(latency=self.cast_latency, adb=finished - started)
+        if opening is not None:
+            self._cast_transport = decision.transport
+            self.cast_latency, self.cast_source = self.cast_timing.estimate(opening)
+        self.frame_metrics["aim"] = dict(latency=opening, adb=finished - started)
         return True
 
     @staticmethod
@@ -232,7 +257,7 @@ class Phone:
             return None
         return frame
 
-    def cast(self, point, at, cancelled, sample):
+    def cast(self, point, at, cancelled, sample, area, marker):
         # Budget twice the last focus check. It runs before the deadline and
         # its duration is never added to the tap-to-display measurement.
         focus = getattr(self, "frame_metrics", {}).get("focus", 0)
@@ -265,30 +290,86 @@ class Phone:
                 return False
             if fresh is not frame:
                 latest = sample(fresh.image)
-            frames.guard(decision)
         except StaleFrame:
             return False
-        if cancelled() or time.monotonic() - min(at, corrected) > 0.012:
-            return False
         elapsed = fresh.timestamp - decision.timestamp
-        age = time.monotonic() - fresh.timestamp
-        ready = cast_on_target(previous, latest, elapsed, age, self.cast_latency)
-        self.frame_metrics["cast"] = dict(
-            latency=self.cast_latency,
-            previous=previous,
-            latest=latest,
-            elapsed=elapsed,
-            age=age,
-            ready=ready,
-            correction=corrected - at,
-        )
-        if not ready:
-            return False
-        started, finished = self._send_input("tap", x, y)
-        self.frame_metrics["cast"].update(
-            focus=verified - start, late=started - corrected, adb=finished - started
-        )
+        with frames.watch_region(area) as samples:
+            try:
+                frames.guard(decision)
+            except StaleFrame:
+                return False
+            if cancelled() or time.monotonic() - min(at, corrected) > 0.012:
+                return False
+            stamps = frames.frame_timestamps()
+            usual_focus = median(self.cast_timing.focus) if self.cast_timing.focus else focus
+            age = time.monotonic() - fresh.timestamp
+            skip = sweep_issue(stamps, age, max(focus, verified - start), usual_focus)
+            ready = not skip and cast_on_target(
+                previous, latest, elapsed, age, self.cast_latency
+            )
+            metrics = self.frame_metrics["cast"] = dict(
+                latency=self.cast_latency,
+                latency_source=self.cast_source,
+                previous=previous,
+                latest=latest,
+                elapsed=elapsed,
+                age=age,
+                ready=ready,
+                focus=verified - start,
+                usual_focus=usual_focus,
+                skip=skip,
+                correction=corrected - at,
+            )
+            if not ready:
+                return False
+            started, finished = self._send_input("tap", x, y)
+            metrics.update(late=started - corrected, adb=finished - started)
+            direction = 1 if latest["needle"] > previous["needle"] else -1
+            self._watch_stop(
+                samples, decision.generation, started, direction, marker, cancelled, metrics
+            )
         return True
+
+    def _watch_stop(self, samples, generation, started, direction, marker, cancelled, metrics):
+        # A tap is already on its way. Missing feedback must never cause a retry.
+        trace = []
+        metrics.update(stop_trace=trace, stop_latency=None, stop_source=None)
+        # Reuse the normal post-tap wait. Do not delay the first grade check.
+        deadline = min(self.after_input, started + MAX_CAST_LATENCY)
+        while not cancelled():
+            try:
+                stamp, stream, crop = samples.get(timeout=max(0, deadline - time.monotonic()))
+            except Empty:
+                break
+            if stream != generation:
+                metrics["stop_rejected"] = "stream_change"
+                return
+            if stamp <= started:
+                continue
+            if stamp > deadline:
+                break
+            try:
+                position = marker(crop)
+            except cv2.error:
+                metrics["stop_rejected"] = "tracking"
+                return
+            trace.append((stamp - started, position))
+            if position == "hidden" and len(trace) >= 2 and trace[-2][1] == "hidden":
+                break
+        if cancelled():
+            metrics["stop_rejected"] = "cancelled"
+            return
+        if self.source is None or self.source.frames.generation != generation:
+            metrics["stop_rejected"] = "stream_change"
+            return
+        stop = needle_stop(trace, direction)
+        if stop is None:
+            metrics["stop_rejected"] = "unconfirmed"
+            return
+        self.cast_timing.observe(stop)
+        metrics.update(
+            stop_latency=stop.latency, stop_position=stop.position, stop_source=stop.source
+        )
 
     def send_input(self, *args, cancelled=None):
         self._verify_input_focus()
