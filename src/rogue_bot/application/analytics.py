@@ -1,6 +1,7 @@
 """Read consistent snapshots of local series, without touching phone or images."""
 
 import math
+import re
 import sqlite3
 from bisect import bisect_right
 from collections import Counter, defaultdict
@@ -40,6 +41,73 @@ def chapter_index(db):
 
 
 @dataclass
+class BaitBalance:
+    start: int | None = None
+    end: int | None = None
+    spent: int = 0
+    exchanged: int = 0
+
+    def record(self, view, action):
+        if self.start is None and not self.spent and not self.exchanged and action != "done":
+            self.start = view.get("bait")
+        if action == "cast":
+            self.spent += 1
+        # Only the reward receipt confirms a purchase. Selecting Max can be cancelled.
+        elif action == "claim_bait":
+            self.exchanged += view.get("quantity", 1)
+        elif action == "done":
+            self.end = view.get("bait")
+
+    def rewards(self):
+        # A committed cast costs one bait. Ignore incomplete or inconsistent balances.
+        if self.start is None or self.end is None:
+            return None
+        gain = self.end - self.start + self.spent - self.exchanged
+        return gain if gain >= 0 else None
+
+
+def record_cast(cast, view, action):
+    if view.get("grade") in ("Perfect", "Good"):
+        cast["grade"] = view["grade"]
+    if view.get("rarity"):
+        cast["rarity"] = view["rarity"]
+    if view.get("reason") == "release_rare":
+        cast["planned"] = True
+    if action == "escaped":
+        cast["released"] = cast.get("planned", False)
+    if action == "caught":
+        cast["fish"] = view.get("fish")
+        if match := re.fullmatch(r"([0-9]+)\s*kg", view.get("weight") or ""):
+            cast["kg"] = int(match[1])
+
+
+def fishing_summary(attempts, balances):
+    casts = [item for item in attempts if "fishing" in item]
+    if not casts:
+        return None
+    runs = [balances[name] for name in {item["series"] for item in casts}]
+    caught = [item["fishing"] for item in casts if item["result"] == "caught"]
+    grades = Counter(item["fishing"].get("grade") for item in casts)
+    released = sum(item["fishing"]["released"] for item in casts)
+    weights = [fish["kg"] for fish in caught if "kg" in fish]
+    rewards = [run.rewards() for run in runs]
+    return {
+        "casts": len(casts),
+        "perfect": grades["Perfect"],
+        "good": grades["Good"],
+        "caught": len(caught),
+        "released": released,
+        "lost": sum(item["result"] == "escaped" for item in casts) - released,
+        "kg": sum(weights),
+        "weighed": len(weights),
+        "start": runs[0].start if len(runs) == 1 else None,
+        "end": runs[0].end if len(runs) == 1 else None,
+        "exchanged": sum(run.exchanged for run in runs),
+        "rewards": sum(rewards) if None not in rewards else None,
+    }
+
+
+@dataclass
 class AttemptLog:
     # Only the append-only log and its timing rows can be reused. Calls can
     # change independently, including while a frame has no log entry yet.
@@ -48,8 +116,9 @@ class AttemptLog:
     last_row: int = 0
     last_time: float = float("-inf")
     clock_changed: bool = False
+    bait: BaitBalance = field(default_factory=BaitBalance)
 
-    def start(self, series, chapter, number, stamp, *, partial):
+    def start(self, series, chapter, number, stamp, *, partial, fishing=False):
         self.current = {
             "series": series,
             "number": 1 if partial else number,
@@ -64,6 +133,8 @@ class AttemptLog:
             "frames": [],
             "calls": [],
         }
+        if fishing:
+            self.current["fishing"] = {"released": False}
         self.attempts.append(self.current)
         self.clock_changed = False
 
@@ -76,6 +147,9 @@ class AttemptLog:
         current = self._active_attempt()
         screen = "stale" if "stale" in view else view.get("screen", "unknown")
         current["frames"].append((screen, times))
+        if "fishing" in current:
+            record_cast(current["fishing"], view, action)
+            return
         if action:
             before = current["skills"].copy()
             update_skills(current["skills"], view, action)
@@ -118,13 +192,24 @@ def read_attempts(db, name, log=None, *, calls=None):
     log = log or AttemptLog()
     mode, level = queries.settings(db)
     results = RESULTS if mode == "fishing" else FINISH
-    for stamp, view, action, number, times in queries.attempt_rows(db, log.last_row):
+    for stamp, view, action, number, times in queries.attempt_rows(
+        db, log.last_row, fishing=mode == "fishing"
+    ):
         if stamp < log.last_time:
             log.clock_changed = True
         log.last_time = stamp
+        if mode == "fishing" and action:
+            log.bait.record(view, action)
         if action in {"home", "join", "cast"}:
             chapter = chapter_name(mode, level, view)
-            log.start(name, chapter, number, stamp, partial=action == "join")
+            log.start(
+                name,
+                chapter,
+                number,
+                stamp,
+                partial=action == "join",
+                fishing=mode == "fishing",
+            )
             if action == "join":
                 continue
         if log.current is None or log.current["number"] != number:
@@ -157,6 +242,7 @@ class AnalyticsCache:
 def collect(root, run="", *, cache=None):
     series = sorted((p.parent.name for p in root.glob("*/run.db")), reverse=True)[:30]
     attempts = []
+    balances = {}
     skipped = 0
     chapters = set()
     for name in series:
@@ -173,6 +259,8 @@ def collect(root, run="", *, cache=None):
                     if old and old[0] == key and can_extend(db, old[1]):
                         log = old[1]
                 parsed = read_attempts(db, name, log)
+                if parsed and "fishing" in parsed[0]:
+                    balances[name] = log.bait
                 if cache is not None:
                     cache[name] = (key, log)
                 chapters.update(item["chapter"] for item in parsed)
@@ -198,32 +286,35 @@ def collect(root, run="", *, cache=None):
                 del cache[name]
             else:
                 remaining -= rows
-    return attempts, series, sorted(chapters), skipped
+    return attempts, series, sorted(chapters), skipped, balances
 
 
 def summarize(root, run="", *, cache=None):
     chapter = ""
     if run.startswith("chapter:"):
         chapter, run = run[8:], ""
-    attempts, series, chapters, skipped = collect(root, run, cache=cache)
+    attempts, series, chapters, skipped, balances = collect(root, run, cache=cache)
     if chapter:
         attempts = [r for r in attempts if r["chapter"] == chapter]
-    return aggregate(attempts, series, chapters, skipped)
+    return aggregate(attempts, series, chapters, skipped, balances)
 
 
 def reports(root, *, cache=None):
     """Prepare every selectable view from the same journal snapshot."""
-    attempts, series, chapters, skipped = collect(root, cache=cache)
+    attempts, series, chapters, skipped, balances = collect(root, cache=cache)
     groups = {name: [] for name in series}
     groups.update({"chapter:" + chapter: [] for chapter in chapters})
     for item in attempts:
         groups[item["series"]].append(item)
         groups["chapter:" + item["chapter"]].append(item)
     groups[""] = attempts
-    return {scope: aggregate(rows, series, chapters, skipped) for scope, rows in groups.items()}
+    return {
+        scope: aggregate(rows, series, chapters, skipped, balances)
+        for scope, rows in groups.items()
+    }
 
 
-def aggregate(attempts, series, chapters, skipped):
+def aggregate(attempts, series, chapters, skipped, balances=None):
     attempts = [item.copy() for item in attempts]
     stages = defaultdict(list)
     screens = defaultdict(list)
@@ -232,6 +323,9 @@ def aggregate(attempts, series, chapters, skipped):
     durations = []
     finished = wins = pending = 0
     for item in attempts:
+        if "fishing" in item:
+            item["fishing"] = item["fishing"].copy()
+            item["fishing"].pop("planned", None)
         skills = item["skills"] = sorted(item["skills"])
         if item["result"] and not item["partial"]:
             finished += 1
@@ -266,6 +360,7 @@ def aggregate(attempts, series, chapters, skipped):
         "chapters": chapters,
         "skipped": skipped,
         "attempts": attempts,
+        "fishing": fishing_summary(attempts, balances) if balances else None,
         "wins": wins,
         "finished": finished,
         "pending": pending,

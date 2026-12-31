@@ -73,6 +73,74 @@ class AnalyticsTest(unittest.TestCase):
         for key, result in views.items():
             self.assertEqual(result, summarize(self.root, key))
 
+    def test_fishing_casts_and_bait_survive_incremental_reads(self):
+        from rogue_bot.application.analytics import AnalyticsCache
+
+        self.db.execute("UPDATE settings SET mode='fishing'")
+        self.event(1, "open_lake", phase="initial", bait=2)
+        self.event(2, "aim", phase="initial", bait=2, cost=1)
+        self.event(3, "cast", phase="aiming")
+        self.event(4, None, grade="Good")
+        self.event(5, None, grade="Good")
+        self.event(6, None, rarity="Rare", reason="release_rare")
+        self.event(7, None, rarity="Rare", reason="release_rare")
+        cache = AnalyticsCache()
+        before = cache.summarize(self.root)
+        self.assertEqual(before["fishing"]["released"], 0)
+        self.event(8, "escaped")
+        self.event(9, "cast", 2, "aiming")
+        self.event(10, None, 2, grade="Perfect")
+        self.event(11, "reel", 2, rarity="Epic")
+        self.event(12, "caught", 2, fish="Pike", weight="4kg")
+        self.event(13, "exchange_max", 2, "returning", quantity=2)
+        self.assertEqual(cache.summarize(self.root)["fishing"]["exchanged"], 0)
+        self.event(14, "claim_bait", 2, "returning", quantity=2)
+        self.event(15, "done", 2, "returning", bait=5)
+        reports = cache.reports(self.root)
+        for key in ("", "night", "chapter:Fishing Journey"):
+            self.assertEqual(reports[key], summarize(self.root, key))
+        report = reports["night"]
+        fish = report["fishing"]
+        self.assertEqual((fish["caught"], fish["released"], fish["lost"]), (1, 1, 0))
+        self.assertEqual((fish["perfect"], fish["good"], fish["kg"]), (1, 1, 4))
+        self.assertEqual((fish["start"], fish["end"], fish["exchanged"]), (2, 5, 2))
+        self.assertEqual(fish["rewards"], 3)
+        last, first = report["attempts"]
+        self.assertEqual(last["fishing"]["fish"], "Pike")
+        self.assertEqual(last["fishing"]["rarity"], "Epic")
+        self.assertTrue(first["fishing"]["released"])
+        self.assertFalse(before["attempts"][0]["fishing"]["released"])
+
+    def test_fishing_unknown_grades_weights_and_unplanned_escapes(self):
+        self.db.execute("UPDATE settings SET mode='fishing'")
+        self.event(1, "cast", phase="aiming")
+        self.event(2, None, reason="release", rarity="Rare")
+        self.event(3, "escaped")
+        self.event(4, "cast", 2, "aiming")
+        self.event(5, "caught", 2, fish="Bluegill", weight="?")
+        self.event(6, "cast", 3, "aiming")
+        report = summarize(self.root)
+        fish = report["fishing"]
+        self.assertEqual((fish["caught"], fish["released"], fish["lost"]), (1, 0, 1))
+        self.assertEqual((fish["perfect"], fish["good"], fish["weighed"]), (0, 0, 0))
+        self.assertIsNone(fish["rewards"])
+        self.assertIsNone(report["attempts"][0]["result"])
+
+    def test_final_bait_claim_refreshes_panel_after_last_catch(self):
+        from rogue_bot.adapters.storage.history import analytics_revision
+
+        self.db.execute("UPDATE settings SET mode='fishing'")
+        self.event(1, "aim", phase="initial", bait=1)
+        self.event(2, "cast", phase="aiming")
+        self.event(3, "caught")
+        folder = self.root / "night"
+        playing = analytics_revision(folder, "running")
+        self.event(4, "claim_bait", phase="returning", quantity=1)
+        self.event(5, "done", phase="returning", bait=1)
+        self.assertNotEqual(playing, analytics_revision(folder, "done"))
+        fish = summarize(self.root)["fishing"]
+        self.assertEqual((fish["end"], fish["exchanged"], fish["rewards"]), (1, 1, 0))
+
     def test_calls_and_live_snapshot(self):
         self.event(1, "home", phase="initial")
         self.event(2, None, stale={"screen": "skills"})

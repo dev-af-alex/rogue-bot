@@ -395,6 +395,7 @@
             <div id="winCell" hidden><small data-i18n="history.wins"></small><strong id="wins">—</strong></div>
             <div id="callCell"><small data-i18n="history.calls"></small><strong id="calls">—</strong></div>
           </div>
+          <button id="fishingResults" hidden data-i18n="angling.open"></button>
           <details id="logDetails">
             <summary data-i18n="history.title"></summary>
             <div id="history"></div>
@@ -411,12 +412,39 @@
       </div>
       <p class="hint" id="analysisStatus" role="status"></p>
       <div class="metrics" id="insights"></div>
-      <details>
+      <section id="fishingReport" hidden>
+        <div class="row">
+          <h2 data-i18n="angling.title"></h2>
+          <small id="baitBalance"></small>
+        </div>
+        <div class="metrics" id="catchMetrics"></div>
+        <div class="row" id="gradeLabels"></div>
+        <div id="gradeBar" aria-hidden="true"></div>
+        <details>
+          <summary data-i18n="angling.species"></summary>
+          <div class="scroll" id="speciesTable"></div>
+        </details>
+        <div class="row">
+          <h3 data-i18n="angling.casts"></h3>
+          <select id="castFilter" data-i18n-aria="angling.filter">
+            <option value="" data-i18n="angling.all"></option>
+            <option value="Perfect" data-i18n="angling.perfect"></option>
+            <option value="Good" data-i18n="angling.good"></option>
+            <option value="unknown" data-i18n="angling.unknown"></option>
+            <option value="caught" data-i18n="angling.caught"></option>
+            <option value="released" data-i18n="angling.released"></option>
+            <option value="lost" data-i18n="angling.lost"></option>
+            <option value="unfinished" data-i18n="analytics.unfinished"></option>
+          </select>
+        </div>
+        <div class="scroll" id="castTable"></div>
+      </section>
+      <details id="buildReport">
         <summary data-i18n="analytics.builds"></summary>
         <small data-i18n="analytics.builds_hint"></small>
         <div class="scroll" id="attemptTable"></div>
       </details>
-      <details>
+      <details id="skillReport">
         <summary data-i18n="analytics.skills"></summary>
         <small data-i18n="analytics.skills_hint"></small>
         <div class="scroll" id="skillTable"></div>

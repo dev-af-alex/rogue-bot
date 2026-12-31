@@ -39,6 +39,69 @@ def check_language_fallback(browser, url):
     page.close()
 
 
+def check_fishing_report(browser, url):
+    from contextlib import closing
+
+    from rogue_bot.adapters.storage.journal import open_journal
+    from rogue_bot.application.analytics import reports
+
+    with TemporaryDirectory() as temp:
+        root = Path(temp)
+        folder = root / "lake"
+        folder.mkdir()
+        with closing(open_journal(folder / "run.db")) as db:
+            db.executescript("""
+                INSERT INTO settings VALUES (1,'fishing',0);
+                INSERT INTO log VALUES
+                    (1,'a','{"bait":2}','aim',0),
+                    (2,'b','{}','cast',0),
+                    (3,'c','{"grade":"Good"}',NULL,0),
+                    (4,'d','{"fish":"Pike","weight":"4kg"}','caught',0),
+                    (5,'e','{}','cast',0),
+                    (6,'f','{"grade":"Perfect","reason":"release_rare"}',NULL,0),
+                    (7,'g','{}','escaped',0),
+                    (8,'h','{"bait":0}','done',0);
+                INSERT INTO timing VALUES
+                    ('b',1,'aiming',1,0,0,0,1),('c',1,'playing',1,0,0,0,1),
+                    ('d',1,'playing',1,0,0,0,1),('e',2,'aiming',1,0,0,0,1),
+                    ('f',2,'playing',1,0,0,0,1),('g',2,'playing',1,0,0,0,1);
+            """)
+        views = reports(root)
+
+    def state(route):
+        data = route.fetch().json()
+        data.update(run="lake", active=False, stats=dict(mode="fishing", starts=2, finished=2))
+        route.fulfill(json=data)
+
+    page = browser.new_page(locale="ru-RU", viewport={"width": 360, "height": 800})
+    page.add_init_script("window.EventSource = undefined")
+    page.route("**/state", state)
+    page.route("**/analytics?*", lambda route: route.fulfill(json=views))
+    page.goto(url)
+    page.locator("#fishingResults").click()
+    expect(page.locator("#scope")).to_have_value("lake")
+    expect(page.locator("#catchMetrics")).to_contain_text("4 кг")
+    expect(page.locator("#baitBalance")).to_contain_text("2 → 0")
+    expect(page.locator("#buildReport")).to_be_hidden()
+    expect(page.locator("#castTable tbody tr")).to_have_count(2)
+    page.locator("#castFilter").select_option("Good")
+    expect(page.locator("#castTable tbody tr")).to_have_count(1)
+    expect(page.locator("#castTable")).to_contain_text("Pike")
+    page.locator("#language").select_option("en")
+    expect(page.locator("#castFilter")).to_have_value("Good")
+    page.locator("#castFilter").select_option("released")
+    expect(page.locator("#castTable")).to_contain_text("Released")
+    page.locator("#fishingReport summary").click()
+    expect(page.locator("#speciesTable")).to_contain_text("4 kg")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#scope").select_option("chapter:Fishing Journey")
+    expect(page.locator("#castTable tbody tr")).to_have_count(2)
+    page.goto(url + "/?report=lake")
+    expect(page.locator("#scope")).to_have_value("lake")
+    expect(page.locator("#fishingReport")).to_be_visible()
+    page.close()
+
+
 def check_translated_data(browser, url):
     page = browser.new_page(locale="ru-RU", viewport={"width": 360, "height": 800})
 
@@ -852,6 +915,7 @@ def smoke():
                 check_fishing_limit(browser, url)
                 check_manual(browser, url)
                 check_managed(browser, url)
+                check_fishing_report(browser, url)
                 check_translated_data(browser, url)
                 phone.tap.assert_not_called()
                 browser.close()

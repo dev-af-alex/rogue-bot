@@ -59,9 +59,91 @@ function speedTable(id, title, groups) {
     }),
   );
 }
-function drawAnalytics(a) {
-  const scope = $('scope'),
-    selected = scope.value;
+function cards(id, metrics) {
+  $(id).replaceChildren(
+    ...metrics.map(([label, value, note]) => {
+      const card = document.createElement('div');
+      card.append(element('small', label), element('strong', value));
+      if (note) card.append(element('small', note));
+      return card;
+    }),
+  );
+}
+const kg = (value) => (value == null ? '—' : t('angling.kg', { value }));
+const gradeStyle = (grade) => (grade === 'Perfect' ? 'perfect' : grade === 'Good' ? 'fair' : 'unknown');
+function outcome(r) {
+  if (!r.result) return 'unfinished';
+  return r.result === 'caught' ? 'caught' : r.fishing.released ? 'released' : 'lost';
+}
+function drawCasts(casts) {
+  const filter = $('castFilter').value;
+  const rows = casts.filter((r) =>
+    !filter || filter === outcome(r) || filter === (r.fishing.grade || 'unknown'),
+  );
+  table(
+    'castTable',
+    [t('angling.cast'), t('angling.grade'), t('analytics.result'), t('angling.fish'),
+      t('angling.weight_one'), t('angling.rarity'), t('analytics.time')],
+    rows.map((r) => {
+      const f = r.fishing, result = outcome(r);
+      const start = element('td', t('analytics.number', { number: r.number }));
+      start.append(document.createElement('br'), element('small', dateTime.format(r.start * 1000)));
+      return [
+        start,
+        element('td', f.grade || '—', gradeStyle(f.grade)),
+        element('td', result === 'unfinished' ? t('analytics.unfinished') : t('angling.' + result + '_one'),
+          result === 'lost' ? 'bad' : result === 'caught' ? 'good' : ''),
+        f.fish || '—', kg(f.kg), f.rarity || '—', duration(r.seconds),
+      ];
+    }),
+  );
+}
+function drawFishing(f, casts) {
+  $('baitBalance').textContent = [
+    f.start != null && f.end != null && t('angling.balance', f),
+    t('angling.spent', { count: f.casts }),
+    f.rewards != null && t('angling.rewards', { count: f.rewards }),
+    t('angling.exchange', { count: f.exchanged }),
+  ].filter(Boolean).join(' · ');
+  cards('catchMetrics', [
+    [t('angling.caught'), f.caught + ' / ' + f.casts],
+    [t('angling.weight'), f.weighed ? kg(f.kg) : '—',
+      f.weighed < f.caught && t('angling.weighed', { known: f.weighed, total: f.caught })],
+    [t('angling.released'), f.released],
+    [t('angling.lost'), f.lost],
+  ]);
+  $('gradeLabels').replaceChildren();
+  $('gradeBar').replaceChildren();
+  const grades = [['Perfect', f.perfect], ['Good', f.good], ['unknown', f.casts - f.perfect - f.good]];
+  for (const [grade, count] of grades) {
+    if (!count && grade === 'unknown') continue;
+    const text = t('angling.' + grade.toLowerCase()) + ' · ' + count + ' (' + percent(count, f.casts) + ')';
+    $('gradeLabels').append(element('strong', text, gradeStyle(grade)));
+    const segment = element('span', '', gradeStyle(grade));
+    segment.style.flexGrow = count;
+    $('gradeBar').append(segment);
+  }
+  const species = new Map();
+  for (const { fishing: fish, result } of casts) {
+    if (result !== 'caught') continue;
+    const name = fish.fish || '—';
+    if (!species.has(name)) species.set(name, []);
+    species.get(name).push(fish.kg);
+  }
+  table(
+    'speciesTable',
+    [t('angling.fish'), t('angling.caught'), t('angling.weight'), t('angling.peak')],
+    [...species].sort((a, b) => b[1].length - a[1].length).map(([name, weights]) => {
+      const known = weights.filter((n) => n != null);
+      return [name, weights.length, known.length === weights.length ? kg(known.reduce((a, b) => a + b)) : '—',
+        known.length ? kg(Math.max(...known)) : '—'];
+    }),
+  );
+  $('castFilter').onchange = () => drawCasts(casts);
+  drawCasts(casts);
+}
+function drawAnalytics(a, selected = $('scope').value) {
+  const scope = $('scope');
   const options = [
     new Option(t('analytics.recent'), ''),
     ...a.chapters.map((c) => new Option(c, 'chapter:' + c)),
@@ -75,7 +157,12 @@ function drawAnalytics(a) {
   $('analysisStatus').textContent = a.skipped
     ? status + ' · ' + t('analytics.skipped', { count: a.skipped })
     : status;
-  const metrics = [
+  const casts = a.attempts.filter((r) => r.fishing);
+  const onlyFishing = casts.length > 0 && casts.length === a.attempts.length;
+  $('fishingReport').hidden = !a.fishing;
+  if (a.fishing) drawFishing(a.fishing, casts);
+  $('insights').hidden = $('buildReport').hidden = $('skillReport').hidden = onlyFishing;
+  cards('insights', [
     [t('analytics.wins'), a.wins + ' / ' + a.finished],
     [t('analytics.rate'), percent(a.wins, a.finished)],
     [t('analytics.median'), duration(a.duration?.median)],
@@ -84,14 +171,7 @@ function drawAnalytics(a) {
       a.stages.total ? t('analytics.seconds', { value: seconds(a.stages.total.p95) }) : '—',
     ],
     [t('analytics.codex'), duration(a.attempts.reduce((sum, r) => sum + r.codex, 0))],
-  ];
-  $('insights').replaceChildren(
-    ...metrics.map(([label, value]) => {
-      const card = document.createElement('div');
-      card.append(element('small', label), element('strong', value));
-      return card;
-    }),
-  );
+  ]);
   table(
     'attemptTable',
     [
@@ -103,7 +183,7 @@ function drawAnalytics(a) {
       t('timing.p95'),
       t('analytics.calls'),
     ],
-    a.attempts.map((r) => {
+    a.attempts.filter((r) => !r.fishing).map((r) => {
       const start = element(
         'td',
         dateTime.format(r.start * 1000) + ' · ' + t('analytics.number', { number: r.number }),
@@ -167,15 +247,21 @@ function drawAnalytics(a) {
   $('pending').textContent = t('analytics.pending', { count: a.pending });
   speedTable('modelTable', t('analytics.response'), a.model);
 }
-let revision, views, pending;
+let revision, views, pending, currentFishing, requested;
+let linkedReport = new URLSearchParams(location.search).get('report');
 export function analyticsState(s) {
-  if (!s.stats || (s.active && !s.stats.finished)) return;
-  const key = JSON.stringify([s.run, s.stats.finished, ['stopped', 'error'].includes(s.status)]);
+  currentFishing = s.stats?.mode === 'fishing' ? s.run : null;
+  if (!linkedReport && (!s.stats || (s.active && !s.stats.finished))) return;
+  if (!revision && !views) requested = linkedReport || currentFishing;
+  const key = JSON.stringify([s.run, s.stats?.finished, ['stopped', 'error', 'done'].includes(s.status)]);
   if (revision === key) return;
   revision = key;
   pending?.abort();
   pending = views = latest = null;
-  loadAnalytics();
+  if (linkedReport) {
+    linkedReport = null;
+    $('reports').click();
+  } else loadAnalytics();
 }
 
 export async function loadAnalytics() {
@@ -204,9 +290,19 @@ export async function loadAnalytics() {
       if (request === pending) pending = null;
     }
   }
-  const scope = $('scope');
-  if (!Object.hasOwn(views, scope.value)) scope.value = '';
-  latest = views[scope.value];
-  drawAnalytics(latest);
+  const selected = requested ?? $('scope').value;
+  requested = null;
+  const key = Object.hasOwn(views, selected) ? selected : '';
+  latest = views[key];
+  drawAnalytics(latest, key);
+  if (selected !== key) $('analysisStatus').textContent = t('analytics.unavailable');
 }
-$('scope').onchange = loadAnalytics;
+$('scope').onchange = () => {
+  $('castFilter').value = '';
+  loadAnalytics();
+};
+$('fishingResults').onclick = () => {
+  requested = currentFishing;
+  $('castFilter').value = '';
+  $('reports').click();
+};

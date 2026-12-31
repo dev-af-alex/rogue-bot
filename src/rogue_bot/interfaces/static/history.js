@@ -9,6 +9,7 @@ export function renderHistory(s, modes) {
   $('historyMode').textContent = modes[s.stats?.mode]?.title || '';
   $('runMetrics').hidden = active || s.stats?.mode === 'daily';
   const fishing = (s.options?.mode ?? s.stats?.mode) === 'fishing';
+  $('fishingResults').hidden = active || s.stats?.mode !== 'fishing' || !s.stats.starts;
   bind('startsLabel', fishing ? 'form.casts' : 'form.runs');
   $('starts').textContent = s.stats ? s.stats.starts + (s.stats.limit ? ' / ' + s.stats.limit : '') : '—';
   $('calls').textContent = s.stats?.calls ?? '—';

@@ -21,7 +21,7 @@ def analytics_revision(folder, status):
     with reader(folder) as db:
         result = db.execute("""
             SELECT rowid,frame FROM log
-            WHERE action IN ('victory','defeat','caught','escaped')
+            WHERE action IN ('victory','defeat','caught','escaped','done')
             ORDER BY rowid DESC LIMIT 1
         """).fetchone()
     return folder, result, status in {"error", "stopped"}

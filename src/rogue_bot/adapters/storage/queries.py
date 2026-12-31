@@ -85,15 +85,16 @@ def starting_views(db):
         yield json.loads(raw)
 
 
-def attempt_rows(db, after):
+def attempt_rows(db, after, *, fishing=False):
     for stamp, raw, action, number, *times in db.execute(
         """
         SELECT ts,view,action,attempt,capture,local,codex,verify,total
         FROM log LEFT JOIN timing USING(frame)
-        WHERE log.rowid>? AND (action IN ('home','join','cast') OR phase='playing')
+        WHERE log.rowid>? AND (action IN ('home','join','cast') OR phase='playing'
+                               OR (? AND action IS NOT NULL))
         ORDER BY log.rowid
         """,
-        (after,),
+        (after, fishing),
     ):
         yield stamp, json.loads(raw), action, number, times
 

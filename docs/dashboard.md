@@ -32,6 +32,10 @@ These endpoints do not access Android or contact the game. Invalid input returns
 
 `GET /analytics` starts a single [analytics worker](../src/rogue_bot/interfaces/analytics.py) on demand. It reads journals once per snapshot, aggregates statistics for each filter and serializes JSON in a spawned process. The browser requests `?views=true` on first use and after a result or interruption, using the same state updates as the dashboard. A hidden tab defers the request. Filtering, changing language and reopening an unchanged snapshot use browser memory. `?run=...` remains available for single views. The worker keeps the existing bounded analytics cache and exits with the panel. Keep `freeze_support()` in the launcher for the frozen Windows build. Test with `tests.test_http`, `tests.test_run_analytics`, `tests.test_emulator` and the browser smoke test.
 
+Open **Fishing results** from the series summary or use `/?report=<series-folder-name>` to select one of the last 30 journals. The Fishing Journey filter combines casts from those journals. Grades use all committed casts as the denominator, including ungraded ones. Only an escape preceded by `release_rare` counts as a planned release. Rarity is a prediction from line tension. Unreadable weights are excluded from the total and the panel shows how many fish were weighed.
+
+The report counts one bait per cast and credits exchanges on `claim_bait`. Other rewards are inferred from the final balance plus spent bait minus the opening balance and confirmed exchanges. This estimate requires a complete balance for every included series. The final `done` action refreshes the snapshot to include rewards collected after the last catch.
+
 ## Android Emulator capture
 
 Follow the [emulator setup](emulator.md#manual-setup-on-other-linux-configurations) to check a local AVD without tapping. Run `tests.test_emulator` and `tests.test_live` with synthetic data. Changing transport invalidates pending decisions through `FrameBuffer.reset()`. The bot and the panel share the latest BGR image. Only the live viewer needs H.264 encoding.

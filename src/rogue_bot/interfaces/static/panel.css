@@ -567,6 +567,7 @@ a {
 }
 #language,
 #scope,
+#castFilter,
 #frames {
   font: inherit;
   background: #101319;
@@ -576,11 +577,42 @@ a {
   border-radius: 9px;
   max-width: 100%;
 }
-#insights {
+#insights,
+#catchMetrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   gap: 10px;
 }
+#fishingResults {
+  margin: 14px 0 2px;
+  width: 100%;
+}
+#fishingReport {
+  margin-top: 20px;
+}
+#catchMetrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 16px;
+}
+@media (max-width: 720px) {
+  #catchMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #catchMetrics strong { font-size: 18px; }
+}
+#gradeBar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  margin: 7px 0 18px;
+}
+#gradeBar span { background: currentColor; }
+#gradeLabels { font-variant-numeric: tabular-nums; gap: 6px 16px; }
+#fishingReport .perfect { color: var(--mint); }
+#fishingReport .fair { color: var(--gold); }
+#fishingReport .unknown { color: var(--soft); }
+#fishingReport .row h3 { margin: 0; }
+#fishingReport details { margin-bottom: 6px; }
+#baitBalance { overflow-wrap: anywhere; }
 #analytics summary {
   cursor: pointer;
   font-weight: 650;
