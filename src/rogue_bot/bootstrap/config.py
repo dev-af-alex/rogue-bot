@@ -63,6 +63,7 @@ class Options(SeriesDefaults):
     mode: str
     join: bool = False
     release_rare: bool = False
+    bait_limit: int | None = Field(default=None, ge=1, le=999)
     local_only: bool = True
 
     @model_validator(mode="after")
@@ -71,6 +72,8 @@ class Options(SeriesDefaults):
             raise ValueError("Daily Routine requires one local pass from home")
         if self.release_rare and self.mode != "fishing":
             raise ValueError("Rare release requires Fishing Journey")
+        if self.bait_limit is not None and self.mode != "fishing":
+            raise ValueError("Bait limit requires Fishing Journey")
         if self.mode == "fishing" and (self.join or not self.local_only):
             raise ValueError("Fishing Journey requires local play and a fresh cast")
         return self

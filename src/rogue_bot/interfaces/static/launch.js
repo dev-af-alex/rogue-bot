@@ -12,7 +12,8 @@ function selectMode(id) {
   $('join').disabled = active || !mode.supports_join;
   $('localOnly').disabled = active || !mode.supports_codex;
   $('privacy').hidden = !mode.supports_codex;
-  $('releaseRareField').hidden = id !== 'fishing';
+  $('baitLimitField').hidden = $('releaseRareField').hidden = id !== 'fishing';
+  $('baitLimit').disabled = active || id !== 'fishing';
   $('formHint').hidden = !mode.supports_runs || managed;
   $('runFields').hidden = $('totalRow').hidden = !mode.supports_runs;
   $('runs').disabled = active || !mode.supports_runs;
@@ -34,7 +35,9 @@ function renderPrice() {
   bind('start', daily ? 'controls.start_daily' : join ? 'controls.join' : 'controls.start');
   const help = { daily: 'form.daily_help', fishing: 'form.fishing_help' }[choice];
   bind('help', help || (join ? 'form.join_help' : managed ? 'device.auto' : 'form.help'));
-  bind('route', 'form.' + choice, { level: $('level').value || '…', energy: price });
+  if (choice === 'fishing' && $('baitLimit').value)
+    bind('route', 'form.fishing_limited', { limit: $('baitLimit').value });
+  else bind('route', 'form.' + choice, { level: $('level').value || '…', energy: price });
 }
 function drawOptions() {
   for (const [id, m] of Object.entries(modes)) {
@@ -119,14 +122,22 @@ export function renderLaunch(s) {
   storageSettings();
   $('join').disabled = active || !modes[choice].supports_join;
   $('releaseRare').disabled = active;
-  if (active && s.options?.mode === 'fishing') $('releaseRare').checked = s.options.release_rare;
+  $('baitLimit').disabled = active || choice !== 'fishing';
+  if (active && s.options?.mode === 'fishing') {
+    $('releaseRare').checked = s.options.release_rare;
+    $('baitLimit').value = s.options.bait_limit ?? '';
+  }
   if (active && s.options) $('localOnly').checked = !!s.options.local_only;
   if (saved) {
-    const resume = { daily: 'controls.resume_daily', fishing: 'controls.resume_fishing' }[saved.mode];
+    const resume = {
+      daily: 'controls.resume_daily',
+      fishing: saved.bait_limit ? 'controls.resume_fishing_limited' : 'controls.resume_fishing',
+    }[saved.mode];
     bind('resume', resume || 'controls.resume', {
       mode: modes[s.saved.mode].title,
       starts: s.stats.starts,
       runs: s.saved.runs,
+      limit: saved.bait_limit,
     });
     $('resume').onclick = () => {
       if (!$('contextSeconds').reportValidity()) return;
@@ -167,6 +178,7 @@ $('setup').onsubmit = (e) => {
     command(managed && $('shutdown').checked ? '/start?shutdown=true' : '/start', {
       mode: choice,
       release_rare: choice === 'fishing' && $('releaseRare').checked,
+      ...(choice === 'fishing' && $('baitLimit').value ? { bait_limit: $('baitLimit').valueAsNumber } : {}),
       frames: $('frames').value,
       context_seconds: contextSeconds(),
       local_only: $('localOnly').checked,
@@ -175,7 +187,7 @@ $('setup').onsubmit = (e) => {
       ...($('join').checked ? { join: true } : {}),
     });
 };
-$('level').oninput = $('runs').oninput = renderPrice;
+$('baitLimit').oninput = $('level').oninput = $('runs').oninput = renderPrice;
 
 export function initLaunch(catalog, config, submit) {
   modes = catalog;

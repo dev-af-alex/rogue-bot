@@ -5,11 +5,41 @@ from unittest.mock import Mock, patch
 
 from rogue_bot.adapters.vision import fishing, verification
 from rogue_bot.application.session import plan
-from rogue_bot.domain.fishing import Exchange, Line
+from rogue_bot.domain.fishing import EXCHANGE_SCREENS, Exchange, Line
 from rogue_bot.domain.series import Series
 
 
 class FishingExchangeTest(unittest.TestCase):
+    def test_middle_bait_offer_requires_tackle_and_correct_limit_on_recheck(self):
+        import numpy as np
+
+        frame = np.zeros((2772, 1272, 3), dtype=np.uint8)
+        labels = {
+            (2, 10, 113, 35): "Fishing Event",
+            (145, 15, 175, 34): "1",
+            (85, 146, 232, 174): "Exchange Shop",
+            (28, 201, 107, 221): "Bonus Sticker",
+            (120, 201, 199, 221): "Fishing Bait",
+            (122, 270, 195, 286): "Event Limit: 0/20",
+            (160, 293, 186, 317): "1",
+            (212, 201, 291, 221): "Fishing Bait",
+            (214, 270, 287, 286): "Event Limit: 0/10",
+            (252, 293, 278, 317): "1500",
+        }
+        with (
+            patch.object(fishing, "read", side_effect=lambda f, r, *args: labels.get(r, "")),
+            patch.object(
+                fishing, "broken_bait", side_effect=lambda f, x, y: (x, y) == (153, 305)
+            ),
+        ):
+            shop = fishing.detect(frame, "initial")
+            self.assertIsNotNone(shop)
+            self.assertEqual(Exchange(expected_bait=0).plan(shop), ("select_bait", (158, 305)))
+            labels[160, 293, 186, 317] = "1500"
+            self.assertTrue(verification.fishing_rejection(frame, shop, "initial"))
+            labels[122, 270, 195, 286] = "Event Limit: 0/10"
+            self.assertIsNone(fishing.detect(frame, "initial"))
+
     def test_unreadable_exchange_blocks_the_lake_behind_it(self):
         import numpy as np
 
@@ -116,9 +146,41 @@ class FishingExchangeTest(unittest.TestCase):
                 plan(result, activity, set(), None)[0], None if release else "reel"
             )
 
+    def test_ten_baits_include_escapes_and_stop_after_exchange(self):
+        series = Series(10, mode="fishing", release_rare=True)
+
+        def step(action, screen, **values):
+            view = dict(screen=screen, **values)
+            if screen in EXCHANGE_SCREENS:
+                view["exchange"] = series.context.exchange.record()
+            self.assertEqual(plan(view, series, set(), None)[0], action)
+            if action:
+                series.apply(action, view=view)
+
+        step("visit_exchange", "fishing_event", bait=38)
+        step("leave_exchange", "exchange_shop", used=1, stock=0, offer=True)
+        step("open_lake", "fishing_event", bait=38)
+        for n in range(10):
+            step("aim", "lake", bait=38 - n, cost=1)
+            step("cast", "aim")
+            result = "escaped" if n in (1, 9) else "caught"
+            step(result, result)
+        step("leave_lake", "lake", bait=28, cost=1, forward=True, total_kg=90, map_name="A")
+        step("visit_exchange", "fishing_event", bait=28)
+        step(None, "exchange_shop", used=1, stock=2, offer=False)
+        step("select_bait", "exchange_shop", used=1, stock=2, offer=True)
+        step("select_max", "exchange_bait", stock=2, quantity=1)
+        step(None, "exchange_bait", stock=2, quantity=1)
+        step("exchange_max", "exchange_bait", stock=2, quantity=2)
+        step("claim_bait", "bait_reward", quantity=2)
+        step("leave_exchange", "exchange_shop", used=3, stock=0, offer=True)
+        step(None, "fishing_event", bait=28)
+        step("done", "fishing_event", bait=30)
+        self.assertEqual(series.completed, 10)
+
     def test_last_escape_returns_to_shop_then_uses_replacement(self):
 
-        series = Series(1, mode="fishing", phase="returning", completed=1)
+        series = Series(None, mode="fishing", phase="returning", completed=1)
         exchange = Exchange(remaining=1)
         exchange.apply({}, "escaped")
         lake = dict(screen="lake", bait=0)
@@ -142,7 +204,7 @@ class FishingExchangeTest(unittest.TestCase):
         self.assertEqual(exchange.remaining, 0)
 
     def test_spend_all_bait_before_each_exchange_batch(self):
-        series = Series(1, mode="fishing")
+        series = Series(None, mode="fishing")
         exchange = Exchange()
 
         def step(action, screen, **values):

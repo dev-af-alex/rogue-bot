@@ -4,7 +4,11 @@
 
 ## Start a cast
 
-Open Fishing Journey or its lake screen and set the multiplier to ×1. The bot can also open the event from Adventure when it recognizes the two-line label on the right. Choose **Fishing Journey** in the panel or start fishing from the CLI. Fishing uses all available bait, including replacements from the shop. Omit `--runs`.
+Open Fishing Journey or its lake screen and set the multiplier to ×1. The bot can also open the event from Adventure when it recognizes the two-line label on the right. Choose **Fishing Journey** in the panel.
+
+Enter a **Bait limit** of 1–999 or leave it blank to use all available bait. Each cast counts once, including escapes and intentional releases. Resuming keeps the original limit and progress. With **Release Rare** enabled, the bot exchanges eligible broken tackle after the last cast even if bait remains. For example, starting with 38 bait, a limit of 10 and two successful exchanges leaves 30 bait. Reaching the limit skips the event reward sweep.
+
+The CLI uses all available bait, including replacements from the shop. Omit `--runs`.
 
 ```bash
 uv run --locked rogue-bot --mode fishing --capture scrcpy --release-rare
@@ -16,7 +20,11 @@ This mode requires streaming capture (scrcpy or gRPC) and Android input motionev
 
 **Release Rare** is checked by default in the panel. In the CLI, add `--release-rare` to enable it. At startup the bot reads the Exchange Shop counter and reserves one exchange for each broken tackle already in stock. For example, with 15/20 exchanges used and two broken tackles, it can let three more Rare fish escape. Each confirmed escape uses one of those chances. The bot declines gem retries and reels in Epic, Legendary and unclassified fish. Once all remaining exchanges are reserved, it reels in Rare fish too.
 
-When the bait runs out, the bot exchanges all eligible broken tackle for Fishing Bait using **Max**. It checks the selected quantity against stock and the remaining event limit, verifies the one-for-one price and checks both balances after purchase. It then uses all replacement bait and repeats until there is no bait left and no further exchange is possible. Disable the option to catch all rarities and skip the shop.
+When the bait runs out or the series reaches its limit, the bot exchanges all eligible broken tackle for Fishing Bait using **Max**. It checks the first two slots because Bonus Sticker can occupy the first one. Selecting bait requires the 20-exchange limit, the broken tackle icon and a price of one. The bot checks the selected quantity against stock and the remaining event limit, verifies the one-for-one price and checks both balances after purchase. It uses replacements only while the series has casts left. Disable the option to catch all rarities and skip the shop.
+
+## Screen layouts
+
+The detector checks both positions of the Fishing Event title and reads the balance from the matching header. At 1272×2772 the higher layout moves the header and shop rows up 140 pixels and the Tasks, Event Packs and Retry Now dialogs up 72 pixels. The reel, exchange confirmation and reward prompt stay in place. On the Windows emulator a single ×1 cast, a declined retry and an exchange of one broken tackle restored the original bait balance. The task and pass rewards were inspected without claiming them.
 
 ## Event rewards
 

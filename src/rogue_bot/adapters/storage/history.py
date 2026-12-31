@@ -99,6 +99,7 @@ def check_resume(folder: Path) -> ResumeCheck:
                 mode=row[0],
                 level=row[1],
                 runs=1 if row[0] == "fishing" else row[2],
+                bait_limit=row[2] if row[0] == "fishing" else None,
                 join=bool(row[3]),
             )
     except sqlite3.Error, OSError, ValueError:

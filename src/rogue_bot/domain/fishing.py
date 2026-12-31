@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from statistics import median
 
+from rogue_bot.domain.layout import layout_of
+
 REEL = (159, 572)
 EXCHANGE_SCREENS = {"lake", "fishing_event", "exchange_shop", "exchange_bait", "bait_reward"}
 RESULTS = {"caught", "escaped"}
@@ -164,7 +166,7 @@ def plan(view, series):
         if screen == "tension" and pull_ms(view):
             return "reel", REEL
         if screen == "retry_fish":
-            return "decline_retry", (159, 463)
+            return "decline_retry", (159, 463 - layout_of(view).center)
         if screen in RESULTS:
             return screen, (159, 490)
     return None, None
@@ -172,20 +174,21 @@ def plan(view, series):
 
 def menu_action(view, series):
     screen = view["screen"]
+    at_limit = series.bait_limit is not None and series.completed >= series.bait_limit
     if screen == "fishing_progress":
         return "claim_progress", (159, 490)
     if screen == "fishing_tasks":
         if view["ready"]:
-            return "claim_task", (253, 292)
-        return "close_tasks", (159, 622)
+            return "claim_task", (253, 292 - layout_of(view).center)
+        return "close_tasks", (159, 622 - layout_of(view).center)
     if screen == "fishing_pass":
         if series.context.rewards.pressed == "claim_pass":
             return "close_pass", (32, 662)
         return "claim_pass", (267, 663)
     if screen == "fishing_packs":
         if view["available"] and series.context.rewards.pressed != "claim_ad_pack":
-            return "claim_ad_pack", (246, 286)
-        return "close_packs", (159, 613)
+            return "claim_ad_pack", (246, 286 - layout_of(view).center)
+        return "close_packs", (159, 613 - layout_of(view).center)
     if screen == "bait_reward":
         if series.context.rewards.pressed == "claim_task":
             return "claim_task_reward", (159, 490)
@@ -197,14 +200,16 @@ def menu_action(view, series):
             screen not in {"lake", "fishing_event"}
             or exchange.remaining is None
             or exchange.used is not None
-            or (screen == "fishing_event" and exchange.pending and view.get("bait") == 0)
+            or (screen == "fishing_event" and exchange.needs_visit(view, at_limit))
         ):
-            return exchange.plan(view)
+            return exchange.plan(view, at_limit=at_limit)
         if exchange.expected_bait is not None and view.get("bait") != exchange.expected_bait:
             return None, None
     if screen == "fishing_event":
         if view.get("bait") is None:
             return None, None
+        if at_limit:
+            return "done", None
         if view["bait"] == 0 or series.context.rewards.checked:
             return series.context.rewards.next_menu(view)
         if view.get("bait"):
@@ -212,6 +217,8 @@ def menu_action(view, series):
     if series.phase == "initial" and screen == "fishing_icon":
         return "open_fishing", (293, view["y"])
     if screen == "lake":
+        if at_limit:
+            return "leave_lake", (33, 662)
         return lake_action(view, series.context.checked_lakes)
     return None, None
 
@@ -256,7 +263,7 @@ class BaitOffer:
 
 @dataclass
 class Exchange:
-    """Reserve one exchange per broken tackle until the lake runs out of bait."""
+    """Reserve one exchange per broken tackle until bait or the cast budget runs out."""
 
     remaining: int | None = None
     used: int | None = None
@@ -290,7 +297,12 @@ class Exchange:
             purchased=self.purchased,
         )
 
-    def plan(self, view):
+    def needs_visit(self, view, at_limit):
+        return self.remaining is None or (
+            self.pending > 0 and (at_limit or view.get("bait") == 0)
+        )
+
+    def plan(self, view, *, at_limit=False):
         screen = view["screen"]
         if self.stage in {ExchangeStage.SELECTING, ExchangeStage.CONFIRMING}:
             if screen != "exchange_bait" or view.get("stock") != self.stock:
@@ -313,19 +325,23 @@ class Exchange:
                 self.stock,
             ):
                 return None, None
-            # Only start a batch with an empty bait balance. Once started,
-            # finish it even as each purchase increases expected_bait.
-            if self.used is None and self.expected_bait != 0:
+            # A final batch can start with bait left. Always require a known balance.
+            if self.used is None and (
+                self.expected_bait is None or (self.expected_bait != 0 and not at_limit)
+            ):
                 return "leave_exchange", (32, 662)
             if view["used"] == 20 or view["stock"] == 0:
                 return "leave_exchange", (32, 662)
             if view["offer"] and 0 <= view["used"] < 20 and view["stock"] > 0:
-                return "select_bait", (66, 340)
+                return "select_bait", (
+                    158 if view.get("middle") else 66,
+                    340 - layout_of(view).top,
+                )
             return None, None
         if self.used is not None:
             return None, None
         if screen == "fishing_event":
-            if self.remaining is None or (self.pending and view.get("bait") == 0):
+            if self.needs_visit(view, at_limit):
                 if view.get("bait") is not None:
                     return "visit_exchange", (274, 534)
                 return None, None
@@ -379,6 +395,7 @@ class FishingActivity:
     phase: str = "initial"
     completed: int = 0
     context: FishingContext = field(default_factory=FishingContext)
+    bait_limit: int | None = None
 
     mode = "fishing"
     limit = None

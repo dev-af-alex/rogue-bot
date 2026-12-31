@@ -10,7 +10,7 @@ export function renderHistory(s, modes) {
   $('runMetrics').hidden = active || s.stats?.mode === 'daily';
   const fishing = (s.options?.mode ?? s.stats?.mode) === 'fishing';
   bind('startsLabel', fishing ? 'form.casts' : 'form.runs');
-  $('starts').textContent = s.stats ? (fishing ? s.stats.starts : s.stats.starts + ' / ' + s.stats.limit) : '—';
+  $('starts').textContent = s.stats ? s.stats.starts + (s.stats.limit ? ' / ' + s.stats.limit : '') : '—';
   $('calls').textContent = s.stats?.calls ?? '—';
   bind('summary', active ? 'history.current' : s.status === 'done' ? 'form.result' : s.run ? 'history.last' : 'history.series');
   $('winCell').hidden = fishing || s.stats?.wins == null;

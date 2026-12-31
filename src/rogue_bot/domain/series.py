@@ -92,7 +92,7 @@ def create_activity(
     if mode == "daily":
         return DailyActivity(**state)
     if mode == "fishing":
-        activity = FishingActivity(**state)
+        activity = FishingActivity(bait_limit=limit, **state)
         if release_rare:
             activity.context.exchange = Exchange()
         return activity

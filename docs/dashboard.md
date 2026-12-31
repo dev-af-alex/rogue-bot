@@ -12,6 +12,8 @@ Each SSE message has a process-local version in `id` and a JSON payload. A conne
 
 The launch form uses `supports_runs`, `supports_join` and `supports_codex` from `GET /modes`. The server validates each submission. When `saved` is available, a `resume_issue` of `missing_recording` or `invalid_recording` triggers a warning separate from the last run error. The dashboard rechecks saved options under the device lock before resuming.
 
+For Fishing Journey, `POST /start` accepts an optional integer `bait_limit` from 1 to 999. Omit it for unlimited casts. The journal stores the limit in `launches.requested` and reports it as `stats.limit` even if recording settings are missing. Each confirmed ×1 cast increments `stats.starts`.
+
 ### Character stats
 
 [Character](build.md) loads the latest Shuriken stats and inventory independently with `GET /build` and `GET /inventory`. An origin-checked POST to the corresponding URL starts a local ADB scan from the game home screen. `POST /build/cancel` stops either scan. State updates expose `device_action` (`stats` or `inventory`), `inventory_count` (entries checked), `build_error` and `build_revision`. The tab fetches both snapshots after completion. A scan holds the user device lock and cannot run alongside a series or manual input. It never starts the emulator or a series.

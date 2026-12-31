@@ -9,6 +9,7 @@ from rogue_bot.adapters.vision.entry import button_color, entry_screen
 from rogue_bot.adapters.vision.ocr import read
 from rogue_bot.adapters.vision.pixels import resample
 from rogue_bot.domain.home import Card, PanelPage
+from rogue_bot.domain.layout import STANDARD, layout_of
 
 
 def casting_scale(frame):
@@ -88,17 +89,19 @@ def event_icon(frame):
         return None
     # Event slots move between weeks. Only act on a complete two-line label.
     cards = []
+    layout = layout_of(home)
     for y in range(390, 169, -44):
-        label = read(frame, (271, y, 317, y + 23), multiline=True)
-        cards.append(Card(re.sub(r"\W", "", label), y - 5))
+        box = layout.header(271, y, 317, y + 23)
+        label = read(frame, box, multiline=True)
+        cards.append(Card(re.sub(r"\W", "", label), box[1] - 5))
     card = PanelPage("events", tuple(reversed(cards))).find("FishingJourney")
     return dict(screen="fishing_icon", y=card.y) if card else None
 
 
-def retry_cross(frame):
+def retry_cross(frame, layout=STANDARD):
     for dx, dy in ((0, 0), (-8, -8), (8, -8), (-8, 8), (8, 8), (8, 0), (0, -8)):
         expected = [195, 228, 255] if abs(dx) == abs(dy) else [69, 38, 50]
-        pixel = frame[4 * (463 + dy), 4 * (159 + dx)]
+        pixel = frame[4 * (463 - layout.center + dy), 4 * (159 + dx)]
         if np.max(abs(pixel.astype(int) - expected)) > 32:
             return False
     return True
@@ -133,12 +136,20 @@ def reward(frame):
     return None
 
 
+def event_layout(frame, threshold=180):
+    # Match the title and balance in the same header. The reel stays fixed.
+    for layout in STANDARD.candidates():
+        if read(frame, layout.header(2, 45, 113, 70), threshold) == "Fishing Event":
+            return layout
+    return None
+
+
 def progress_prompt(frame):
     # The dimmed reel and event title distinguish a lake milestone from shop
     # rewards, which use the same claim prompt and banner.
     if (
         np.max(abs(frame[2272, 560].astype(int) - [5, 41, 51])) >= 10
-        or read(frame, (2, 45, 113, 70), 35) != "Fishing Event"
+        or event_layout(frame, 35) is None
     ):
         return False
     prompt = read(frame, (60, 614, 260, 641))
@@ -168,47 +179,51 @@ def fishing_fund(frame):
     if np.max(abs(frame[2648, 128].astype(int) - [213, 240, 254])) > 35:
         return False
     return any(
-        "fishing weight" in read(frame, (28, 190, 290, 217), threshold).lower()
+        "fishing weight" in read(frame, layout.header(28, 190, 290, 217), threshold).lower()
+        for layout in STANDARD.candidates()
         for threshold in (180, 120, 0)
     )
 
 
-def ad_pack_available(frame):
+def ad_pack_available(frame, layout=STANDARD):
     # Only the first card can be an ad. Check both cyan edges and the
     # purple video tile with its light play symbol, never the paid rows.
     for x in (218, 274):
-        blue, green, red = map(int, frame[4 * 287, 4 * x])
+        blue, green, red = map(int, frame[4 * (287 - layout.center), 4 * x])
         if min(blue, green) < 170 or min(blue, green) - red < 50:
             return False
-    blue, green, red = map(int, frame[4 * 284, 4 * 241])
-    if blue - green < 60 or blue - red < 35 or frame[4 * 286, 4 * 246].min() < 175:
+    blue, green, red = map(int, frame[4 * (284 - layout.center), 4 * 241])
+    play = frame[4 * (286 - layout.center), 4 * 246]
+    if blue - green < 60 or blue - red < 35 or play.min() < 175:
         return False
-    if read(frame, (34, 240, 153, 259), 120) != "Ad Fishing Pack":
+    if read(frame, layout.dialog(34, 240, 153, 259), 120) != "Ad Fishing Pack":
         return False
-    limit = read(frame, (207, 258, 283, 270))
+    limit = read(frame, layout.dialog(207, 258, 283, 270))
     return re.fullmatch(r"Daily Limit:\s*0/1", limit) is not None
 
 
-def task_panel(frame):
+def task_panel(frame, layout):
     # Ready tasks sort to the top. Do not scroll or follow GO shortcuts.
-    if not panel_cross(frame, 622):
+    if not panel_cross(frame, 622 - layout.center):
         return None
-    if read(frame, (115, 182, 203, 211)) != "Tasks":
+    if read(frame, layout.dialog(115, 182, 203, 211)) != "Tasks":
         return None
-    bait = read(frame, (145, 50, 175, 69))
+    bait = read(frame, layout.header(145, 50, 175, 69))
     if not bait.isdecimal():
         return None
-    full = np.max(abs(frame[4 * 266, 4 * 268].astype(int) - [60, 228, 196])) < 32
-    icon = np.max(abs(frame[4 * 283, 4 * 50].astype(int) - [207, 54, 127])) < 30
+    bar = frame[4 * (266 - layout.center), 4 * 268]
+    bait_icon = frame[4 * (283 - layout.center), 4 * 50]
+    full = np.max(abs(bar.astype(int) - [60, 228, 196])) < 32
+    icon = np.max(abs(bait_icon.astype(int) - [207, 54, 127])) < 30
     ready = (
         full
         and icon
         and any(
-            read(frame, box).lower() in {"claim", "collect"}
+            read(frame, layout.dialog(*box)).lower() in {"claim", "collect"}
             for box in ((232, 280, 275, 302), (229, 281, 277, 301), (230, 279, 276, 304))
         )
     )
-    return dict(screen="fishing_tasks", ready=bool(ready), bait=int(bait))
+    return layout.mark(dict(screen="fishing_tasks", ready=bool(ready), bait=int(bait)))
 
 
 # None means a visible menu blocked recognition of the underlying lake.
@@ -216,22 +231,23 @@ NO_MENU = object()
 
 
 def detect(frame, phase):
-    if read(frame, (2, 45, 113, 70)) != "Fishing Event":
+    layout = event_layout(frame)
+    if layout is None:
         return overlay(frame, phase)
     if phase in {"initial", "returning"}:
-        menu = event_menu(frame)
+        menu = event_menu(frame, layout)
         if menu is not NO_MENU:
             return menu
-    if phase == "playing" and retry_cross(frame):
-        if read(frame, (105, 256, 213, 282)) == "Retry Now!":
-            return {"screen": "retry_fish"}
+    if phase == "playing" and retry_cross(frame, layout):
+        if read(frame, layout.dialog(105, 256, 213, 282)) == "Retry Now!":
+            return layout.mark({"screen": "retry_fish"})
         return None
     if button_color(frame, 140, 568) != "yellow":
         # An empty bait balance may disable the reel. Still recognize the lake
         # so the last broken tackle can be exchanged before stopping.
         if (
             phase in {"initial", "returning"}
-            and read(frame, (145, 50, 175, 69)) == "0"
+            and read(frame, layout.header(145, 50, 175, 69)) == "0"
             and read(frame, (113, 601, 139, 624)).lower() == "x1"
         ):
             return dict(screen="lake", bait=0)
@@ -243,7 +259,7 @@ def detect(frame, phase):
         return None
     if phase == "aiming":
         return casting_scale(frame)
-    return lake(frame)
+    return lake(frame, layout)
 
 
 def overlay(frame, phase):
@@ -274,15 +290,20 @@ def overlay(frame, phase):
     return None
 
 
-def event_menu(frame):
-    if panel_cross(frame, 613) and read(frame, (88, 174, 230, 202)) == "Event Packs":
-        return dict(screen="fishing_packs", available=ad_pack_available(frame))
-    if tasks := task_panel(frame):
+def event_menu(frame, layout):
+    if (
+        panel_cross(frame, 613 - layout.center)
+        and read(frame, layout.dialog(88, 174, 230, 202)) == "Event Packs"
+    ):
+        return layout.mark(
+            dict(screen="fishing_packs", available=ad_pack_available(frame, layout))
+        )
+    if tasks := task_panel(frame, layout):
         return tasks
-    if read(frame, (85, 181, 232, 209)) == "Exchange Shop":
-        return exchange_shop(frame)
+    if read(frame, layout.header(85, 181, 232, 209)) == "Exchange Shop":
+        return exchange_shop(frame, layout)
     if read(frame, (90, 445, 235, 469)) == "Fishing Journey":
-        bait = read(frame, (145, 50, 175, 69))
+        bait = read(frame, layout.header(145, 50, 175, 69))
         return dict(
             screen="fishing_event",
             bait=int(bait) if bait.isdecimal() else None,
@@ -293,8 +314,8 @@ def event_menu(frame):
     return NO_MENU
 
 
-def lake(frame):
-    bait = read(frame, (145, 50, 175, 69))
+def lake(frame, layout):
+    bait = read(frame, layout.header(145, 50, 175, 69))
     if not bait.isdecimal():
         return None
     view = dict(screen="lake", bait=int(bait))
@@ -335,15 +356,27 @@ def broken_bait(frame, x, y):
     )
 
 
-def exchange_shop(frame):
-    if read(frame, (28, 236, 107, 256)) != "Fishing Bait":
+def exchange_shop(frame, layout):
+    stock = read(frame, layout.header(145, 50, 175, 69))
+    if not stock.isdecimal():
         return None
-    limit = re.fullmatch(r"Event Limit:\s*(\d{1,2})/20", read(frame, (30, 305, 103, 321), 120))
-    stock = read(frame, (145, 50, 175, 69))
-    if not limit or int(limit[1]) > 20 or not stock.isdecimal():
-        return None
-    offer = read(frame, (68, 328, 94, 352)) == "1" and broken_bait(frame, 61, 340)
-    return dict(screen="exchange_shop", used=int(limit[1]), stock=int(stock), offer=bool(offer))
+    # Bonus Sticker can occupy the first slot. Never follow the currency offer on the right.
+    for dx in (0, 92):
+        if read(frame, layout.header(28 + dx, 236, 107 + dx, 256)) != "Fishing Bait":
+            continue
+        text = read(frame, layout.header(30 + dx, 305, 103 + dx, 321), 120)
+        limit = re.fullmatch(r"Event Limit:\s*(\d{1,2})/20", text)
+        if not limit or int(limit[1]) > 20:
+            continue
+        price = read(frame, layout.header(68 + dx, 328, 94 + dx, 352))
+        offer = price == "1" and broken_bait(frame, 61 + dx, 340 - layout.top)
+        view = dict(
+            screen="exchange_shop", used=int(limit[1]), stock=int(stock), offer=bool(offer)
+        )
+        if dx:
+            view["middle"] = True
+        return layout.mark(view)
+    return None
 
 
 def exchange_dialog(frame):

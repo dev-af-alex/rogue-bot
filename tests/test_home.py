@@ -73,6 +73,18 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(search.advance(first)[0], "later")
         self.assertEqual(search.advance(page("events", "hero", "", bottom=True))[0], "unknown")
 
+    def test_higher_home_finds_the_fishing_icon_at_its_actual_position(self):
+        labels = {(271, 355, 317, 378): "Fishing\nJourney"}
+        with (
+            patch.object(
+                fishing, "entry_screen", return_value={"screen": "home", "shifted": True}
+            ),
+            patch.object(fishing, "read", side_effect=lambda f, r, **kw: labels.get(r, "")),
+        ):
+            self.assertEqual(fishing.event_icon(None), {"screen": "fishing_icon", "y": 350})
+            labels[271, 311, 317, 334] = "Fishing\nJourney"
+            self.assertIsNone(fishing.event_icon(None))
+
     def test_fishing_requires_one_complete_visible_label(self):
         with patch.object(fishing, "entry_screen", return_value={"screen": "home"}):
             for labels, expected in [

@@ -13,6 +13,38 @@ from tests.support import fishing_scale
 
 
 class FishingRewardsTest(unittest.TestCase):
+    def test_pass_heading_moves_but_footer_does_not(self):
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        frame[2648, 128] = (215, 241, 255)
+        labels = {(28, 155, 290, 182): "Accumulate total fishing weight to earn rewards!"}
+        with patch.object(fishing, "read", side_effect=lambda f, r, *args: labels.get(r, "")):
+            self.assertTrue(fishing.fishing_fund(frame))
+            frame[2648, 128] = 0
+            self.assertFalse(fishing.fishing_fund(frame))
+
+    def test_high_tasks_keep_header_and_dialog_offsets_separate(self):
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        frame[4 * 248, 4 * 268] = (60, 228, 196)
+        frame[4 * 265, 4 * 50] = (207, 54, 127)
+        labels = {
+            (2, 10, 113, 35): "Fishing Event",
+            (145, 15, 175, 34): "38",
+            (115, 164, 203, 193): "Tasks",
+            (232, 262, 275, 284): "CLAIM",
+        }
+        series = Series(None, mode="fishing")
+        with (
+            patch.object(fishing, "read", side_effect=lambda f, r, *args: labels.get(r, "")),
+            patch.object(fishing, "panel_cross", side_effect=lambda f, y: y == 604),
+        ):
+            view = fishing.detect(frame, "initial")
+            self.assertIsNotNone(view)
+            self.assertEqual(plan(view, series, set(), None), ("claim_task", (253, 274)))
+            labels[232, 262, 275, 284] = "GO"
+            self.assertTrue(verification.stale(frame, view, (253, 274), series, None))
+            blocked = fishing.detect(frame, "initial")
+            self.assertEqual(plan(blocked, series, set(), None), ("close_tasks", (159, 604)))
+
     def test_progress_reward_after_catch_or_restart(self):
         frame = np.zeros((2772, 1272, 3), np.uint8)
         frame[1288, 80] = (71, 39, 51)
@@ -247,6 +279,31 @@ class FishingRewardsTest(unittest.TestCase):
             ("done", None),
         )
 
+    def test_high_pack_panel_checks_limit_before_tapping(self):
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        for x in (218, 274):
+            frame[4 * 269, 4 * x] = (231, 221, 130)
+        frame[4 * 266, 4 * 241] = (217, 108, 140)
+        frame[4 * 268, 4 * 246] = (248, 235, 218)
+        labels = {
+            (2, 10, 113, 35): "Fishing Event",
+            (88, 156, 230, 184): "Event Packs",
+            (34, 222, 153, 241): "Ad Fishing Pack",
+            (207, 240, 283, 252): "Daily Limit: 0/1",
+        }
+        series = Series(None, mode="fishing")
+        with (
+            patch.object(fishing, "read", side_effect=lambda f, r, *args: labels.get(r, "")),
+            patch.object(fishing, "panel_cross", side_effect=lambda f, y: y == 595),
+        ):
+            view = fishing.detect(frame, "initial")
+            self.assertIsNotNone(view)
+            self.assertEqual(plan(view, series, set(), None), ("claim_ad_pack", (246, 268)))
+            labels[207, 240, 283, 252] = "Daily Limit: 1/1"
+            self.assertTrue(verification.stale(frame, view, (246, 268), series, None))
+            blocked = fishing.detect(frame, "initial")
+            self.assertEqual(plan(blocked, series, set(), None), ("close_packs", (159, 595)))
+
     def test_ad_pack_cancels_for_wrong_label_button_and_limit(self):
         frame = np.zeros((2772, 1272, 3), np.uint8)
         for x in (218, 274):
@@ -298,7 +355,7 @@ class FishingRewardsTest(unittest.TestCase):
             with patch.object(
                 fishing,
                 "read",
-                side_effect=["", "Rewards", "Tap anywhere to claim", view["fish"], raw],
+                side_effect=["", "", "Rewards", "Tap anywhere to claim", view["fish"], raw],
             ):
                 self.assertEqual(
                     verification.stale(None, view, (159, 490), series, None), stale

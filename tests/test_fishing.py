@@ -109,6 +109,32 @@ class FishingTest(unittest.TestCase):
         frame[1950, 366] = 0
         self.assertIsNone(fishing.line_tension(frame))
 
+    def test_high_event_header_uses_matching_balance_and_rechecks_lake_cost(self):
+        frame = fishing_scale(100)
+        series = Series(None, mode="fishing")
+        labels = {
+            (2, 10, 113, 35): "Fishing Event",
+            (145, 15, 175, 34): "38",
+            (145, 50, 175, 69): "0",
+            (90, 445, 235, 469): "Fishing Journey",
+            (113, 601, 139, 624): "x1",
+            (148, 572, 170, 595): "1",
+        }
+        with patch.object(fishing, "read", side_effect=lambda f, r, *args: labels.get(r, "")):
+            event = fishing.detect(frame, "initial")
+            self.assertIsNotNone(event)
+            self.assertEqual(event["bait"], 38)
+            self.assertEqual(plan(event, series, set(), None), ("open_lake", (159, 542)))
+            labels.pop((90, 445, 235, 469))
+            lake = fishing.detect(frame, "initial")
+            self.assertEqual(lake, dict(screen="lake", bait=38, cost=1))
+            self.assertEqual(plan(lake, series, set(), None), ("aim", REEL))
+            self.assertFalse(verification.stale(frame, lake, REEL, series, None))
+            labels[148, 572, 170, 595] = "5"
+            self.assertTrue(verification.stale(frame, lake, REEL, series, None))
+            labels.pop((145, 15, 175, 34))
+            self.assertIsNone(fishing.detect(frame, "returning"))
+
     def test_empty_balance_with_disabled_reel(self):
         frame = np.zeros((2772, 1272, 3), np.uint8)
         with patch.object(fishing, "read", side_effect=["Fishing Event", "", "", "0", "x1"]):
@@ -140,6 +166,22 @@ class FishingTest(unittest.TestCase):
             {"screen": "home", "mode": "adventure"},
         ]:
             self.assertEqual(plan(unsafe, series, set(), None), (None, None))
+
+    def test_shifted_retry_only_closes_the_verified_cross(self):
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        series = Series(1, phase="playing", mode="fishing")
+        for dx in (-8, 0, 8):
+            for dy in (-8, 0, 8):
+                frame[4 * (445 + dy), 4 * (159 + dx)] = (
+                    (195, 228, 255) if abs(dx) == abs(dy) else (69, 38, 50)
+                )
+        labels = {(2, 10, 113, 35): "Fishing Event", (105, 238, 213, 264): "Retry Now!"}
+        with patch.object(fishing, "read", side_effect=lambda f, r, *args: labels.get(r, "")):
+            view = fishing.detect(frame, "playing")
+            self.assertIsNotNone(view)
+            self.assertEqual(plan(view, series, set(), None), ("decline_retry", (159, 445)))
+            frame[4 * 445, 4 * 159] = 0
+            self.assertTrue(verification.stale(frame, view, (159, 445), series, None))
 
     def test_only_verified_retry_cross_and_no_blind_claim(self):
         frame = np.zeros((2772, 1272, 3), np.uint8)
@@ -270,6 +312,44 @@ class FishingTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "Open Fishing Journey"):
                     create_run(None, Options(mode="fishing"), phone, None, resume=False)
                 phone.frame.assert_called_once()
+
+    def test_bait_limit_is_optional_and_only_for_fishing(self):
+        self.assertIsNone(Options(mode="fishing").bait_limit)
+        for value in (0, -1, 1000, True, 1.5, "10"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                Options.model_validate(dict(mode="fishing", bait_limit=value))
+        with self.assertRaises(ValueError):
+            Options(mode="adventure", bait_limit=10)
+
+    def test_resume_at_bait_limit_cannot_spend_another_bait(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        folder = root / "sample"
+        self.enterContext(patch("rogue_bot.application.session.data_dir", return_value=root))
+        options = Options(mode="fishing", bait_limit=1)
+        phone = simulated_phone(mode="grpc")
+        phone.frame.return_value = np.zeros((2772, 1272, 3), np.uint8)
+        with closing(Run(folder, options=options, phone=phone)) as run, run.db:
+            run.db.executemany(
+                "INSERT INTO log VALUES (0,NULL,'{}',?,1)",
+                [("aim",), ("cast",), ("escaped",)],
+            )
+        saved = saved_options(folder)
+        self.assertEqual(saved, options)
+        with self.assertRaises(ValueError):
+            Run(folder, options=Options(mode="fishing"), phone=phone)
+        with closing(Run(folder, options=saved, phone=phone)) as run:
+            lake = dict(screen="lake", cost=1, bait=9)
+            hub = dict(screen="fishing_event", bait=9)
+            self.assertEqual(
+                plan(dict(hub, bait=0, tasks=True), run.series, set(), None)[0], "done"
+            )
+            with patch.object(fishing, "detect", side_effect=[lake, lake, hub, hub]):
+                run.clock = Mock(side_effect=iter(range(100)))
+                run.play()
+            self.assertEqual(run.series.phase, "done")
+        phone.cast.assert_not_called()
+        self.assertEqual(recent(folder)["stats"]["limit"], 1)
+        self.assertEqual(replay(folder)["matched"], 2)
 
     def test_simulated_two_casts_one_miss_and_a_cancelled_input(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

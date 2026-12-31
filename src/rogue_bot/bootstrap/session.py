@@ -17,7 +17,7 @@ from rogue_bot.domain.series import CampaignActivity
 
 
 def series_limit(options: Options) -> int | None:
-    return None if options.mode == "fishing" else options.runs
+    return options.bait_limit if options.mode == "fishing" else options.runs
 
 
 @contextmanager

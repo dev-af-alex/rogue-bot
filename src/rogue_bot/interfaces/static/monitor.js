@@ -78,16 +78,17 @@ function drawProgress(s) {
   const count = s.stats?.starts || 0;
   const fishing = s.options.mode === 'fishing';
   const daily = s.options.mode === 'daily';
-  $('runBar').hidden = fishing || daily;
+  const limit = fishing ? s.options.bait_limit : s.options.runs;
+  $('runBar').hidden = !limit || daily;
   if (daily) {
     $('runProgress').textContent = t('form.daily_summary');
     return;
   }
-  $('runBar').max = s.options.runs;
+  $('runBar').max = limit || 1;
   if (s.stats?.finished == null) $('runBar').removeAttribute('value');
   else $('runBar').value = s.stats.finished;
   const unit = t(fishing ? 'form.casts' : 'form.runs');
-  $('runProgress').textContent = unit + ' · ' + count + (fishing ? '' : ' / ' + s.options.runs);
+  $('runProgress').textContent = unit + ' · ' + count + (limit ? ' / ' + limit : '');
 }
 
 export function renderMonitor(s, modes) {

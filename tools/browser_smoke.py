@@ -553,6 +553,47 @@ def check_emulator_setup(browser, url):
     page.close()
 
 
+def check_fishing_limit(browser, url):
+    page = browser.new_page(locale="ru-RU")
+    page.add_init_script("window.EventSource = undefined")
+    state: dict[str, JsonValue] = dict(status="idle", paused=False, active=False, history=[])
+    starts = []
+
+    def launch(route):
+        options = route.request.post_data_json
+        starts.append(options)
+        state.update(
+            active=True,
+            status="running",
+            options=options,
+            run="simulated",
+            stats=dict(starts=4, finished=3, limit=10, mode="fishing"),
+        )
+        route.fulfill(json={"ok": True})
+
+    page.route("**/state", lambda route: route.fulfill(json=state))
+    page.route(url + "/start", launch)
+    page.goto(url)
+    page.locator('[data-mode="fishing"]').click()
+    limit = page.locator("#baitLimit")
+    expect(limit).to_have_value("")
+    for invalid in ("0", "1.5", "1000"):
+        limit.fill(invalid)
+        page.locator("#start").click()
+        expect(limit).to_be_focused()
+    limit.fill("10")
+    expect(page.locator("#route")).to_contain_text("10")
+    page.locator("#start").click()
+    expect(page.locator("#runProgress")).to_contain_text("4 / 10")
+    expect(page.locator("#runBar")).to_have_attribute("max", "10")
+    assert len(starts) == 1
+    assert starts[0]["bait_limit"] == 10 and starts[0]["release_rare"]
+    assert "runs" not in starts[0]
+    state.update(active=False, status="stopped", saved=starts[0])
+    expect(page.locator("#resume")).to_contain_text("4 из 10")
+    page.close()
+
+
 def check_panel(browser, url, control):
     page = browser.new_page(locale="ru-RU")
     mock_video(page)
@@ -583,8 +624,11 @@ def check_panel(browser, url, control):
     expect(page.locator("#localOnly")).to_be_disabled()
     language.select_option("ru")
     expect(page.locator("#route")).to_contain_text("до последней приманки")
+    page.locator("#baitLimit").fill("0")
     language.select_option("en")
     page.locator('[data-mode="daily"]').click()
+    expect(page.locator("#baitLimit")).to_be_disabled()
+    expect(page.locator("#baitLimit")).to_be_hidden()
     expect(page.locator("#runs")).to_be_hidden()
     expect(page.locator("#releaseRare")).to_be_hidden()
     expect(page.locator("#join")).to_be_disabled()
@@ -805,6 +849,7 @@ def smoke():
                 check_events(browser, url, control)
                 check_slow_state(browser, url)
                 check_panel(browser, url, control)
+                check_fishing_limit(browser, url)
                 check_manual(browser, url)
                 check_managed(browser, url)
                 check_translated_data(browser, url)
