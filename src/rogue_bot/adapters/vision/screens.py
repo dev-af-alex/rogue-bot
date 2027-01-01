@@ -186,6 +186,8 @@ def board_screen(
             return treasure
     if offer := skill_cards.skill_dialog(frame, retry_owned, layout):
         return offer
-    if ocr.read(frame, (50, 145, 264, 180)).upper() == "POWER UP!":
-        return skill_cards.skill_offer(frame, "POWER UP!", raised=True)
+    for candidate in layout.candidates():
+        dy = candidate.skills
+        if ocr.read(frame, (50, 145 - dy, 264, 180 - dy)).upper() == "POWER UP!":
+            return skill_cards.skill_offer(frame, "POWER UP!", layout=candidate, raised=True)
     return events.event_screen(frame, dice)

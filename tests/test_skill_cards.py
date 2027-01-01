@@ -281,6 +281,29 @@ class PowerUpTest(unittest.TestCase):
             names.return_value = cards + ["Energetic"]
             self.assertTrue(stale(frame, view, point, Series(1), None))
 
+    def test_shifted_four_upgrades_use_matching_rows_and_cancel_on_change(self):
+        from rogue_bot.adapters.vision.verification import stale
+        from rogue_bot.domain.encounters import EncounterContext
+
+        frame = np.full((2772, 1272, 3), 35, dtype=np.uint8)
+        cards = ["Lash Out", "Freezing Cold", "Ice Weapon", "Counter Rate Up"]
+        labels = {(50, 131, 264, 166): "POWER UP!"}
+        for y, card in zip((227, 310, 393, 476), cards, strict=True):
+            labels[89, y, 285, y + 20] = card
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")):
+            offer = screens.local(frame)
+            self.assertEqual(offer, dict(screen="settling", cards=cards, shifted=True))
+            event = EncounterContext()
+            self.assertEqual(event.recheck(offer, lambda: 0)["screen"], "wait")
+            view = event.recheck(offer, lambda: 1)
+            series = Series(1, phase="playing")
+            action, point = plan(view, series, set(), frame)
+            self.assertIn(action, cards)
+            self.assertEqual(point, (156, 266 + cards.index(action) * 83))
+            self.assertFalse(stale(frame, view, point, series, None))
+            labels[89, 476, 285, 496] = "Corrosion"
+            self.assertTrue(stale(frame, view, point, series, None))
+
     def test_four_upgrades_require_stable_cards(self):
         from rogue_bot.domain.decisions import settled_offer
 
