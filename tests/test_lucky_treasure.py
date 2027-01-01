@@ -96,6 +96,37 @@ class LuckyTreasureTest(unittest.TestCase):
             del labels[59, 626, 262, 662]
             self.assertIsNone(minigames.claim_reward(self.frame))
 
+    def test_shifted_forgotten_skill_requires_grey_ribbon_and_claim_prompt(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        self.frame[1080] = 0
+        self.frame[252 * 4, [204, 1080]] = 90
+        self.frame[2520:2610, 360:820] = 255
+        labels = {
+            (59, 626, 262, 662): "Tap anywhere to claim",
+            (39, 234, 282, 278): "You Forgot",
+            (45, 275, 275, 298): "Affliction Affection Lv. 2+",
+        }
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a: labels.get(box, "")):
+            view = screens.local(self.frame)
+            self.assertEqual(
+                view,
+                dict(
+                    screen="dismiss",
+                    reason="tap anywhere to claim",
+                    lost="Affliction Affection",
+                ),
+            )
+            series = Series(1, phase="playing")
+            point = (159, 540)
+            self.assertEqual(plan(view, series, set(), self.frame), ("dismiss", point))
+            self.assertFalse(stale(self.frame, view, point, series, None))
+            labels[59, 626, 262, 662] = "Buy"
+            self.assertTrue(stale(self.frame, view, point, series, None))
+            labels[59, 626, 262, 662] = "Tap anywhere to claim"
+            self.frame[252 * 4, 204] = 0
+            self.assertTrue(stale(self.frame, view, point, series, None))
+
     def test_recheck_before_claiming(self):
         run = make_session(self)
         run.phone = Mock()

@@ -81,9 +81,14 @@ def gold_ribbon(frame, y):
     return True
 
 
+def forgotten_ribbon(frame):
+    # The shifted "You Forgot" dialog has a grey ribbon instead of a gold one.
+    return all(pixels.near(frame, x, 252, (90, 90, 90)) for x in (51, 270))
+
+
 def claim_visible(frame):
-    # Cheap wake-up hint only. The gold ribbon must have a white footer.
-    if not (gold_ribbon(frame, 270) or gold_ribbon(frame, 252)):
+    # Cheap wake-up hint only. The ribbon must have a white footer.
+    if not (gold_ribbon(frame, 270) or gold_ribbon(frame, 252) or forgotten_ribbon(frame)):
         return False
     footer = crop(frame, (59, 626, 262, 662))[::4, ::4]
     return (footer.min(axis=2) > 180).mean() > 0.04
@@ -91,6 +96,11 @@ def claim_visible(frame):
 
 def claim_reward(frame):
     if ocr.read(frame, (59, 626, 262, 662)).casefold() == "tap anywhere to claim":
+        if forgotten_ribbon(frame):
+            offer = reward(frame, HIGHER)
+            if offer and "lost" in offer:
+                return {**offer, "reason": "tap anywhere to claim"}
+            return None
         offer = reward(frame)
         if not offer and gold_ribbon(frame, 252):
             offer = reward(frame, HIGHER)

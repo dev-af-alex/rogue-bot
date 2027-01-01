@@ -194,7 +194,7 @@ def dialog_mismatch(latest, view, point) -> bool | None:
     if screen == "modifiers":
         return not screens.level_modifiers(latest)
     if screen == "power_next":
-        return not skill_cards.power_next(latest)
+        return not skill_cards.power_next(latest, layout_of(view))
     if screen == "anvil" and view.get("shifted"):
         return not screens.higher_anvil(latest)
     if screen == "minigame" and view.get("game") == "treasure":

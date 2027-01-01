@@ -133,7 +133,16 @@ def target(view, action, skills):
     layout = layout_of(view)
     if action in TAPS:
         x, y = TAPS[action]
-        if action in {"anvil", "throw", "stand", "claim", "dice_leave", "spin", "leave"}:
+        if action in {
+            "anvil",
+            "throw",
+            "stand",
+            "claim",
+            "dice_leave",
+            "spin",
+            "leave",
+            "power_next",
+        }:
             y -= layout.center
         elif action == "reroll":
             y -= layout.skills
@@ -148,7 +157,8 @@ def target(view, action, skills):
     if view["screen"] == "shop":
         return layout.shop_point(index)
     if view.get("centered_cards") or view.get("centered_pair"):
-        return 156, 348 + 83 * index
+        first = 372 if len(view["skills"]) == 3 else 348
+        return 156, first + 83 * index
     if "power_step" in view:
         return 156, 321 + 83 * index
     raised = len(view["skills"]) == 4 or (len(view["skills"]) == 3 and view.get("settled"))

@@ -152,8 +152,11 @@ def event_screen(frame, dice):
     ):
         return {"screen": "dismiss"}
     # The animation can obscure the "u" in Captured. Only wait for automatic rolls.
-    if re.search(r"Capt.red by Bandits!$", ocr.read(frame, (19, 95, 301, 135))):
-        return {"screen": "retry", "reason": "bandit dice"}
+    for layout in STANDARD.candidates():
+        if re.search(
+            r"Capt.red by Bandits!$", ocr.read(frame, layout.header(19, 95, 301, 135))
+        ):
+            return {"screen": "retry", "reason": "bandit dice"}
     # Damage numbers can cover the round counter while a red skill overlaps
     # the die region. Only retry the speed badge after all prompts were checked.
     if dice is None and combat.automatic_play(pixels.resample(frame)):

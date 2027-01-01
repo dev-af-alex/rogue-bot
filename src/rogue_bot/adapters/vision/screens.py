@@ -178,8 +178,9 @@ def board_screen(
             return outcome
     if monk := minigames.wise_monk(frame):
         return monk
-    if skill_cards.power_next(frame):
-        return {"screen": "power_next"}
+    for candidate in layout.candidates():
+        if skill_cards.power_next(frame, candidate):
+            return candidate.mark({"screen": "power_next"})
     for candidate in layout.candidates():
         if treasure := minigames.lucky_treasure(frame, candidate):
             return treasure

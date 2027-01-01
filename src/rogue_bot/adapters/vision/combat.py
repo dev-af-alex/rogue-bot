@@ -7,7 +7,7 @@ import numpy as np
 
 from rogue_bot.adapters.vision import minigames, ocr, pixels
 from rogue_bot.adapters.vision.ocr import crop, white_text
-from rogue_bot.domain.layout import STANDARD
+from rogue_bot.domain.layout import HIGHER, STANDARD
 
 
 def dice_state(frame):
@@ -65,7 +65,11 @@ def automatic_play(frame, *, probe=False):
     if probe:
         return False  # Resolve an ambiguous die on the next verified frame.
     b, g, r = cv2.split(crop(pixels.resample(frame), (127, 574, 184, 617)))
-    return ((r > 190) & (g < 120) & (b < 100)).mean() <= 0.24
+    if ((r > 190) & (g < 120) & (b < 100)).mean() <= 0.24:
+        return True
+    # A red skill can also cover the strip below the die. Confirm the full
+    # round counter only on a full scan, never on a video probe.
+    return dice_state(frame) is None and round_counter(frame, HIGHER) is not None
 
 
 def combat_watch(frame):
@@ -141,14 +145,18 @@ def waiting_banner(text):
     return bool(re.search(r"round\s*\d+|boss in.*rolls|wave \d+/\d+", text, re.I))
 
 
-def combat_position(frame):
-    if not automatic_play(frame):
-        return None
-    banner = ocr.read(frame, (76, 73, 242, 93))
+def round_counter(frame, layout):
+    banner = ocr.read(frame, layout.header(76, 73, 242, 93))
     match = re.fullmatch(r"Round\s+([1-9]|[12]\d|30)/30(?:\s+Wave\s+([1-3])/3)?", banner, re.I)
     if match:
         return int(match[1]), int(match[2]) if match[2] else None
     return None
+
+
+def combat_position(frame):
+    if not automatic_play(frame):
+        return None
+    return round_counter(frame, STANDARD) or round_counter(frame, HIGHER)
 
 
 def video_revive_button(frame):

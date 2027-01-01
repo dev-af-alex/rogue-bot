@@ -70,6 +70,26 @@ class GameSpeedTest(unittest.TestCase):
 
 
 class BoardRecognitionTest(unittest.TestCase):
+    def test_red_skill_over_die_with_shifted_round_counter(self):
+        frame = np.full((2772, 1272, 3), 75, np.uint8)
+        badge = ocr.crop(frame, (15, 646, 68, 672))
+        badge[:] = (70, 45, 55)
+        badge[:20] = (155, 210, 230)
+        die = ocr.crop(frame, (127, 574, 184, 617))
+        die[:52] = (30, 60, 240)
+        labels = {(76, 38, 242, 58): "Round 2/30", (42, 648, 66, 667): "x4"}
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a: labels.get(box, "")):
+            self.assertFalse(combat.automatic_play(frame, probe=True))
+            self.assertEqual(screens.local(frame), {"screen": "wait"})
+            self.assertEqual(combat.combat_position(frame), (2, None))
+            labels[76, 38, 242, 58] = "Round 32/30"
+            self.assertFalse(combat.automatic_play(frame))
+            labels[76, 38, 242, 58] = "Round 2/30"
+            die[:] = (30, 60, 240)
+            die[:35] = (210, 230, 250)
+            self.assertFalse(combat.automatic_play(frame))
+            self.assertIsNone(combat.combat_position(frame))
+
     def test_higher_victory_cancels_when_continue_moves(self):
         from rogue_bot.adapters.vision.verification import stale
 

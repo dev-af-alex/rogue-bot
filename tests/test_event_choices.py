@@ -87,6 +87,14 @@ class BanditDiceTest(unittest.TestCase):
             self.assertIsNone(decide(view, set()))
         self.assertIsNone(event.recheck(rolling, lambda: 8))
 
+    def test_higher_bandit_banner_only_waits_until_continue_appears(self):
+        self.labels = {(19, 60, 301, 100): "Captured by Bandits!"}
+        self.assertEqual(
+            events.event_screen(self.frame, None), {"screen": "retry", "reason": "bandit dice"}
+        )
+        self.labels[77, 650, 245, 684] = "Tap to continue"
+        self.assertEqual(events.event_screen(self.frame, None), {"screen": "dismiss"})
+
     def test_one_obscured_letter_still_requires_the_rest_of_the_title(self):
         for title in ("Capt2red by Bandits!", "Captcred by Bandits!", "Captfred by Bandits!"):
             with self.subTest(title=title):

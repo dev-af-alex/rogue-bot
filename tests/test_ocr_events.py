@@ -403,7 +403,7 @@ class EventLoopTest(unittest.TestCase):
         self.assertEqual(p.verify.call_count, 2)
         self.assertEqual(
             [call.args[1] for call in read.call_args_list],
-            [(42, 648, 66, 667), (76, 73, 242, 93), (42, 648, 66, 667)],
+            [(42, 648, 66, 667), (76, 73, 242, 93), (76, 38, 242, 58), (42, 648, 66, 667)],
         )
         self.assertGreater(p.source.frames.wait_update.call_count, 2)
         p.tap.assert_not_called()

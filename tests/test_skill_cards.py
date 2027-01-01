@@ -15,6 +15,25 @@ from tests.support import decide, make_session, target
 
 
 class PowerUpTest(unittest.TestCase):
+    def test_shifted_next_requires_matching_title_and_button(self):
+        from rogue_bot.adapters.vision.verification import stale
+
+        frame = np.full((2772, 1272, 3), 35, dtype=np.uint8)
+        frame[288 * 4, [51 * 4, 266 * 4]] = (0, 168, 217)
+        labels = {(110, 562, 207, 605): "NEXT", (97, 270, 222, 309): "POWER UP!"}
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")):
+            view = screens.local(frame)
+            self.assertEqual(view, {"screen": "power_next", "shifted": True})
+            run = Series(1, phase="playing")
+            point = (159, 583)
+            self.assertEqual(plan(view, run, set(), frame), ("power_next", point))
+            self.assertFalse(stale(frame, view, point, run, None))
+            labels[110, 562, 207, 605] = "Buy"
+            self.assertTrue(stale(frame, view, point, run, None))
+            labels[110, 562, 207, 605] = "NEXT"
+            labels[97, 270, 222, 309] = "SHOP"
+            self.assertTrue(stale(frame, view, point, run, None))
+
     def test_double_power_up_rechecks_step_and_shifted_cards(self):
         from rogue_bot.adapters.vision.verification import stale
 
@@ -123,16 +142,21 @@ class PowerUpTest(unittest.TestCase):
                 run.phone.tap.assert_not_called()
 
     def test_centered_trash_requires_empty_second_slot(self):
+        for offset in (0, 24):
+            with self.subTest(offset=offset):
+                self.check_centered_trash(offset)
+
+    def check_centered_trash(self, dy):
         from rogue_bot.adapters.vision.verification import stale
         from rogue_bot.domain.encounters import EncounterContext
 
         frame = np.zeros((2772, 1272, 3), np.uint8)
-        frame[255 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
-        ocr.crop(frame, (100, 346, 260, 372))[:] = 180
+        frame[(255 + dy) * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
+        ocr.crop(frame, (100, 346 + dy, 260, 372 + dy))[:] = 180
         labels = {
-            (92, 242, 225, 270): "POWER UP!",
-            (83, 278, 233, 299): "Select a Skill to learn!",
-            (89, 309, 285, 329): "Trash",
+            (92, 242 + dy, 225, 270 + dy): "POWER UP!",
+            (83, 278 + dy, 233, 299 + dy): "Select a Skill to learn!",
+            (89, 309 + dy, 285, 329 + dy): "Trash",
         }
         with patch.object(ocr, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")):
             event = EncounterContext()
@@ -142,8 +166,35 @@ class PowerUpTest(unittest.TestCase):
             series = Series(1, phase="playing")
             self.assertEqual(plan(view, series, set(), frame), ("forced_trash", (156, 348)))
             self.assertFalse(stale(frame, view, (156, 348), series, None))
-            ocr.crop(frame, (100, 429, 260, 455))[:] = 180
+            ocr.crop(frame, (100, 429 + dy, 260, 455 + dy))[:] = 180
             self.assertTrue(stale(frame, view, (156, 348), series, None))
+
+    def test_lower_three_cards_require_every_card_and_match_on_recheck(self):
+        from rogue_bot.adapters.vision.verification import preview, stale
+
+        frame = np.zeros((2772, 1272, 3), np.uint8)
+        frame[279 * 4, [51 * 4, 266 * 4]] = [0, 168, 217]
+        labels = {
+            (92, 266, 225, 294): "LEVEL UP!",
+            (83, 302, 233, 323): "Select a Skill to learn!",
+        }
+        names = ["Skilled Fighter", "Vampiric", "Quick Throw"]
+        for row, name in zip((333, 416, 499), names, strict=True):
+            ocr.crop(frame, (100, row + 37, 260, row + 63))[:] = 180
+            labels[89, row, 285, row + 20] = name
+        with patch.object(ocr, "read", side_effect=lambda _, box, *a, **k: labels.get(box, "")):
+            view = screens.local(frame)
+            self.assertEqual(
+                view, dict(screen="skills", skills=names, reroll=False, centered_cards=True)
+            )
+            series = Series(1, phase="playing")
+            for name, y in zip(names, (372, 455, 538), strict=True):
+                self.assertEqual(target(view, name), (156, y))
+            _, point = plan(view, series, set(), frame)
+            self.assertFalse(stale(frame, view, point, series, preview(frame)))
+            labels[89, 416, 285, 436] = ""
+            self.assertTrue(stale(frame, view, point, series, preview(frame)))
+            self.assertEqual(screens.local(frame), {"screen": "settling"})
 
     def test_centered_pair_requires_both_cards_to_match(self):
         from rogue_bot.adapters.vision.verification import preview, stale

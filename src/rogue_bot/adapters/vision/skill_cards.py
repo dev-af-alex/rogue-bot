@@ -83,29 +83,38 @@ def skill_offer(frame, header, retry_owned=None, *, layout=STANDARD, raised=Fals
     return waiting
 
 
-def power_next(frame):
+def power_next(frame, layout=STANDARD):
     return (
-        ocr.read(frame, (110, 580, 207, 623), 185) == "NEXT"
-        and ocr.read(frame, (97, 288, 222, 327), 185) == "POWER UP!"
+        ocr.read(frame, layout.dialog(110, 580, 207, 623), 185) == "NEXT"
+        and ocr.read(frame, layout.dialog(97, 288, 222, 327), 185) == "POWER UP!"
     )
 
 
-def skill_dialog(frame, retry_owned, layout, *, quick=False):
+def centered_offer(frame, dy):
     if (
-        all(pixels.near(frame, x, 255, [0, 168, 217]) for x in (51, 266))
-        and ocr.read(frame, (92, 242, 225, 270)).upper() in ("POWER UP!", "LEVEL UP!")
-        and ocr.read(frame, (83, 278, 233, 299)) == "Select a Skill to learn!"
+        all(pixels.near(frame, x, 255 + dy, [0, 168, 217]) for x in (51, 266))
+        and ocr.read(frame, (92, 242 + dy, 225, 270 + dy)).upper() in ("POWER UP!", "LEVEL UP!")
+        and ocr.read(frame, (83, 278 + dy, 233, 299 + dy)) == "Select a Skill to learn!"
     ):
-        names = skill_names(frame, (309, 392))
-        count = visible_slots(frame, (309, 392, 475))
-        if count == 1 and not names[1] and trash_label(frame, 309):
+        rows = (309 + dy, 392 + dy, 475 + dy)
+        names = skill_names(frame, rows if dy else rows[:2])
+        count = visible_slots(frame, rows)
+        # Both single-card layouts include the same safe tap at (156, 348).
+        if count == 1 and not any(names[1:]) and trash_label(frame, rows[0]):
             return dict(screen="settling", cards=["Trash"], centered_cards=True)
-        if all(names) and count == 2:
+        if all(names) and count == len(names):
             reroll = (
                 ocr.read(frame, STANDARD.reroll_box).lower().replace(" ", "") == "reroll(1)"
             )
             return dict(screen="skills", skills=names, reroll=reroll, centered_cards=True)
         return {"screen": "settling"}
+    return None
+
+
+def skill_dialog(frame, retry_owned, layout, *, quick=False):
+    for dy in (0, 24):
+        if offer := centered_offer(frame, dy):
+            return offer
     if offer := two_step_power(frame):
         return offer
     # Both the fast color probe and the OCR fallback must inspect the same rows.
